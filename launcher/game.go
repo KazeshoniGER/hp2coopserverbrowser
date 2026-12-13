@@ -1,0 +1,293 @@
+package main
+
+import (
+	"fmt"
+	"log"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+
+	"golang.org/x/sys/windows"
+	"golang.org/x/text/encoding/charmap"
+)
+
+const defaultMap = "PrivetDr.unr"
+
+// The co-op mod runs the game from sandbox copies: the host uses P1, the
+// joining player uses P2 (same as the mod's Host.bat / Join.bat).
+func sandboxExe(gameRoot, player string) string {
+	return filepath.Join(gameRoot, "instances", player, "System", "game.exe")
+}
+
+func isGameRoot(dir string) bool {
+	if dir == "" {
+		return false
+	}
+	_, err1 := os.Stat(sandboxExe(dir, "P1"))
+	_, err2 := os.Stat(sandboxExe(dir, "P2"))
+	return err1 == nil && err2 == nil
+}
+
+// detectGamePath looks next to the launcher first, so players can just drop
+// HP2Coop.exe into their game folder.
+func detectGamePath() string {
+	var candidates []string
+	if exe, err := os.Executable(); err == nil {
+		d := filepath.Dir(exe)
+		candidates = append(candidates, d, filepath.Dir(d))
+	}
+	if wd, err := os.Getwd(); err == nil {
+		candidates = append(candidates, wd, filepath.Dir(wd))
+	}
+	candidates = append(candidates,
+		`C:\Program Files (x86)\Harry Potter\Chamber of Secrets`,
+		`C:\Program Files (x86)\EA GAMES\Harry Potter and the Chamber of Secrets`,
+	)
+	for _, c := range candidates {
+		if isGameRoot(c) {
+			return c
+		}
+	}
+	return ""
+}
+
+func documentsDirs() []string {
+	seen := map[string]bool{}
+	var out []string
+	add := func(p string) {
+		if p != "" && !seen[strings.ToLower(p)] {
+			seen[strings.ToLower(p)] = true
+			out = append(out, p)
+		}
+	}
+	if p, err := windows.KnownFolderPath(windows.FOLDERID_Documents, 0); err == nil {
+		add(p)
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		add(filepath.Join(home, "Documents"))
+	}
+	return out
+}
+
+type coopIni struct {
+	Host       string
+	Port       int
+	PlayerName string
+	WasHost    bool
+	Character  string
+	// PeerCharacter is the other player's lobby choice, for showing their
+	// puppet with the right model.
+	PeerCharacter string
+	Solo       bool   // no co-op session: normal single-player game
+	Lang       string // launcher language; decides the in-game text language
+}
+
+func boolStr(b bool) string {
+	if b {
+		return "True"
+	}
+	return "False"
+}
+
+func writeCoopIni(path string, c coopIni) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	content := fmt.Sprintf("[HGame.CoopManager]\r\nLastHost=%s\r\nLastPort=%d\r\nPlayerName=%s\r\nbSessionActive=%s\r\nbWasHost=%s\r\nbShowDebug=False\r\nCharacter=%s\r\nRemoteCharacter=%s\r\n",
+		c.Host, c.Port, c.PlayerName, boolStr(!c.Solo), boolStr(c.WasHost), c.Character, c.PeerCharacter)
+	// The game reads INI files as Windows-1252 (umlauts in names).
+	enc, err := charmap.Windows1252.NewEncoder().String(content)
+	if err != nil {
+		enc = content
+	}
+	return os.WriteFile(path, []byte(enc), 0o644)
+}
+
+// Unreal localization file extensions per launcher language, most likely
+// first. "int" is the engine's English.
+var gameLangExt = map[string][]string{
+	"en": {"int"},
+	"de": {"ger", "det"},
+	"fr": {"fre", "frt"},
+	"es": {"spa", "est", "esp"},
+	"it": {"ita", "itt"},
+	"pl": {"pol"},
+	"pt": {"por", "ptb", "bra"},
+	"nl": {"dut", "nld"},
+}
+
+// The game's language setting switches text AND speech: speech comes from
+// Sounds\AllDialog.<EXT>_uax (English: AllDialog.uax). Switching to a
+// language without its speech file leaves all characters silent, so a
+// language is only used if both text and speech exist.
+func hasText(sysDir, ext string) bool {
+	_, err := os.Stat(filepath.Join(sysDir, "HPMenu."+ext))
+	return err == nil
+}
+
+func soundsDir(sysDir string) string { return filepath.Join(filepath.Dir(sysDir), "Sounds") }
+
+func hasSpeech(sysDir, ext string) bool {
+	name := "AllDialog." + strings.ToUpper(ext) + "_uax"
+	if ext == "int" {
+		name = "AllDialog.uax"
+	}
+	entries, err := os.ReadDir(soundsDir(sysDir))
+	if err != nil {
+		return false
+	}
+	for _, e := range entries {
+		if strings.EqualFold(e.Name(), name) {
+			return true
+		}
+	}
+	return false
+}
+
+// installedLanguage is the language of the installed speech, e.g. "ger" for
+// a German copy. "" if it cannot be determined.
+func installedLanguage(sysDir string) string {
+	entries, err := os.ReadDir(soundsDir(sysDir))
+	if err != nil {
+		return ""
+	}
+	for _, e := range entries {
+		n := strings.ToLower(e.Name())
+		if n == "alldialog.uax" {
+			return "int"
+		}
+		if strings.HasPrefix(n, "alldialog.") && strings.HasSuffix(n, "_uax") {
+			return strings.TrimSuffix(strings.TrimPrefix(n, "alldialog."), "_uax")
+		}
+	}
+	return ""
+}
+
+// gameLanguage picks the in-game language for the launcher language: that
+// language if the game has text and speech for it, otherwise English if
+// complete, otherwise the installed language. "" = leave the setting alone.
+func gameLanguage(sysDir, lang string) string {
+	try := append([]string{}, gameLangExt[lang]...)
+	try = append(try, "int")
+	for _, ext := range try {
+		if hasText(sysDir, ext) && hasSpeech(sysDir, ext) {
+			return ext
+		}
+	}
+	if inst := installedLanguage(sysDir); inst != "" && hasText(sysDir, inst) {
+		return inst
+	}
+	return ""
+}
+
+// setGameLanguage writes Language=<ext> into the [Engine.Engine] section of
+// the sandbox's Default.ini (only text; speech stays as installed).
+// M212 regenerates Game.ini on every start and drops overrides there, so the
+// effective value is the one in Default.ini of this sandbox copy.
+func setGameLanguage(sysDir, ext string) error {
+	path := filepath.Join(sysDir, "Default.ini")
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	lines := strings.Split(strings.ReplaceAll(string(b), "\r\n", "\n"), "\n")
+	inEngine, done := false, false
+	out := make([]string, 0, len(lines)+1)
+	for _, ln := range lines {
+		t := strings.TrimSpace(ln)
+		if strings.HasPrefix(t, "[") {
+			if inEngine && !done {
+				out = append(out, "Language="+ext)
+				done = true
+			}
+			inEngine = strings.EqualFold(t, "[Engine.Engine]")
+			out = append(out, ln)
+			if inEngine && !done {
+				out = append(out, "Language="+ext)
+				done = true
+			}
+			continue
+		}
+		if inEngine && strings.HasPrefix(strings.ToLower(t), "language=") {
+			continue // replaced by the line written after the header
+		}
+		out = append(out, ln)
+	}
+	if !done {
+		out = append(out, "[Engine.Engine]", "Language="+ext)
+	}
+	return os.WriteFile(path, []byte(strings.Join(out, "\r\n")), 0o644)
+}
+
+type gameRunner struct {
+	mu   sync.Mutex
+	cmd  *exec.Cmd
+	done chan struct{}
+}
+
+func (g *gameRunner) Running() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.cmd != nil
+}
+
+// Start writes the co-op session INI for the given sandbox and launches it.
+// onExit is called when the game process ends.
+func (g *gameRunner) Start(gameRoot, player string, ini coopIni, onExit func()) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.cmd != nil {
+		return E("err.gameAlreadyRunning")
+	}
+	exe := sandboxExe(gameRoot, player)
+	if _, err := os.Stat(exe); err != nil {
+		return E("err.gameExeMissing", "path", exe)
+	}
+	sysDir := filepath.Dir(exe)
+	if err := writeCoopIni(filepath.Join(sysDir, "HP2Coop.ini"), ini); err != nil {
+		return err
+	}
+	if ext := gameLanguage(sysDir, ini.Lang); ext != "" {
+		if err := setGameLanguage(sysDir, ext); err != nil {
+			log.Println("could not set game language:", err)
+		}
+	}
+	for _, docs := range documentsDirs() {
+		dir := filepath.Join(docs, "HP2Coop-"+player)
+		_ = writeCoopIni(filepath.Join(dir, "HP2Coop.ini"), ini)
+		_ = os.Remove(filepath.Join(dir, "Running.ini"))
+	}
+	// The map must be the first argument, otherwise the engine ignores it
+	// and loads the empty Startup map.
+	cmd := exec.Command(exe, defaultMap, "-NEWWINDOW", "-NOFRONTEND",
+		"INI=Game.ini", "USERINI=User.ini", "LOG=Game"+player+".log")
+	cmd.Dir = sysDir
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	g.cmd = cmd
+	done := make(chan struct{})
+	g.done = done
+	go func() {
+		_ = cmd.Wait()
+		g.mu.Lock()
+		g.cmd = nil
+		g.mu.Unlock()
+		close(done)
+		if onExit != nil {
+			onExit()
+		}
+	}()
+	return nil
+}
+
+func (g *gameRunner) Stop() {
+	g.mu.Lock()
+	cmd := g.cmd
+	g.mu.Unlock()
+	if cmd != nil && cmd.Process != nil {
+		_ = cmd.Process.Kill()
+	}
+}

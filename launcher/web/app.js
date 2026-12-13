@@ -1,0 +1,449 @@
+"use strict";
+// SECURITY: everything that comes from other players (lobby names, player
+// names) is only ever inserted with textContent, never as HTML.
+
+let state = null;
+let view = "menu"; // local navigation when not in a lobby
+let setupDirty = false;
+let profileDirty = false;
+let profileChar = null;
+let optionsDirty = false;
+let localError = null; // error text produced by the page itself
+
+const $ = (id) => document.getElementById(id);
+
+async function api(path, body) {
+  const res = await fetch("/api/" + path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body || {}),
+  });
+  let data = {};
+  try { data = await res.json(); } catch (_) {}
+  if (!res.ok) {
+    localError = data.error ? tMsg(data.error) : t("err.generic", { detail: res.status });
+    renderError();
+    return false;
+  }
+  return true;
+}
+
+function renderError() {
+  const msg = localError || (state && tMsg(state.error)) || "";
+  $("errorText").textContent = msg;
+  $("error").hidden = !msg;
+}
+
+function el(tag, text, cls) {
+  const e = document.createElement(tag);
+  if (text !== undefined && text !== null) e.textContent = String(text);
+  if (cls) e.className = cls;
+  return e;
+}
+
+// Character ids: "<id>" or "<id>_<look>" for characters with look variants.
+function charBase(id) {
+  const i = (id || "").indexOf("_");
+  return i < 0 ? { base: id || "harry", look: -1 } : { base: id.slice(0, i), look: Number(id.slice(i + 1)) };
+}
+
+function charName(id) {
+  const { base, look } = charBase(id);
+  const key = "char." + base;
+  let name = t(key);
+  if (name === key) {
+    const c = (state && state.characters || []).find((c) => c.id === base);
+    name = c ? c.name : "Harry Potter";
+  }
+  return look >= 0 ? name + " · " + t("char.look", { n: look + 1 }) : name;
+}
+
+function shortId(id) {
+  return id ? id.slice(0, 8) : "";
+}
+
+// ---------- rendering ----------
+
+let appliedLang = null;
+
+function render() {
+  if (!state) return;
+  const s = state.settings;
+  if (appliedLang !== s.language) {
+    setLang(s.language);
+    applyStaticText();
+    appliedLang = s.language;
+  }
+  const needsSetup = !s.playerName || !state.gameFound;
+
+  let v = view;
+  if (state.mode === "lobby") v = "room";
+  else if (state.mode === "joining") v = "joining";
+  else if (needsSetup) v = "setup";
+  for (const sec of document.querySelectorAll(".view")) sec.hidden = sec.id !== "v-" + v;
+
+  const who = $("who");
+  who.textContent = "";
+  if (s.playerName) {
+    who.append(t("player") + ": ", el("b", s.playerName), " · ", charName(s.character));
+  }
+
+  renderError();
+  $("status").textContent = tMsg(state.status);
+
+  if (v === "setup") renderSetup();
+  if (v === "browse") renderBrowse();
+  if (v === "room") renderRoom();
+  if (v === "profile") renderProfile();
+  if (v === "options") renderOptions();
+}
+
+// renderChars draws the character picker: names on the left (grouped),
+// preview and look variants of the selected character on the right.
+// onPick gets the chosen id ("<id>" or "<id>_<look>").
+const previewCache = {};
+
+function renderChars(container, selected, disabled, onPick) {
+  const sel = charBase(selected);
+  const cur = state.characters.find((c) => c.id === sel.base) || state.characters[0];
+  const selId = cur.looks ? cur.id + "_" + Math.max(0, sel.look) : cur.id;
+
+  // render() runs on every state poll: only rebuild when something changed,
+  // so clicks and scrolling are never lost.
+  const sig = [selId, disabled, appliedLang].join("|");
+  if (container.dataset.sig === sig) return;
+  container.dataset.sig = sig;
+
+  // Keep the list's scroll position across re-renders.
+  const oldList = container.querySelector(".charlist");
+  const scroll = oldList ? oldList.scrollTop : 0;
+  container.textContent = "";
+  container.className = "charpick";
+
+  const list = el("div", null, "charlist");
+  let group = null;
+  for (const c of state.characters) {
+    if (c.group !== group) {
+      group = c.group;
+      list.append(el("div", t("group." + group), "chargroup"));
+    }
+    const b = el("button", charName(c.id));
+    if (c.id === cur.id) b.classList.add("sel");
+    b.disabled = disabled;
+    b.addEventListener("click", () => onPick(c.looks ? c.id + "_0" : c.id));
+    list.append(b);
+  }
+
+  const side = el("div", null, "charside");
+  side.append(el("h4", charName(cur.id)));
+  if (cur.looks) {
+    const looks = el("div", null, "looks");
+    for (let i = 0; i < cur.looks; i++) {
+      const b = el("button", String(i + 1));
+      if (selId === cur.id + "_" + i) b.classList.add("sel");
+      b.disabled = disabled;
+      b.title = t("char.look", { n: i + 1 });
+      b.addEventListener("click", () => onPick(cur.id + "_" + i));
+      looks.append(b);
+    }
+    side.append(looks);
+  }
+  const pics = el("div", null, "pics");
+  side.append(pics);
+  side.append(el("p", t("char.previewHint"), "hint"));
+  container.append(list, side);
+  list.scrollTop = scroll;
+  fillPreview(pics, selId);
+}
+
+const viewers = new WeakMap(); // box -> running 3D viewer
+
+async function fillPreview(box, id) {
+  let p = previewCache[id];
+  if (!p) {
+    try {
+      const r = await fetch("/api/preview?id=" + encodeURIComponent(id));
+      p = await r.json();
+    } catch (e) {
+      p = { state: "failed" };
+    }
+    if (p.state === "ready") previewCache[id] = p;
+    else setTimeout(() => { if (box.isConnected) fillPreview(box, id); }, 3000);
+  }
+  if (!box.isConnected) return;
+  const old = viewers.get(box);
+  if (old) { old.destroy(); viewers.delete(box); }
+  box.textContent = "";
+  if (p.state === "working") { box.append(el("p", t("char.previewWorking"), "hint")); return; }
+  if (p.state !== "ready") { box.append(el("p", t("char.previewFailed"), "hint")); return; }
+
+  const images = p.images || [];
+  if (p.mesh) {
+    // 3D model; material n uses texture n of the chosen look.
+    const canvas = document.createElement("canvas");
+    canvas.className = "model3d";
+    box.append(canvas);
+    canvas.addEventListener("viewer-error", () => { canvas.replaceWith(el("p", t("char.previewNone"), "hint")); });
+    const urlOf = (name) => "/preview/" + encodeURIComponent(name) + ".bmp";
+    const v = ModelViewer.create(canvas, "/preview/mesh/" + encodeURIComponent(p.mesh) + ".psk", (i, matName) => {
+      const byIndex = images.find((n) => n.endsWith("Tex" + i));
+      if (byIndex) return urlOf(byIndex);
+      return /^[A-Za-z0-9_]+$/.test(matName) ? urlOf(matName) : "";
+    });
+    viewers.set(box, v);
+  }
+  if (!images.length && !p.mesh) { box.append(el("p", t("char.previewNone"), "hint")); return; }
+  const strip = el("div", null, "texstrip");
+  for (const name of images) {
+    const img = document.createElement("img");
+    img.src = "/preview/" + encodeURIComponent(name) + ".bmp";
+    img.alt = name;
+    img.title = name;
+    strip.append(img);
+  }
+  box.append(strip);
+}
+
+function gameFolderHint() {
+  return state.gameFound ? t("setup.found") : t("setup.missing");
+}
+
+function renderSetup() {
+  const s = state.settings;
+  if (!setupDirty) {
+    $("setupName").value = s.playerName || "";
+    $("setupPath").value = s.gamePath || "";
+    $("setupLang").value = s.language || "en";
+  }
+  setPathHint("setupPathHint");
+}
+
+function renderProfile() {
+  if (!profileDirty) {
+    $("profileName").value = state.settings.playerName || "";
+    profileChar = state.settings.character;
+  }
+  renderChars($("profileChars"), profileChar, false, (id) => { profileChar = id; profileDirty = true; render(); });
+}
+
+function fillLangSelects() {
+  for (const sel of document.querySelectorAll(".lang-select")) {
+    if (!sel.options.length) for (const [code, name] of LANGUAGES) sel.append(new Option(name, code));
+  }
+}
+
+function setPathHint(id) {
+  const h = $(id);
+  h.textContent = gameFolderHint();
+  h.className = "hint " + (state.gameFound ? "ok" : "bad");
+}
+
+function renderOptions() {
+  const sel = $("optionsLang");
+  if (!optionsDirty) {
+    sel.value = state.settings.language || "en";
+    $("optionsPath").value = state.settings.gamePath || "";
+  }
+  setPathHint("optionsPathHint");
+  $("versionInfo").textContent = t("options.version", { version: state.version || "?" });
+}
+
+function renderBrowse() {
+  const rows = $("lobbyRows");
+  rows.textContent = "";
+  for (const l of state.lobbies) {
+    const tr = document.createElement("tr");
+    tr.append(el("td", l.locked ? "🔒" : "", "lock"));
+    tr.append(el("td", l.name));
+    const host = el("td", l.hostName);
+    host.title = t("browse.hostId", { id: shortId(l.id) });
+    host.append(el("span", " #" + shortId(l.id).slice(0, 4), "hint"));
+    tr.append(host);
+    tr.append(el("td", l.players + "/" + l.max));
+    const td = document.createElement("td");
+    const btn = el("button", t("btn.join"));
+    btn.disabled = l.players >= l.max;
+    btn.addEventListener("click", () => joinLobby(l));
+    td.append(btn);
+    tr.append(td);
+    rows.append(tr);
+  }
+  $("lobbyEmpty").textContent = state.refreshing
+    ? t("browse.searching")
+    : state.lobbies.length ? "" : t("browse.empty");
+  $("refreshBtn").disabled = state.refreshing;
+}
+
+function renderRoom() {
+  const r = state.room;
+  $("roomName").textContent = r.name;
+  $("roomLock").textContent = r.locked ? t("room.locked") : t("room.open");
+  const ul = $("players");
+  ul.textContent = "";
+  for (const p of r.players) {
+    const li = document.createElement("li");
+    const left = el("span", p.name || "?");
+    if (p.isHost) left.append(el("span", t("room.host"), "tag"));
+    if (p.isYou) left.append(el("span", t("room.you"), "tag"));
+    const right = el("span", charName(p.character), "char");
+    right.append(el("span", p.ready ? t("room.ready") : t("room.notReady"), p.ready ? "badge ok" : "badge"));
+    li.append(left, right);
+    ul.append(li);
+  }
+  if (r.players.length < 2) ul.append(el("li", t("room.waiting"), "empty"));
+
+  const ready = $("readyBtn");
+  ready.textContent = r.myReady ? t("btn.unready") : t("btn.ready");
+  ready.className = r.myReady ? "secondary" : "";
+  ready.disabled = state.gameRunning;
+
+  const start = $("startBtn");
+  start.hidden = !r.isHost;
+  start.disabled = !r.allReady || state.gameRunning;
+
+  let hint;
+  if (state.gameRunning) hint = t("room.hint.running");
+  else if (!r.myReady) hint = t("room.hint.pickAndReady");
+  else if (!r.allReady) hint = t("room.hint.waitReady");
+  else hint = r.isHost ? t("room.hint.host") : t("room.hint.guest");
+  $("roomHint").textContent = hint;
+
+  // The lobby character is separate from the profile and locked while ready.
+  // Both players may pick the same character.
+  renderChars($("chars"), r.myChar, state.gameRunning || r.myReady,
+    (id) => api("lobbyCharacter", { character: id }).then(poll));
+}
+
+// ---------- actions ----------
+
+function joinLobby(l) {
+  if (!l.locked) {
+    api("join", { id: l.id }).then(poll);
+    return;
+  }
+  const dlg = $("pwDialog");
+  $("pwTitle").textContent = t("pw.title", { name: l.name });
+  $("pwInput").value = "";
+  dlg.onclose = () => {
+    if (dlg.returnValue === "ok") api("join", { id: l.id, password: $("pwInput").value }).then(poll);
+  };
+  dlg.showModal();
+}
+
+const actions = {
+  clearError: () => { localError = null; return api("clearError"); },
+  detectGame: async () => {
+    await api("detectGame");
+    setupDirty = false;
+    optionsDirty = false;
+  },
+  saveSetup: async () => {
+    const ok = await api("settings", {
+      playerName: $("setupName").value, gamePath: $("setupPath").value, language: $("setupLang").value,
+    });
+    if (ok) { setupDirty = false; view = "menu"; }
+  },
+  showMenu: () => { view = "menu"; },
+  pickGame: async (btn) => {
+    const res = await fetch("/api/pickGame", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title: t("dialog.pickGame") }),
+    });
+    let data = {};
+    try { data = await res.json(); } catch (_) {}
+    if (!res.ok) { localError = data.error ? tMsg(data.error) : t("err.generic", { detail: res.status }); return; }
+    if (!data.path) return; // cancelled
+    if (data.valid) {
+      // a valid folder is stored right away; other fields stay as typed
+      await api("settings", { gamePath: data.path });
+      $(btn.dataset.target).value = data.path;
+      if (btn.dataset.target === "optionsPath") optionsDirty = false;
+    } else {
+      $(btn.dataset.target).value = data.path;
+      if (btn.dataset.target === "setupPath") setupDirty = true; else optionsDirty = true;
+      localError = t("err.notGameFolder");
+    }
+  },
+  solo: () => api("solo"),
+  showProfile: () => { profileDirty = false; view = "profile"; },
+  saveProfile: async () => {
+    const ok = await api("settings", { playerName: $("profileName").value });
+    if (ok && profileChar) await api("character", { character: profileChar });
+    if (ok) { profileDirty = false; view = "menu"; }
+  },
+  showOptions: () => { optionsDirty = false; view = "options"; },
+  saveOptions: async () => {
+    const ok = await api("settings", { gamePath: $("optionsPath").value, language: $("optionsLang").value });
+    if (ok) { optionsDirty = false; view = "menu"; }
+  },
+  showHost: () => {
+    view = "host";
+    $("hostName").value = t("host.defaultName", { name: state.settings.playerName });
+    $("hostPassword").value = "";
+  },
+  showBrowse: () => { view = "browse"; return api("refresh"); },
+  refresh: () => api("refresh"),
+  createLobby: () => api("host", { name: $("hostName").value, password: $("hostPassword").value }),
+  leave: () => { view = "menu"; return api("leave"); },
+  start: () => api("start"),
+  toggleReady: () => api("ready", { ready: String(!(state.room && state.room.myReady)) }),
+  quit: async () => {
+    const msg = t("quit.done");
+    await api("quit");
+    document.body.textContent = msg;
+  },
+};
+
+document.addEventListener("click", async (e) => {
+  const target = e.target.closest("[data-action]");
+  if (!target) return;
+  e.preventDefault();
+  const fn = actions[target.dataset.action];
+  if (fn) {
+    if (target.dataset.action !== "clearError") localError = null;
+    await fn(target);
+    poll();
+  }
+});
+for (const id of ["setupName", "setupPath"]) $(id).addEventListener("input", () => { setupDirty = true; });
+$("profileName").addEventListener("input", () => { profileDirty = true; });
+$("optionsPath").addEventListener("input", () => { optionsDirty = true; });
+let previewLang = null;
+for (const id of ["optionsLang", "setupLang"]) {
+  $(id).addEventListener("change", () => {
+    // preview the language right away; it is stored on "Save"
+    if (id === "optionsLang") optionsDirty = true; else setupDirty = true;
+    previewLang = $(id).value;
+    setLang(previewLang);
+    applyStaticText();
+    appliedLang = previewLang;
+    render();
+  });
+}
+
+async function poll() {
+  try {
+    const res = await fetch("/api/state", { cache: "no-store" });
+    state = await res.json();
+    if (previewLang && (setupDirty || optionsDirty)) {
+      state.settings.language = previewLang; // keep the preview until saved
+    } else {
+      previewLang = null;
+    }
+    render();
+  } catch (_) {
+    $("status").textContent = t("unreachable");
+  }
+}
+
+fillLangSelects();
+applyStaticText();
+poll();
+setInterval(poll, 1000);
+// Tell the launcher the window is closing, so it can end itself.
+window.addEventListener("pagehide", () => {
+  navigator.sendBeacon("/api/bye", new Blob(["{}"], { type: "application/json" }));
+});
+// keep the lobby list fresh while browsing
+setInterval(() => { if (state && view === "browse" && state.mode === "idle") api("refresh"); }, 15000);

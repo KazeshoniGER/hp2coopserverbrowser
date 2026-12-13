@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>HP2 Coop</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>HP2 Coop</h1>
+  <div id="who" class="who"></div>
+</header>
+
+<div id="error" class="banner error" hidden>
+  <span id="errorText"></span>
+  <button class="link" data-action="clearError" data-i18n="btn.close"></button>
+</div>
+
+<main>
+  <!-- first start: player name + game folder -->
+  <section id="v-setup" class="view card" hidden>
+    <h2 data-i18n="welcome.title"></h2>
+    <p data-i18n="welcome.text"></p>
+    <label><span data-i18n="field.language"></span>
+      <select id="setupLang" class="lang-select"></select>
+    </label>
+    <label><span data-i18n="field.playerName"></span>
+      <input id="setupName" maxlength="20" autocomplete="off" data-i18n-ph="field.playerName.ph">
+    </label>
+    <label><span data-i18n="field.gamePath"></span>
+      <span class="path-row">
+        <input id="setupPath" placeholder="C:\Program Files (x86)\Harry Potter\Chamber of Secrets">
+        <button class="secondary" data-action="pickGame" data-target="setupPath" data-i18n="btn.browse"></button>
+      </span>
+    </label>
+    <p id="setupPathHint" class="hint"></p>
+    <div class="row">
+      <button class="secondary" data-action="detectGame" data-i18n="btn.detect"></button>
+      <button data-action="saveSetup" data-i18n="btn.save"></button>
+    </div>
+  </section>
+
+  <!-- main menu -->
+  <section id="v-menu" class="view" hidden>
+    <nav class="menu">
+      <button class="menu-item" data-action="solo">
+        <span class="big-title" data-i18n="menu.solo"></span>
+        <span class="big-sub" data-i18n="menu.solo.sub"></span>
+      </button>
+      <button class="menu-item" data-action="showHost">
+        <span class="big-title" data-i18n="menu.host"></span>
+        <span class="big-sub" data-i18n="menu.host.sub"></span>
+      </button>
+      <button class="menu-item" data-action="showBrowse">
+        <span class="big-title" data-i18n="menu.join"></span>
+        <span class="big-sub" data-i18n="menu.join.sub"></span>
+      </button>
+      <button class="menu-item" data-action="showProfile">
+        <span class="big-title" data-i18n="menu.profile"></span>
+        <span class="big-sub" data-i18n="menu.profile.sub"></span>
+      </button>
+      <button class="menu-item" data-action="showOptions">
+        <span class="big-title" data-i18n="menu.options"></span>
+        <span class="big-sub" data-i18n="menu.options.sub"></span>
+      </button>
+      <button class="menu-item" data-action="quit">
+        <span class="big-title" data-i18n="menu.quit"></span>
+        <span class="big-sub" data-i18n="menu.quit.sub"></span>
+      </button>
+    </nav>
+  </section>
+
+  <!-- profile: name + character -->
+  <section id="v-profile" class="view card" hidden>
+    <h2 data-i18n="profile.title"></h2>
+    <label><span data-i18n="field.playerName"></span>
+      <input id="profileName" maxlength="20" autocomplete="off">
+    </label>
+    <h3 data-i18n="profile.character"></h3>
+    <div id="profileChars" class="chars"></div>
+    <p class="hint" data-i18n="profile.hint"></p>
+    <div class="row">
+      <button class="secondary" data-action="showMenu" data-i18n="btn.back"></button>
+      <button data-action="saveProfile" data-i18n="btn.save"></button>
+    </div>
+  </section>
+
+  <!-- options: language + game folder -->
+  <section id="v-options" class="view card" hidden>
+    <h2 data-i18n="options.title"></h2>
+    <label><span data-i18n="field.language"></span>
+      <select id="optionsLang" class="lang-select"></select>
+    </label>
+    <p class="hint" data-i18n="options.languageHint"></p>
+    <label><span data-i18n="field.gamePath"></span>
+      <span class="path-row">
+        <input id="optionsPath">
+        <button class="secondary" data-action="pickGame" data-target="optionsPath" data-i18n="btn.browse"></button>
+      </span>
+    </label>
+    <p id="optionsPathHint" class="hint"></p>
+    <div class="row">
+      <button class="secondary" data-action="showMenu" data-i18n="btn.back"></button>
+      <button class="secondary" data-action="detectGame" data-i18n="btn.detect"></button>
+      <button data-action="saveOptions" data-i18n="btn.save"></button>
+    </div>
+    <p id="versionInfo" class="hint"></p>
+  </section>
+
+  <!-- host form -->
+  <section id="v-host" class="view card" hidden>
+    <h2 data-i18n="host.title"></h2>
+    <label><span data-i18n="field.lobbyName"></span>
+      <input id="hostName" maxlength="32" autocomplete="off">
+    </label>
+    <label><span data-i18n="field.password"></span>
+      <input id="hostPassword" type="password" maxlength="64" autocomplete="new-password" data-i18n-ph="field.password.ph">
+    </label>
+    <div class="row">
+      <button class="secondary" data-action="showMenu" data-i18n="btn.back"></button>
+      <button data-action="createLobby" data-i18n="btn.createLobby"></button>
+    </div>
+  </section>
+
+  <!-- lobby browser -->
+  <section id="v-browse" class="view card" hidden>
+    <div class="row space">
+      <h2 data-i18n="browse.title"></h2>
+      <button class="secondary" data-action="refresh" id="refreshBtn" data-i18n="btn.refresh"></button>
+    </div>
+    <table class="lobbies">
+      <thead><tr><th></th><th data-i18n="browse.col.lobby"></th><th data-i18n="browse.col.host"></th><th data-i18n="browse.col.players"></th><th></th></tr></thead>
+      <tbody id="lobbyRows"></tbody>
+    </table>
+    <p id="lobbyEmpty" class="hint"></p>
+    <div class="row">
+      <button class="secondary" data-action="showMenu" data-i18n="btn.back"></button>
+    </div>
+  </section>
+
+  <!-- joining -->
+  <section id="v-joining" class="view card" hidden>
+    <h2 data-i18n="joining.title"></h2>
+    <p class="spinner"></p>
+    <div class="row"><button class="secondary" data-action="leave" data-i18n="btn.cancel"></button></div>
+  </section>
+
+  <!-- lobby room -->
+  <section id="v-room" class="view" hidden>
+    <div class="card">
+      <div class="row space">
+        <h2 id="roomName"></h2>
+        <span id="roomLock" class="pill"></span>
+      </div>
+      <ul id="players" class="players"></ul>
+      <div class="row">
+        <button class="secondary" data-action="leave" data-i18n="btn.leaveLobby"></button>
+        <button id="readyBtn" class="secondary" data-action="toggleReady"></button>
+        <button id="startBtn" data-action="start" data-i18n="btn.startGame"></button>
+      </div>
+      <p id="roomHint" class="hint"></p>
+    </div>
+    <div class="card">
+      <h3 data-i18n="room.chooseCharacter"></h3>
+      <div id="chars" class="chars"></div>
+      <p class="hint" data-i18n="room.charHint"></p>
+    </div>
+  </section>
+</main>
+
+<footer id="status" class="status"></footer>
+
+<dialog id="pwDialog">
+  <form method="dialog">
+    <h3 id="pwTitle"></h3>
+    <input id="pwInput" type="password" maxlength="64" autocomplete="off">
+    <div class="row">
+      <button value="cancel" class="secondary" data-i18n="btn.cancel"></button>
+      <button value="ok" data-i18n="btn.join"></button>
+    </div>
+  </form>
+</dialog>
+
+<script src="i18n.js"></script>
+<script src="viewer.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

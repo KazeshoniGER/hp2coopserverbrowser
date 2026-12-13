@@ -1,0 +1,98 @@
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"syscall"
+)
+
+var version = "dev"
+
+func main() {
+	profile := flag.String("profile", "", "separate settings profile (for testing two launchers on one PC)")
+	noBrowser := flag.Bool("no-browser", false, "do not open the UI window")
+	flag.Parse()
+
+	if *profile != "" {
+		profileSuffix = "-" + cleanName(*profile, 20)
+	}
+
+	logPath := filepath.Join(settingsDir(), "launcher"+profileSuffix+".log")
+	_ = os.MkdirAll(settingsDir(), 0o755)
+	if f, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644); err == nil {
+		log.SetOutput(f)
+		defer f.Close()
+	}
+	log.Printf("HP2 Coop Launcher %s starting", version)
+
+	st, err := loadSettings()
+	if err != nil {
+		fatal("Could not save settings: %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	app, err := newApp(ctx, st)
+	if err != nil {
+		fatal("Startup failed: %v", err)
+	}
+	app.Refresh()
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		fatal("Could not start the local server: %v", err)
+	}
+	url := "http://" + ln.Addr().String() + "/"
+	srv := &http.Server{Handler: app.routes(cancel)}
+	go func() { _ = srv.Serve(ln) }()
+
+	fmt.Println("HP2 Coop Launcher is running:", url)
+	fmt.Println("Keep this window open while playing. Close it or click \"Quit\" in the launcher to exit.")
+	if !*noBrowser {
+		openUI(url)
+		go watchUI(ctx, app, cancel) // closing the window ends the launcher
+	}
+
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, os.Interrupt, syscall.SIGTERM) // Ctrl+C or console window closed
+	select {
+	case <-ctx.Done():
+	case <-sig:
+	}
+	app.Leave()
+	_ = srv.Close()
+}
+
+// openUI opens the page as an app window in Edge (always installed on
+// Windows 10/11) and falls back to the default browser.
+func openUI(url string) {
+	for _, edge := range []string{
+		filepath.Join(os.Getenv("ProgramFiles(x86)"), `Microsoft\Edge\Application\msedge.exe`),
+		filepath.Join(os.Getenv("ProgramFiles"), `Microsoft\Edge\Application\msedge.exe`),
+	} {
+		if _, err := os.Stat(edge); err == nil {
+			if exec.Command(edge, "--app="+url, "--window-size=1000,720").Start() == nil {
+				return
+			}
+		}
+	}
+	_ = exec.Command("rundll32", "url.dll,FileProtocolHandler", url).Start()
+}
+
+func fatal(format string, args ...any) {
+	msg := fmt.Sprintf(format, args...)
+	log.Println(msg)
+	fmt.Println(msg)
+	fmt.Println("Press Enter to exit.")
+	_, _ = fmt.Scanln()
+	os.Exit(1)
+}
