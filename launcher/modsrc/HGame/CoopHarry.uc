@@ -10,6 +10,26 @@ class CoopHarry injects harry
   Config(User);
 
 var CoopManager coop;
+var bool bCoopSkipWasDown;
+
+// HP2 Coop Launcher: in a co-op session the skip key votes; the cutscene is
+// skipped on both games at once when both players pressed it.
+function PlayerInput(float DeltaTime)
+{
+    local bool bDown;
+
+    if (coop != None && coop.bConnected && HPHud(myHUD) != None && HPHud(myHUD).bCutSceneMode)
+    {
+        bDown = (bSkipCutScene == 1);
+        bSkipCutScene = 0;
+        if (bDown && !bCoopSkipWasDown)
+            coop.VoteSkip();
+        bCoopSkipWasDown = bDown;
+    }
+    else
+        bCoopSkipWasDown = false;
+    Super.PlayerInput(DeltaTime);
+}
 
 function CoopManager GetCoop()
 {
@@ -29,6 +49,27 @@ function CoopManager GetCoop()
     coop.InitCoop(Self);
     log("GetCoop(): spawned "$coop);
     return coop;
+}
+
+// HP2 Coop Launcher: re-create the upper-body anim channel after a model
+// swap, so the new model also plays Harry's cast/aim/hit/throw animations.
+function CoopRebindAnimChannel()
+{
+    local Animation harryAnims;
+
+    if (HarryAnimChannel != None)
+        HarryAnimChannel.Destroy();
+    HarryAnimChannel = cHarryAnimChannel(CreateAnimChannel(class'cHarryAnimChannel', AT_Replace, 'bip01 Spine1'));
+    if (HarryAnimChannel == None)
+    {
+        log("[HP2Coop] anim channel rebuild failed");
+        return;
+    }
+    HarryAnimChannel.SetOwner(self);
+    harryAnims = Animation(DynamicLoadObject("HPModels.skHarryAnims", class'Animation'));
+    if (Mesh != None && Mesh.Name != 'skharryMesh' && harryAnims != None)
+        HarryAnimChannel.LinkSkelAnim(harryAnims);
+    log("[HP2Coop] anim channel rebuilt: hasCast="$HarryAnimChannel.HasAnim('Cast')$" hasKnockBack="$HarryAnimChannel.HasAnim('KnockBack'));
 }
 
 event TravelPostAccept()

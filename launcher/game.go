@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/text/encoding"
 	"golang.org/x/text/encoding/charmap"
 )
 
@@ -80,8 +81,13 @@ type coopIni struct {
 	// PeerCharacter is the other player's lobby choice, for showing their
 	// puppet with the right model.
 	PeerCharacter string
-	Solo       bool   // no co-op session: normal single-player game
-	Lang       string // launcher language; decides the in-game text language
+	Solo          bool   // no co-op session: normal single-player game
+	Map           string // map file to start on (default: Privet Drive)
+	// Chapter start: the mod sets this game state and these spells once,
+	// then reloads the map so the level matches the chapter.
+	StartGState string
+	StartSpells string
+	Lang        string // launcher language; decides the in-game text language
 }
 
 func boolStr(b bool) string {
@@ -95,10 +101,12 @@ func writeCoopIni(path string, c coopIni) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	content := fmt.Sprintf("[HGame.CoopManager]\r\nLastHost=%s\r\nLastPort=%d\r\nPlayerName=%s\r\nbSessionActive=%s\r\nbWasHost=%s\r\nbShowDebug=False\r\nCharacter=%s\r\nRemoteCharacter=%s\r\n",
-		c.Host, c.Port, c.PlayerName, boolStr(!c.Solo), boolStr(c.WasHost), c.Character, c.PeerCharacter)
+	content := fmt.Sprintf("[HGame.CoopManager]\r\nLastHost=%s\r\nLastPort=%d\r\nPlayerName=%s\r\nbSessionActive=%s\r\nbWasHost=%s\r\nbShowDebug=False\r\nCharacter=%s\r\nRemoteCharacter=%s\r\nStartGState=%s\r\nStartSpells=%s\r\nbLoopbackOnly=True\r\nSkipVoteText=%s\r\nSkipHintText=%s\r\n",
+		c.Host, c.Port, c.PlayerName, boolStr(!c.Solo), boolStr(c.WasHost), c.Character, c.PeerCharacter, c.StartGState, c.StartSpells,
+		skipTexts(c.Lang, 0), skipTexts(c.Lang, 1))
 	// The game reads INI files as Windows-1252 (umlauts in names).
-	enc, err := charmap.Windows1252.NewEncoder().String(content)
+	// Characters the codepage lacks become "?" instead of failing the whole file.
+	enc, err := encoding.ReplaceUnsupported(charmap.Windows1252.NewEncoder()).String(content)
 	if err != nil {
 		enc = content
 	}
@@ -261,7 +269,14 @@ func (g *gameRunner) Start(gameRoot, player string, ini coopIni, onExit func()) 
 	}
 	// The map must be the first argument, otherwise the engine ignores it
 	// and loads the empty Startup map.
-	cmd := exec.Command(exe, defaultMap, "-NEWWINDOW", "-NOFRONTEND",
+	mapFile := ini.Map
+	if mapFile == "" {
+		mapFile = defaultMap
+	}
+	// -MULTIHOME binds every game socket to 127.0.0.1: the co-op port is then
+	// unreachable from the network, whatever the firewall allows. All co-op
+	// traffic goes through the launcher's encrypted link on 127.0.0.1.
+	cmd := exec.Command(exe, mapFile, "-NEWWINDOW", "-NOFRONTEND", "-MULTIHOME=127.0.0.1",
 		"INI=Game.ini", "USERINI=User.ini", "LOG=Game"+player+".log")
 	cmd.Dir = sysDir
 	if err := cmd.Start(); err != nil {

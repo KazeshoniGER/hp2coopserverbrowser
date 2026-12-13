@@ -159,12 +159,26 @@
         <span id="roomLock" class="pill"></span>
       </div>
       <ul id="players" class="players"></ul>
+      <div class="row startpoint">
+        <label for="startSel" data-i18n="room.startPoint"></label>
+        <select id="startSel"></select>
+        <span id="startText"></span>
+      </div>
+      <p id="startWarn" class="hint warn" hidden></p>
       <div class="row">
         <button class="secondary" data-action="leave" data-i18n="btn.leaveLobby"></button>
         <button id="readyBtn" class="secondary" data-action="toggleReady"></button>
         <button id="startBtn" data-action="start" data-i18n="btn.startGame"></button>
       </div>
       <p id="roomHint" class="hint"></p>
+    </div>
+    <div class="card">
+      <h3 data-i18n="chat.title"></h3>
+      <ul id="chatLog" class="chatlog" aria-live="polite"></ul>
+      <form id="chatForm" class="row" autocomplete="off">
+        <input id="chatInput" maxlength="200" data-i18n-ph="chat.placeholder">
+        <button type="submit" data-i18n="btn.send"></button>
+      </form>
     </div>
     <div class="card">
       <h3 data-i18n="room.chooseCharacter"></h3>

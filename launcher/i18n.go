@@ -50,6 +50,6 @@ func asMsg(err error) *Msg {
 
 // Reject reasons sent between launchers. Only these values are accepted, so a
 // remote player cannot inject arbitrary text keys.
-var rejectReasons = map[string]bool{"full": true, "badPassword": true, "hostError": true}
+var rejectReasons = map[string]bool{"full": true, "badPassword": true, "hostError": true, "kicked": true}
 
 var languages = map[string]bool{"en": true, "de": true, "fr": true, "es": true, "it": true, "pl": true, "pt": true, "nl": true}

@@ -104,7 +104,7 @@ func (st *settingsStore) saveLocked() error {
 func cleanName(s string, max int) string {
 	var b strings.Builder
 	for _, r := range strings.TrimSpace(s) {
-		if r < 32 || r == '=' || r == '[' || r == ']' || r == '"' || r == '\\' {
+		if r < 32 || r == '=' || r == '[' || r == ']' || r == '"' || r == '\\' || r == '|' || r == 0x7f || (r >= 0x80 && r < 0xa0) || r == 0x202e || r == 0x202d {
 			continue
 		}
 		b.WriteRune(r)

@@ -14,7 +14,7 @@ import (
 // WebRTC data channel, so the games only ever talk to 127.0.0.1 and nobody
 // has to open ports or share an IP address.
 const (
-	hostGamePort   = 7777 // the host's game listens here (mod default)
+	hostGamePort    = 7777 // the host's game listens here (mod default)
 	clientProxyPort = 7780 // the joining game connects to 127.0.0.1:7780
 )
 
@@ -33,8 +33,9 @@ func iceServers(extra []ICEServer) []webrtc.ICEServer {
 
 // CtlMsg is sent over the reliable control channel while in the lobby.
 type CtlMsg struct {
-	Type      string `json:"type"` // hello | character | ready | start | leave
+	Type      string `json:"type"` // hello | character | ready | start | leave | chat | kick
 	Name      string `json:"name,omitempty"`
+	Text      string `json:"text,omitempty"`
 	Character string `json:"character,omitempty"`
 	Ready     bool   `json:"ready,omitempty"`
 }

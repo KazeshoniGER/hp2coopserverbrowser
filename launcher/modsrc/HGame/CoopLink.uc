@@ -64,6 +64,11 @@ event ReceivedText(IpAddr Addr, string Text)
     // Ignore foreign packets before adopting the sender as our peer.
     if (Left(Text, 7) != "HPCOOP|")
         return;
+    // HP2 Coop Launcher: all co-op traffic goes through the launcher's
+    // encrypted link on 127.0.0.1. The game's port is open on every network
+    // card, so packets from anywhere else are dropped.
+    if (mgr != None && mgr.bLoopbackOnly && Left(IpAddrToString(Addr), 4) != "127.")
+        return;
 
     // Always track the latest source address: the peer re-binds its UDP
     // socket on every map travel, so the port from the last session is dead.

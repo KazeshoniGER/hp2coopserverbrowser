@@ -41,7 +41,7 @@ var modFS embed.FS
 const (
 	decompileRepo   = "metallicafan212/HP2UScriptDecompile"
 	decompileCommit = "d052c5bdb3ed2e232fa0f71d0189880d585b295d"
-	modBuildVersion = "1"
+	modBuildVersion = "2"
 	draconiaPkg     = "HP2CoopDraconia"
 )
 
@@ -504,6 +504,19 @@ func writeDraconiaSources(gameRoot string) error {
 	}
 	if _, _, err := BuildDraconia(in, pkg); err != nil {
 		return fmt.Errorf("Draconia: %w", err)
+	}
+	// Keep the launcher's 3D preview in step with the new model.
+	prev := map[string]string{
+		filepath.Join(pkg, "Models", "skDraconia2.psk"): filepath.Join(previewDir(), "mesh", "skDraconia2Mesh.psk"),
+	}
+	for i := 0; i < 5; i++ {
+		n := fmt.Sprintf("skDraconia2Tex%d.bmp", i)
+		prev[filepath.Join(pkg, "Textures", n)] = filepath.Join(previewDir(), "Skins", n)
+	}
+	for src, dst := range prev {
+		if b, err := os.ReadFile(src); err == nil {
+			_ = writeFileAll(dst, b)
+		}
 	}
 	b, _ := modFS.ReadFile("modsrc/DraconiaModels.uc")
 	return writeFileAll(filepath.Join(pkg, "Classes", "DraconiaModels.uc"), b)

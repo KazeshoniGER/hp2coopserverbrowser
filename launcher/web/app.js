@@ -311,6 +311,14 @@ function renderRoom() {
     if (p.isYou) left.append(el("span", t("room.you"), "tag"));
     const right = el("span", charName(p.character), "char");
     right.append(el("span", p.ready ? t("room.ready") : t("room.notReady"), p.ready ? "badge ok" : "badge"));
+    if (r.isHost && !p.isYou) {
+      const kick = el("button", t("btn.kick"), "link danger");
+      kick.disabled = state.gameRunning;
+      kick.onclick = () => {
+        if (confirm(t("room.kickConfirm", { name: p.name || "?" }))) api("kick").then(poll);
+      };
+      right.append(kick);
+    }
     li.append(left, right);
     ul.append(li);
   }
@@ -334,9 +342,83 @@ function renderRoom() {
 
   // The lobby character is separate from the profile and locked while ready.
   // Both players may pick the same character.
+  renderStart(r);
+  renderChat(r.chat || []);
+
   renderChars($("chars"), r.myChar, state.gameRunning || r.myReady,
     (id) => api("lobbyCharacter", { character: id }).then(poll));
 }
+
+function startLabel(id) {
+  if (!id || id === "new") return t("start.new");
+  if (id.startsWith("ch:")) return t("start.chapter", { n: id.slice(3) });
+  if (id.startsWith("map:")) return t("start.custom", { name: id.slice(4) });
+  return id;
+}
+
+let startKey = "";
+function renderStart(r) {
+  const sel = $("startSel");
+  sel.hidden = !r.isHost;
+  $("startText").hidden = r.isHost;
+  $("startText").textContent = startLabel(r.start);
+  if (r.isHost) {
+    const key = (r.starts || []).map((o) => o.id).join("|") + "|" + currentLang;
+    if (key !== startKey) {
+      startKey = key;
+      sel.textContent = "";
+      for (const o of r.starts || []) {
+        const opt = document.createElement("option");
+        opt.value = o.id;
+        opt.textContent = startLabel(o.id);
+        sel.append(opt);
+      }
+    }
+    if (document.activeElement !== sel) sel.value = r.start;
+    sel.disabled = state.gameRunning;
+  }
+  const warn = $("startWarn");
+  warn.hidden = r.startOk;
+  warn.textContent = r.startOk ? "" : t("err.mapMissing", { map: (r.start || "").replace(/^map:/, "") });
+}
+
+$("startSel").addEventListener("change", (e) => {
+  api("startPoint", { start: e.target.value }).then(poll);
+});
+
+// Chat lines are plain text (textContent only). Re-rendered only when they
+// change, so scrolling and text selection are not disturbed.
+let chatKey = "";
+function renderChat(lines) {
+  const key = lines.length + "|" + (lines.length ? lines[lines.length - 1].at + lines[lines.length - 1].text : "") + "|" + currentLang;
+  if (key === chatKey) return;
+  chatKey = key;
+  const ul = $("chatLog");
+  const atBottom = ul.scrollTop + ul.clientHeight >= ul.scrollHeight - 8;
+  ul.textContent = "";
+  if (!lines.length) ul.append(el("li", t("chat.empty"), "empty"));
+  for (const c of lines) {
+    const li = document.createElement("li");
+    if (c.system) {
+      li.className = "system";
+      li.textContent = t(c.system, { name: c.from || "?" });
+    } else {
+      li.className = c.mine ? "mine" : "";
+      li.append(el("b", (c.from || "?") + ": "), document.createTextNode(c.text));
+    }
+    ul.append(li);
+  }
+  if (atBottom) ul.scrollTop = ul.scrollHeight;
+}
+
+$("chatForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const inp = $("chatInput");
+  const text = inp.value.trim();
+  if (!text) return;
+  inp.value = "";
+  api("chat", { text }).then(poll);
+});
 
 // ---------- actions ----------
 

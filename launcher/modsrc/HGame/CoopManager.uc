@@ -37,6 +37,22 @@ var config bool bShowDebug;
 // HP2 Coop Launcher: character ids, see CoopCharacters.
 var config string Character;
 var config string RemoteCharacter;
+// HP2 Coop Launcher: chapter start. Applied once (then cleared): set the
+// game state and spells, then reload the map so the level is screened for
+// that state (CurrentGameState and the spell book are travel variables).
+var config bool bLoopbackOnly;   // launcher: accept co-op packets only from 127.0.0.1
+var config string StartGState;
+var config string StartSpells;
+var bool bChapterReload;
+var CoopWandProp WandProp;
+// Cutscene skip vote. Texts come from the launcher (its language);
+// {name} and {n} are replaced.
+var config string SkipVoteText;
+var config string SkipHintText;
+var bool bSkipLocal, bSkipRemote;
+var float SkipRemoteAt;
+var bool bWasInCutscene;
+var float ChapterReloadAt;
 
 var harry Player;
 var CoopLink Link;
@@ -68,8 +84,16 @@ var vector RLoc;
 var rotator RRot;
 var vector RVel;
 var name RAnim;
+// Animation names already accepted from the peer. Every new name stays in
+// the engine's name table for good, so only a limited number is accepted.
+var string KnownAnims[128];
+var int NumKnownAnims;
 var float RAnimRate;
 var int RHealth;
+// HP2 Coop Launcher: partner health as shown in the HUD (status manager
+// count and maximum); -1 = not known (older peer).
+var int RHudHealth;
+var int RHudHealthMax;
 var name RChanAnim;
 var float RChanRate;
 var bool bRChanLoop;
@@ -88,6 +112,97 @@ function InitCoop(harry p)
         HarryMesh = Mesh(DynamicLoadObject("HPModels.skharryMesh", class'Mesh'));
     if (RemoteChar == "")
         RemoteChar = class'CoopCharacters'.static.Sanitize(RemoteCharacter);
+    ApplyChapterStart();
+}
+
+function int MyHudHealth(bool bMax)
+{
+    if (Player == None || Player.managerStatus == None)
+        return -1;
+    if (bMax)
+        return Player.managerStatus.GetHealthPotentialCount();
+    return Player.managerStatus.GetHealthCount();
+}
+
+function bool InCutscene()
+{
+    return Player != None && HPHud(Player.myHUD) != None && HPHud(Player.myHUD).bCutSceneMode;
+}
+
+function VoteSkip()
+{
+    if (bSkipLocal || Link == None)
+        return;
+    bSkipLocal = true;
+    Link.SendTo(PROTO$"|SKIP");
+    SentCount++;
+    CheckSkip();
+}
+
+// The host decides, so both games skip at the same moment.
+function CheckSkip()
+{
+    if (bIsHost && bSkipLocal && bSkipRemote && InCutscene())
+    {
+        Link.SendTo(PROTO$"|SKIPGO");
+        SentCount++;
+        DoSkip();
+    }
+}
+
+function DoSkip()
+{
+    bSkipLocal = false;
+    bSkipRemote = false;
+    if (InCutscene() && Player.Player != None && HPConsole(Player.Player.Console) != None)
+        HPConsole(Player.Player.Console).StartFastForward();
+}
+
+function int SkipVotes()
+{
+    local int n;
+    if (bSkipLocal)
+        n++;
+    if (bSkipRemote)
+        n++;
+    return n;
+}
+
+function ApplyChapterStart()
+{
+    local string gs, spells, one;
+    local int i;
+
+    if (Player == None || StartGState == "")
+        return;
+    gs = StartGState;
+    spells = StartSpells;
+    StartGState = "";
+    StartSpells = "";
+    SaveConfig();
+    // Only the game's own chapter states are accepted.
+    if (Left(Caps(gs), 6) != "GSTATE" || Len(gs) != 9)
+        return;
+    Player.SetGameState(gs);
+    while (spells != "")
+    {
+        i = InStr(spells, ",");
+        if (i < 0)
+        {
+            one = spells;
+            spells = "";
+        }
+        else
+        {
+            one = Left(spells, i);
+            spells = Mid(spells, i + 1);
+        }
+        if (one != "")
+            Player.AddToSpellBookByString(one);
+    }
+    LogMsg("chapter start "$gs);
+    bChapterReload = true;
+    ChapterReloadAt = Level.TimeSeconds + 0.5;
 }
 
 function string MyChar()
@@ -100,13 +215,20 @@ function ApplyLocalCharacter()
     if (Player == None || Player.bIsGoyle)
         return;
     if (class'CoopCharacters'.static.Apply(Player, MyChar(), HarryMesh))
+    {
         LogMsg("playing as "$MyChar());
+        // The upper-body channel (cast, aim, hit, throw, pickup...) was made
+        // for the old model: rebuild it on the new one.
+        Player.CoopRebindAnimChannel();
+    }
 }
 
 function ApplyRemoteCharacter()
 {
     if (Puppet != None)
-        class'CoopCharacters'.static.Apply(Puppet, RemoteChar, HarryMesh);
+        Puppet.CharId = RemoteChar;
+    if (Puppet != None && class'CoopCharacters'.static.Apply(Puppet, RemoteChar, HarryMesh))
+        Puppet.ClearSpineChan();
 }
 
 function LogMsg(coerce string msg)
@@ -344,7 +466,7 @@ function OnPacket(string Text)
     if (parts[2] == "HELLO")
     {
         if (n >= 4)
-            RemoteName = parts[3];
+            RemoteName = CleanName(parts[3]);
         if (n >= 5)
             SetRemoteChar(parts[4]);
         if (!bConnected)
@@ -357,7 +479,7 @@ function OnPacket(string Text)
     else if (parts[2] == "HELLOACK")
     {
         if (n >= 4)
-            RemoteName = parts[3];
+            RemoteName = CleanName(parts[3]);
         if (n >= 5)
             SetRemoteChar(parts[4]);
         if (!bConnected)
@@ -396,25 +518,32 @@ function OnPacket(string Text)
             LogMsg("player state stream started");
         }
         RemoteMap = parts[3];
-        RLoc.X = float(parts[4]);
-        RLoc.Y = float(parts[5]);
-        RLoc.Z = float(parts[6]);
+        RLoc.X = PeerFloat(parts[4], 1000000);
+        RLoc.Y = PeerFloat(parts[5], 1000000);
+        RLoc.Z = PeerFloat(parts[6], 1000000);
         RRot.Yaw = int(parts[7]);
         RRot.Pitch = int(parts[8]);
         RRot.Roll = 0;
-        RVel.X = float(parts[9]);
-        RVel.Y = float(parts[10]);
-        RVel.Z = float(parts[11]);
-        RAnim = name(parts[12]);
-        RAnimRate = float(parts[13]);
+        RVel.X = PeerFloat(parts[9], 1000000);
+        RVel.Y = PeerFloat(parts[10], 1000000);
+        RVel.Z = PeerFloat(parts[11], 1000000);
+        RAnim = PeerAnim(parts[12]);
+        RAnimRate = PeerFloat(parts[13], 10);
         RHealth = int(parts[14]);
+        RHudHealth = -1;
+        RHudHealthMax = -1;
+        if (n >= 20)
+        {
+            RHudHealth = Clamp(int(parts[18]), 0, 10000);
+            RHudHealthMax = Clamp(int(parts[19]), 0, 10000);
+        }
         RChanAnim = '';
         RChanRate = 1.0;
         bRChanLoop = false;
         if (n >= 18)
         {
-            RChanAnim = name(parts[15]);
-            RChanRate = float(parts[16]);
+            RChanAnim = PeerAnim(parts[15]);
+            RChanRate = PeerFloat(parts[16], 10);
             bRChanLoop = (int(parts[17]) != 0);
         }
         UpdatePuppet();
@@ -428,30 +557,41 @@ function OnPacket(string Text)
     {
         if (n < 14)
             return;
-        sloc.X = float(parts[4]);
-        sloc.Y = float(parts[5]);
-        sloc.Z = float(parts[6]);
+        sloc.X = PeerFloat(parts[4], 1000000);
+        sloc.Y = PeerFloat(parts[5], 1000000);
+        sloc.Z = PeerFloat(parts[6], 1000000);
         srot.Pitch = int(parts[7]);
         srot.Yaw = int(parts[8]);
         srot.Roll = 0;
-        soff.X = float(parts[11]);
-        soff.Y = float(parts[12]);
-        soff.Z = float(parts[13]);
-        ApplyRemoteSpell(parts[3], sloc, srot, float(parts[9]), parts[10], soff);
+        soff.X = PeerFloat(parts[11], 1000000);
+        soff.Y = PeerFloat(parts[12], 1000000);
+        soff.Z = PeerFloat(parts[13], 1000000);
+        ApplyRemoteSpell(parts[3], sloc, srot, FClamp(PeerFloat(parts[9], 100), 0, 100), parts[10], soff);
     }
     else if (parts[2] == "PICK")
     {
         if (n < 8)
             return;
-        sloc.X = float(parts[5]);
-        sloc.Y = float(parts[6]);
-        sloc.Z = float(parts[7]);
+        sloc.X = PeerFloat(parts[5], 1000000);
+        sloc.Y = PeerFloat(parts[6], 1000000);
+        sloc.Z = PeerFloat(parts[7], 1000000);
         ApplyRemotePickup(parts[3], parts[4], sloc);
     }
     else if (parts[2] == "LTRIG")
     {
         if (n >= 4)
             ApplyRemoteLumosTrig(parts[3]);
+    }
+    else if (parts[2] == "SKIP")
+    {
+        bSkipRemote = true;
+        SkipRemoteAt = Level.TimeSeconds;
+        CheckSkip();
+    }
+    else if (parts[2] == "SKIPGO")
+    {
+        if (!bIsHost)
+            DoSkip();
     }
     else if (parts[2] == "BYE")
     {
@@ -467,9 +607,76 @@ function OnPacket(string Text)
 // Map travel sync
 // ---------------------------------------------------------------------------
 
+// A map name from the peer is passed to LoadLevel, which takes a URL: only
+// plain names (letters, digits, _ and -) are accepted, no options/addresses.
+static function bool SafeMapName(string s)
+{
+    local int i, c;
+
+    if (s == "" || Len(s) > 64)
+        return false;
+    for (i = 0; i < Len(s); i++)
+    {
+        c = Asc(Mid(s, i, 1));
+        if (!((c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95 || c == 45))
+            return false;
+    }
+    return true;
+}
+
+// Name from the peer: shown in messages and the HUD only; keep it short and
+// free of control characters.
+static function string CleanName(string s)
+{
+    local int i, c;
+    local string o;
+
+    for (i = 0; i < Len(s) && Len(o) < 20; i++)
+    {
+        c = Asc(Mid(s, i, 1));
+        if (c >= 32 && c != 127 && c != 124)   // 124 = '|', the protocol separator
+            o = o $ Mid(s, i, 1);
+    }
+    if (o == "")
+        o = "Player";
+    return o;
+}
+
+// Numbers from the peer: no NaN/infinity, limited range.
+static function float PeerFloat(string s, float lim)
+{
+    local float f;
+
+    f = float(s);
+    if (!(f == f))          // NaN
+        return 0;
+    return FClamp(f, -lim, lim);
+}
+
+function name PeerAnim(string s)
+{
+    local int i;
+
+    if (s == "" || s == "None" || Len(s) > 32 || !SafeMapName(s))
+        return '';
+    for (i = 0; i < NumKnownAnims; i++)
+        if (KnownAnims[i] == s)
+            return name(s);
+    if (NumKnownAnims >= ArrayCount(KnownAnims))
+        return '';
+    KnownAnims[NumKnownAnims++] = s;
+    return name(s);
+}
+
+// Class names from the peer: only classes of the game package HGame.
+static function bool SafeClassPath(string s)
+{
+    return Left(s, 6) ~= "HGame." && SafeMapName(Mid(s, 6));
+}
+
 function FollowPeerMap(string peerMap)
 {
-    if (peerMap == "")
+    if (!SafeMapName(peerMap))
         return;
     if (Caps(peerMap) == Caps(CurrentMapFile()))
         return;
@@ -525,7 +732,7 @@ function ApplyRemoteSpell(string clsPath, vector loc, rotator rrot, float charge
     local Actor t;
     local Actor own;
 
-    if (Player == None)
+    if (Player == None || !SafeClassPath(clsPath))
         return;
     c = class<baseSpell>(DynamicLoadObject(clsPath, class'Class'));
     if (c == None)
@@ -576,7 +783,9 @@ function ApplyRemotePickup(string aname, string clsPath, vector loc)
     else
     {
         // fallback: nearest pickup-able prop of the same class at that spot
-        c = class<Actor>(DynamicLoadObject(clsPath, class'Class'));
+        c = None;
+        if (SafeClassPath(clsPath))
+            c = class<Actor>(DynamicLoadObject(clsPath, class'Class'));
         best = None;
         bestd = 300.0;
         foreach RadiusActors(class'HProp', p, 300.0, loc)
@@ -673,6 +882,32 @@ event Tick(float dt)
     // Character model: keep it animated even when Harry's sequence is missing.
     if (Player != None && HarryMesh != None && Player.Mesh != HarryMesh && !Player.bIsGoyle)
         LocalFallbackAnim = class'CoopCharacters'.static.DriveFallback(Player, Player.Velocity, LocalFallbackAnim);
+    class'CoopCharacters'.static.FixWeapon(Player);
+    WandProp = class'CoopCharacters'.static.UpdateWandProp(Player, WandProp, MyChar(), true, InCutscene());
+
+    // Skip votes belong to one cutscene: cleared when ours ends; a vote from
+    // the partner that arrives before our cutscene starts waits 20 s.
+    if (InCutscene())
+        bWasInCutscene = true;
+    else
+    {
+        if (bWasInCutscene)
+        {
+            bSkipLocal = false;
+            bSkipRemote = false;
+        }
+        bWasInCutscene = false;
+        if (bSkipRemote && Level.TimeSeconds - SkipRemoteAt > 20)
+            bSkipRemote = false;
+    }
+
+    if (bChapterReload && Player != None && Level.TimeSeconds >= ChapterReloadAt)
+    {
+        bChapterReload = false;
+        JustTraveledUntil = Level.TimeSeconds + TRAVEL_GUARD;
+        Player.LoadLevel(CurrentMapFile()$".unr");
+        return;
+    }
 
     if (Link == None || Player == None)
         return;
@@ -787,7 +1022,9 @@ function SendState()
         $"|"$Player.Health
         $"|"$chanAnim
         $"|"$chanRate
-        $"|"$chanLoop;
+        $"|"$chanLoop
+        $"|"$MyHudHealth(false)
+        $"|"$MyHudHealth(true);
 
     Link.SendTo(s);
     SentCount++;
@@ -805,6 +1042,8 @@ function OnPreTravel()
 
 event Destroyed()
 {
+    if (WandProp != None)
+        WandProp.Destroy();
     DisconnectLink();
     Super.Destroyed();
 }

@@ -102,6 +102,91 @@ static function string Sanitize(string id)
     return "HARRY";
 }
 
+// Models without Harry's 'WeaponRight' bone: the engine cannot place the
+// wand, so it is invisible and spells start at the wrong place (they miss
+// unless you stand very close). Put the wand at the right hand instead,
+// with the offset Harry's skeleton uses, pointing forward.
+static function FixWeapon(Pawn P)
+{
+    local rotator R;
+
+    if (P == None || P.Mesh == None || P.BoneNumber('WeaponRight') >= 0)
+        return;
+    if (P.BoneNumber('bip01 R Hand') >= 0)
+    {
+        R = P.BoneRot('bip01 R Hand');
+        P.WeaponLoc = P.BonePos('bip01 R Hand') + (vect(4.636, 1.518, -0.845) >> R);
+    }
+    else
+        P.WeaponLoc = P.Location + vector(P.Rotation) * 12 + vect(0, 0, 8);
+    R = P.Rotation;
+    R.Pitch = -16384;   // the wand's Z axis (spell direction) points forward
+    R.Roll = 0;
+    P.WeaponRot = R;
+}
+
+// Visible wand for models without 'WeaponRight' (see CoopWandProp). Call
+// every tick; returns the prop to keep (None when not needed).
+static function CoopWandProp UpdateWandProp(Pawn P, CoopWandProp prop, string id, bool bShow, optional bool bCutscene)
+{
+    local vector WX, WY, WZ, RX, RY, RZ, HX, HY, HZ, lift;
+
+    if (P == None || P.Mesh == None || P.BoneNumber('WeaponRight') >= 0
+        || P.BoneNumber('bip01 R Hand') < 0 || !bShow)
+    {
+        if (prop != None)
+            prop.Destroy();
+        return None;
+    }
+    if (prop == None || prop.bDeleteMe || prop.Owner != P || prop.CharId != id)
+    {
+        if (prop != None)
+            prop.Destroy();
+        prop = P.Spawn(class'CoopWandProp', P, , P.Location);
+        if (prop == None)
+            return None;
+        // Attached the way M212 attaches accessories, so the renderer draws
+        // it with the pawn. Offset = Harry's weapon bone relative to his hand.
+        if (!P.AttachToBone(prop, 'bip01 R Hand'))
+        {
+            log("[HP2Coop] wand: AttachToBone failed");
+            prop.Destroy();
+            return None;
+        }
+        // Harry's wand pose relative to his right hand, calibrated in game
+        // against the engine's WeaponLoc/WeaponRot (from his WeaponRight bone).
+        // Known limit: the game moves every model's bones with Harry's
+        // lengths but draws the model with its own, so on characters with
+        // much longer arms (Snape, Lucius, Hagrid...) the wand sits a little
+        // off the drawn hand.
+        prop.CharId = id;
+        prop.GripOffset = vect(4.637, 1.518, 0.844);
+        prop.RelativeLocation = prop.GripOffset;
+        prop.RelativeRotation.Pitch = 64975;
+        prop.RelativeRotation.Yaw = 21109;
+        prop.RelativeRotation.Roll = 61587;
+        return prop;
+    }
+    // The model is drawn lifted by PrePivot (taller characters), but the
+    // attachment follows the unlifted bones: shift the wand by the same lift,
+    // converted into the hand's frame. Hand frame = wand frame * RelRot^-1.
+    GetAxes(prop.Rotation, WX, WY, WZ);
+    GetAxes(prop.RelativeRotation, RX, RY, RZ);
+    HX = RX.X * WX + RY.X * WY + RZ.X * WZ;
+    HY = RX.Y * WX + RY.Y * WY + RZ.Y * WZ;
+    HZ = RX.Z * WX + RY.Z * WY + RZ.Z * WZ;
+    lift = P.PrePivot;
+    prop.RelativeLocation = prop.GripOffset + vect(1,0,0) * (lift dot HX)
+        + vect(0,1,0) * (lift dot HY) + vect(0,0,1) * (lift dot HZ);
+
+    // Spells start at the wand we show (its pose is from the last frame).
+    P.WeaponLoc = prop.Location;
+    P.WeaponRot = prop.Rotation;
+    // In cutscenes follow the game's own wand (ShowWeapon/HideWeapon).
+    prop.bHidden = P.bHidden || (bCutscene && (P.Weapon == None || P.Weapon.bHidden));
+    return prop;
+}
+
 // Apply a character model to an actor. Returns true if the model changed.
 static function bool Apply(Actor A, string id, Mesh HarryMesh)
 {

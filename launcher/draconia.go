@@ -140,6 +140,7 @@ type skeleton struct {
 	ch    map[string]pskChunk
 	names []string
 	pos   []v3
+	par   []int
 	index map[string]int
 }
 
@@ -178,6 +179,7 @@ func loadSkeleton(path string) (*skeleton, error) {
 			world = append(world, wq{qmul(pw.q, qc), vadd(pw.p, qrot(pw.q, pos))})
 		}
 		s.names = append(s.names, name)
+		s.par = append(s.par, parent)
 	}
 	for i, w := range world {
 		s.pos = append(s.pos, w.p)
@@ -302,6 +304,25 @@ func noOut(v3) *v3 { return nil }
 
 // grid: P rows of point indices; UV rows of (u, v), one more column than P
 // when closed (seam).
+// hairOut points away from the head: from its centre above the ears, and
+// horizontally away from the neck axis below (hanging hair).
+func hairOut(c v3) *v3 {
+	o := vsub(c, headC)
+	if c[2] < headC[2] {
+		o = v3{c[0] + 1.3, c[1], 0}
+	}
+	return &o
+}
+
+// hairSheet: hair seen from both sides. Instead of two opposite faces on the
+// same vertices (their normals cancel out and the lighting breaks), the
+// outside and a slightly inset inside layer each get their own vertices.
+func (m *mesh) hairSheet(P [][]int, UV [][]uv, mat int, group int) {
+	m.grid(P, UV, mat, hairOut, false, group)
+	Q := m.inset(P, hairOut)
+	m.grid(Q, UV, mat, func(c v3) *v3 { o := vmul(*hairOut(c), -1); return &o }, false, group)
+}
+
 func (m *mesh) grid(P [][]int, UV [][]uv, mat int, fn outFn, closed bool, group int) {
 	rows, cols := len(P), len(P[0])
 	W := make([][]int, rows)
@@ -1379,7 +1400,7 @@ func scalp(theta, z, extra float64) v3 {
 	return vadd(p, vmul(vnorm(vsub(p, headC)), extra))
 }
 
-func capExtra(theta float64) float64 { return 0.75 + 0.35*(1-math.Cos(theta))/2 }
+func capExtra(theta float64) float64 { return 0.30 + 0.25*(1-math.Cos(theta))/2 }
 
 // hairlinePhi: polar angle (deg from top) where the scalp hair ends.
 func hairlinePhi(theta float64) float64 {
@@ -1460,7 +1481,7 @@ func buildHair(m *mesh) {
 			P = append(P, row)
 			UV = append(UV, uvr)
 		}
-		m.grid(P, UV, mHair, noOut, false, 2)
+		m.hairSheet(P, UV, mHair, 2)
 	}
 
 	wrap := func(a float64) float64 { return math.Abs(pymod(a+180, 360) - 180) }
@@ -1506,7 +1527,7 @@ func buildHair(m *mesh) {
 		P = append(P, row)
 		UV = append(UV, uvr)
 	}
-	m.grid(P, UV, mHair, noOut, false, 2)
+	m.hairSheet(P, UV, mHair, 2)
 	// A few looser locks on top for depth.
 	for i := 0; i < 7; i++ {
 		a := 92 + (360-184)*(float64(i)+rnd.Uniform(0.3, 0.7))/7
@@ -1542,7 +1563,7 @@ func buildHair(m *mesh) {
 			P = append(P, row)
 			UV = append(UV, uvr)
 		}
-		m.grid(P, UV, mHair, noOut, false, 2)
+		m.hairSheet(P, UV, mHair, 2)
 	}
 
 	// Side-swept fringe across the forehead (+Y direction), above the brows.
@@ -1574,7 +1595,7 @@ func buildHair(m *mesh) {
 			P = append(P, row)
 			UV = append(UV, uvr)
 		}
-		m.grid(P, UV, mHair, noOut, false, 2)
+		m.hairSheet(P, UV, mHair, 2)
 	}
 }
 

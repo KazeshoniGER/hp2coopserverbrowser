@@ -72,7 +72,13 @@ Windows may show a SmartScreen warning on first start because the file has no pa
 
 **Join:** *Join game* → pick a lobby → enter the password if needed → choose a character and wait for the host to start.
 
-Each launcher starts exactly **one** game. The game starts at Privet Drive. **Keep the launcher window open while playing.** It carries the connection.
+**In the lobby:** both players pick a character and press *Ready*; there is a small chat, and the host can kick a player.
+
+**Start point (host):** *New game* (Privet Drive), *Chapter 1–10*, or a custom map from your `Maps` folder. A chapter start sets the game's chapter state and gives the spells learned before it, useful to continue after a disconnect. Custom maps must be in both players' `Maps` folders.
+
+**In the game:** the partner's health is shown as a smaller lightning bolt row below your own, with their name.
+
+Each launcher starts exactly **one** game. **Keep the launcher window open while playing.** It carries the connection.
 
 ### How the connection works
 
@@ -99,6 +105,12 @@ Goal: playing with strangers must not put anyone at risk.
 - **Remote game data only reaches the game.** Packets from the other player are delivered only to the game's co-op port (`127.0.0.1:7777`), limited in size (max. 1500 bytes) and rate. No other program or port on your PC is reachable through the launcher.
 - **Lobby messages are signed, the handshake is encrypted.** Nobody can impersonate your host or read your password. Join attempts are rate-limited (3 per minute per player, 10 per minute in total), so passwords cannot be brute-forced.
 - **Reject reasons and messages from other launchers are whitelisted.** A remote player cannot inject text or commands into your interface.
+- **The game is not reachable from the network.** The launcher starts the game with `-MULTIHOME=127.0.0.1`, so the co-op port (UDP 7777) only exists on your own PC; on top of that our mod drops every packet that does not come from `127.0.0.1` (the launcher's encrypted link). Tested: a game started this way listens on `127.0.0.1:7777` only, and packets from the LAN are never seen. If Windows once asked you to allow `game.exe` through the firewall (the plain co-op mod needs that), you can remove that rule again: Windows Security → Firewall → Allow an app.
+- **Names and chat cannot run code.** Player names are cut to 20 characters and stripped of control characters and the protocol separator `|`; the game only ever draws them as text.
+- **Data from the other game is checked in the mod too.** Map names must be plain names (no URL options or addresses), spell and pickup classes must come from the game's own `HGame` package, names are shortened and stripped of control characters, character choices come from a fixed list.
+- **Nothing the other player sends can run code.** In the launcher no program is started with data from others and nothing is inserted as HTML. In the mod, data from the other game is never used as a console command or URL; numbers are range-checked (no NaN/infinity), animation names are limited, so a modified game on the other side cannot crash yours.
+- **Custom maps are never transferred.** The host only names a map; it is loaded from your own `Maps` folder. Be careful where you get maps from: an Unreal map can contain scripts, so only install maps from people you trust.
+- **Lobby chat is plain text.** Control and direction-override characters are removed, messages are limited to 200 characters and 2 per second; the host can kick a player, who then cannot rejoin that lobby.
 - **No account, no passwords on servers, no telemetry.** Settings are stored locally in `%APPDATA%\HP2CoopLauncher`.
 
 **What you should know**

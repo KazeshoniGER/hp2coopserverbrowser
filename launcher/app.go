@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"log"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
@@ -35,6 +36,49 @@ type room struct {
 	myChar    string
 	myReady   bool
 	peerReady bool
+
+	chat   []ChatLine
+	banned map[string]bool // host: players kicked from this lobby
+	start  string          // start point chosen by the host (see startpoint.go)
+}
+
+// ChatLine is one lobby chat message. Text is plain text: the UI only ever
+// shows it with textContent, never as HTML.
+type ChatLine struct {
+	From   string `json:"from"`
+	Text   string `json:"text"`
+	Mine   bool   `json:"mine"`
+	System string `json:"system,omitempty"` // i18n key for join/leave/kick notes
+	At     int64  `json:"at"`
+}
+
+const (
+	maxChatText  = 200
+	maxChatLines = 60
+)
+
+func (r *room) addChat(c ChatLine) {
+	c.At = time.Now().Unix()
+	r.chat = append(r.chat, c)
+	if len(r.chat) > maxChatLines {
+		r.chat = append([]ChatLine(nil), r.chat[len(r.chat)-maxChatLines:]...)
+	}
+}
+
+// cleanChat strips control characters and limits the length.
+func cleanChat(s string) string {
+	var b strings.Builder
+	for _, c := range strings.TrimSpace(s) {
+		if c < 32 || c == 0x7f || (c >= 0x80 && c < 0xa0) || c == 0x202e || c == 0x202d {
+			continue
+		}
+		b.WriteRune(c)
+	}
+	out := []rune(b.String())
+	if len(out) > maxChatText {
+		out = out[:maxChatText]
+	}
+	return string(out)
 }
 
 type App struct {
@@ -55,6 +99,7 @@ type App struct {
 	joinTimer  *time.Timer
 
 	joinLimit rateLimiter             // all join requests together
+	chatLimit rateLimiter             // our own chat messages
 	perPeer   map[string]*rateLimiter // per requesting key
 }
 
@@ -77,7 +122,7 @@ func newApp(ctx context.Context, st *settingsStore) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &App{ctx: ctx, settings: st, nc: nc, mode: "idle", joinLimit: newLimiter(10.0/60, 10)}
+	a := &App{ctx: ctx, settings: st, nc: nc, mode: "idle", joinLimit: newLimiter(10.0/60, 10), chatLimit: newLimiter(2, 5)}
 	go nc.ListenSignals(ctx, a.onSignal)
 	return a, nil
 }
@@ -316,11 +361,24 @@ func (a *App) handleJoinRequest(from string, sig Signal) {
 	}
 	// Limit join attempts (also slows down password guessing): a few per
 	// player and a cap for everyone together.
-	if !a.joinLimit.allow() || !a.peerLimit(from) {
+	if !a.joinLimit.allow() {
 		a.mu.Unlock()
+		log.Println("join request dropped: too many requests")
 		return
 	}
 	reject := ""
+	if r.banned[from] {
+		// Answer kicked players right away (they would otherwise wait for
+		// the timeout); the global join limit above still applies.
+		a.mu.Unlock()
+		log.Println("join request from a kicked player: rejected")
+		_ = a.nc.SendSignal(from, Signal{Type: "reject", Reason: "kicked"})
+		return
+	}
+	if !a.peerLimit(from) {
+		a.mu.Unlock()
+		return
+	}
 	switch {
 	case r.peer != nil && r.peerPK != from:
 		reject = "full"
@@ -390,11 +448,16 @@ func (a *App) onConnected(r *room) {
 	if r.isHost {
 		r.info.Players = 2
 		a.status = M("status.peerJoined", "name", r.peerName)
+		r.addChat(ChatLine{From: r.peerName, System: "chat.joined"})
 	} else {
 		a.status = M("status.waitingForHost")
 	}
 	peer := r.peer
 	hello := CtlMsg{Type: "hello", Character: r.myChar, Ready: r.myReady}
+	start := ""
+	if r.isHost {
+		start = r.start
+	}
 	a.mu.Unlock()
 	hello.Name = a.settings.Get().PlayerName
 	go func() {
@@ -406,6 +469,9 @@ func (a *App) onConnected(r *room) {
 			time.Sleep(100 * time.Millisecond)
 		}
 		peer.SendCtl(hello)
+		if start != "" {
+			peer.SendCtl(CtlMsg{Type: "startpoint", Text: start})
+		}
 	}()
 	a.republish()
 }
@@ -421,6 +487,9 @@ func (a *App) onDisconnected(r *room) {
 			go r.peer.Close()
 		}
 		name := r.peerName
+		if name != "" && r.connected {
+			r.addChat(ChatLine{From: name, System: "chat.left"})
+		}
 		r.peer, r.peerPK, r.peerName, r.peerChar = nil, "", "", ""
 		r.connected = false
 		r.peerReady, r.myReady = false, false
@@ -466,6 +535,18 @@ func (a *App) onCtl(r *room, m CtlMsg) {
 		// only follow the host if we pressed Ready ourselves
 		if !r.isHost && r.myReady && !r.inGame {
 			go a.launchGame(r)
+		}
+	case "startpoint":
+		if !r.isHost && validStartSyntax(m.Text) {
+			r.start = m.Text
+		}
+	case "chat":
+		if txt := cleanChat(m.Text); txt != "" {
+			r.addChat(ChatLine{From: r.peerName, Text: txt})
+		}
+	case "kick":
+		if !r.isHost {
+			go a.failJoin(M("err.rejected.kicked"))
 		}
 	case "leave":
 		go a.onDisconnected(r)
@@ -519,6 +600,90 @@ func (a *App) SetReady(ready bool) error {
 	return nil
 }
 
+// SetStartPoint is the host's choice where the game starts.
+func (a *App) SetStartPoint(id string) error {
+	gameRoot := a.settings.Get().GamePath
+	valid := false
+	for _, o := range startOptions(gameRoot) {
+		if o.ID == id {
+			valid = true
+		}
+	}
+	if !valid {
+		return E("err.badStartPoint")
+	}
+	a.mu.Lock()
+	r := a.room
+	if r == nil || !r.isHost || a.mode != "lobby" || r.inGame {
+		a.mu.Unlock()
+		return nil
+	}
+	r.start = id
+	peer := r.peer
+	a.mu.Unlock()
+	if peer != nil {
+		peer.SendCtl(CtlMsg{Type: "startpoint", Text: id})
+	}
+	return nil
+}
+
+// Chat sends a lobby chat message to the other player.
+func (a *App) Chat(text string) error {
+	txt := cleanChat(text)
+	if txt == "" {
+		return nil
+	}
+	a.mu.Lock()
+	r := a.room
+	if r == nil || a.mode != "lobby" {
+		a.mu.Unlock()
+		return E("err.notInLobby")
+	}
+	if !a.chatLimit.allow() {
+		a.mu.Unlock()
+		return E("err.chatTooFast")
+	}
+	r.addChat(ChatLine{From: a.settings.Get().PlayerName, Text: txt, Mine: true})
+	peer := r.peer
+	a.mu.Unlock()
+	if peer != nil {
+		peer.SendCtl(CtlMsg{Type: "chat", Text: txt})
+	}
+	return nil
+}
+
+// Kick removes the other player from the lobby (host only). They cannot
+// join this lobby again until it is closed.
+func (a *App) Kick() error {
+	a.mu.Lock()
+	r := a.room
+	if r == nil || !r.isHost || r.peer == nil {
+		a.mu.Unlock()
+		return nil
+	}
+	if r.inGame || a.game.Running() {
+		a.mu.Unlock()
+		return E("err.kickInGame")
+	}
+	if r.banned == nil {
+		r.banned = map[string]bool{}
+	}
+	r.banned[r.peerPK] = true
+	peer, name := r.peer, r.peerName
+	r.addChat(ChatLine{From: name, System: "chat.kicked"})
+	r.connected = false // no "left" note on top of the kick note
+	a.mu.Unlock()
+	peer.SendCtl(CtlMsg{Type: "kick"})
+	time.Sleep(150 * time.Millisecond)
+	a.onDisconnected(r)
+	a.mu.Lock()
+	if a.room == r {
+		a.status = M("status.kicked", "name", name)
+	}
+	a.mu.Unlock()
+	return nil
+}
+
 func (a *App) SetCharacter(id string) error {
 	if !validCharacter(id) {
 		return E("err.unknownCharacter")
@@ -569,9 +734,13 @@ func (a *App) launchGame(r *room) error {
 	var err error
 	a.mu.Lock()
 	ini := coopIni{PlayerName: s.PlayerName, Character: r.myChar, PeerCharacter: r.peerChar, WasHost: r.isHost, Lang: s.Language}
+	var startOK bool
+	ini.Map, ini.StartGState, ini.StartSpells, startOK = resolveStart(s.GamePath, r.start)
 	a.mu.Unlock()
 	player := "P2"
-	if r.isHost {
+	if !startOK {
+		err = E("err.mapMissing", "map", strings.TrimPrefix(r.start, "map:"))
+	} else if r.isHost {
 		player = "P1"
 		ini.Host, ini.Port = "0.0.0.0", hostGamePort
 		err = r.peer.StartHostBridge()
@@ -682,15 +851,19 @@ type UIState struct {
 }
 
 type UIRoom struct {
-	Name      string   `json:"name"`
-	IsHost    bool     `json:"isHost"`
-	Locked    bool     `json:"locked"`
-	Connected bool     `json:"connected"`
-	InGame    bool     `json:"inGame"`
-	Players   []Player `json:"players"`
-	MyChar    string   `json:"myChar"`
-	MyReady   bool     `json:"myReady"`
-	AllReady  bool     `json:"allReady"`
+	Name      string        `json:"name"`
+	IsHost    bool          `json:"isHost"`
+	Locked    bool          `json:"locked"`
+	Connected bool          `json:"connected"`
+	InGame    bool          `json:"inGame"`
+	Players   []Player      `json:"players"`
+	MyChar    string        `json:"myChar"`
+	MyReady   bool          `json:"myReady"`
+	AllReady  bool          `json:"allReady"`
+	Chat      []ChatLine    `json:"chat"`
+	Start     string        `json:"start"`
+	Starts    []StartOption `json:"starts,omitempty"` // host only
+	StartOK   bool          `json:"startOk"`          // the map exists here
 }
 
 func (a *App) State() UIState {
@@ -714,7 +887,15 @@ func (a *App) State() UIState {
 	}
 	if r := a.room; r != nil {
 		ur := &UIRoom{Name: r.info.Name, IsHost: r.isHost, Locked: r.info.Locked, Connected: r.connected, InGame: r.inGame,
-			MyChar: r.myChar, MyReady: r.myReady, AllReady: r.connected && r.myReady && r.peerReady}
+			MyChar: r.myChar, MyReady: r.myReady, AllReady: r.connected && r.myReady && r.peerReady,
+			Chat: append([]ChatLine{}, r.chat...), Start: r.start}
+		if ur.Start == "" {
+			ur.Start = "new"
+		}
+		_, _, _, ur.StartOK = resolveStart(s.GamePath, ur.Start)
+		if r.isHost {
+			ur.Starts = startOptions(s.GamePath)
+		}
 		me := Player{Name: s.PlayerName, Character: r.myChar, IsHost: r.isHost, IsYou: true, Ready: r.myReady}
 		other := Player{Name: r.peerName, Character: r.peerChar, IsHost: !r.isHost, Ready: r.peerReady}
 		if r.isHost {

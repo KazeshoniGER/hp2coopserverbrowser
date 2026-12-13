@@ -10,6 +10,8 @@ class CoopPuppet extends Pawn;
 const SIDE_OFFSET = 80.0;
 const Z_CORRECT = 42.0;
 
+var CoopWandProp WandProp;
+var string CharId;
 var vector TargetLoc;
 var vector TargetVel;
 var rotator TargetRot;
@@ -131,7 +133,11 @@ function ClearSpineChan()
     }
     SpineChan = AnimChannel(CreateAnimChannel(class'AnimChannel', AT_Replace, 'bip01 Spine1'));
     if (SpineChan != None)
+    {
         SpineChan.SetOwner(Self);
+        if (Mesh != None && Mesh.Name != 'skharryMesh')
+            SpineChan.LinkSkelAnim(Animation(DynamicLoadObject("HPModels.skHarryAnims", class'Animation')));
+    }
 }
 
 simulated event Tick(float dt)
@@ -146,6 +152,9 @@ simulated event Tick(float dt)
     // Pawn base may flip collision back on
     if (bCollideActors || bBlockActors || bBlockPlayers)
         DisableCollision();
+
+    class'CoopCharacters'.static.FixWeapon(self);
+    WandProp = class'CoopCharacters'.static.UpdateWandProp(self, WandProp, CharId, !bHidden);
 
     LastPacketAge += dt;
 
@@ -210,6 +219,13 @@ simulated event Tick(float dt)
             ClearSpineChan();
         }
     }
+}
+
+simulated event Destroyed()
+{
+    if (WandProp != None)
+        WandProp.Destroy();
+    Super.Destroyed();
 }
 
 defaultproperties
