@@ -93,6 +93,8 @@ table.lobbies { width: 100%; border-collapse: collapse; margin-top: 8px; }
 .banner { max-width: 820px; margin: 16px auto 0; padding: 12px 16px; border-radius: 8px; display: flex; justify-content: space-between; gap: 12px; }
 .banner.error { background: #3a1a15; border: 1px solid var(--red); }
 .banner .link { color: var(--text); }
+.banner.info { background: var(--panel-2); border: 1px solid var(--gold); }
+.banner.info.failed { background: #3a1a15; border-color: var(--red); }
 .status { text-align: center; color: var(--muted); font-size: 14px; padding: 12px; border-top: 1px solid var(--line); min-height: 44px; }
 .spinner::after { content: ""; display: inline-block; width: 22px; height: 22px; border: 3px solid var(--line); border-top-color: var(--gold); border-radius: 50%; animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }

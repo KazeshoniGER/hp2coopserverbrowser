@@ -34,6 +34,29 @@ function renderError() {
   $("error").hidden = !msg;
 }
 
+// First start / new game folder: the launcher builds the game-side mod
+// (characters, Draconia). Game starts wait until it is done.
+function renderModBuild() {
+  const mb = state.modBuild || { state: "ready" };
+  const box = $("modBuild");
+  let text = "";
+  if (mb.state === "working") {
+    text = t("mod.working." + (mb.step || "start"));
+    if (mb.total) text += " (" + mb.done + "/" + mb.total + ")";
+    text += " – " + t("mod.workingHint");
+  } else if (mb.state === "waiting") {
+    text = t("mod.waiting");
+  } else if (mb.state === "failed") {
+    text = t("mod.failed", { detail: mb.error || "" });
+  }
+  box.hidden = !text;
+  box.classList.toggle("failed", mb.state === "failed");
+  $("modBuildText").textContent = text;
+  $("modBuildRetry").hidden = mb.state !== "failed";
+  const busy = mb.state === "working";
+  for (const b of document.querySelectorAll('[data-action="solo"],[data-action="start"]')) b.disabled = busy;
+}
+
 function el(tag, text, cls) {
   const e = document.createElement(tag);
   if (text !== undefined && text !== null) e.textContent = String(text);
@@ -89,6 +112,7 @@ function render() {
   }
 
   renderError();
+  renderModBuild();
   $("status").textContent = tMsg(state.status);
 
   if (v === "setup") renderSetup();
@@ -332,6 +356,7 @@ function joinLobby(l) {
 
 const actions = {
   clearError: () => { localError = null; return api("clearError"); },
+  retryModBuild: () => api("retryModBuild"),
   detectGame: async () => {
     await api("detectGame");
     setupDirty = false;

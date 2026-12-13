@@ -19,7 +19,23 @@ var version = "dev"
 func main() {
 	profile := flag.String("profile", "", "separate settings profile (for testing two launchers on one PC)")
 	noBrowser := flag.Bool("no-browser", false, "do not open the UI window")
+	buildMod := flag.String("build-mod", "", "build the game-side mod (HGame.u, Draconia) for this game folder and exit")
 	flag.Parse()
+
+	if *buildMod != "" {
+		log.SetFlags(0)
+		err := BuildMod(context.Background(), *buildMod, func(step string, done, total int) {
+			if total == 0 || done == total {
+				fmt.Printf("%s %d/%d\n", step, done, total)
+			}
+		})
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "build failed:", err)
+			os.Exit(1)
+		}
+		fmt.Println("mod built")
+		return
+	}
 
 	if *profile != "" {
 		profileSuffix = "-" + cleanName(*profile, 20)

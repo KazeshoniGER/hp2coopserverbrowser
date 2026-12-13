@@ -82,6 +82,7 @@ func (a *App) routes(quit func()) http.Handler {
 	post("/api/leave", func(b map[string]string) error { a.Leave(); return nil })
 	post("/api/start", func(b map[string]string) error { return a.Start() })
 	post("/api/solo", func(b map[string]string) error { return a.StartSolo() })
+	post("/api/retryModBuild", func(b map[string]string) error { mods.Retry(); return nil })
 	post("/api/clearError", func(b map[string]string) error { a.ClearError(); return nil })
 	post("/api/bye", func(b map[string]string) error { log.Println("ui: window closed"); ui.Bye(); return nil })
 	post("/api/quit", func(b map[string]string) error {

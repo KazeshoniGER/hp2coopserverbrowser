@@ -11,6 +11,3 @@ dist/
 .DS_Store
 Thumbs.db
 
-# Mod build folder
-mod/build/
-mod/draconia/build/

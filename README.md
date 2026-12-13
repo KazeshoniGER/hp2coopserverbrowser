@@ -52,6 +52,14 @@ Afterwards your game folder contains `instances\P1` and `instances\P2`. The laun
 
 On first start you choose your player name. The game folder is detected automatically if the exe is inside it.
 
+**Characters are prepared automatically.** Once a game folder is set, the launcher builds the game side of the mod on your PC (1–3 minutes, only the first time and after launcher updates). No Python or other tools are needed:
+
+1. It gets the game's script sources (about 28 MB, from [HP2UScriptDecompile](https://github.com/metallicafan212/HP2UScriptDecompile) at a fixed commit, the same the co-op mod uses). Every file is checked against a SHA-256 list built into the launcher; a file that does not match is rejected.
+2. It merges the co-op mod and our additions (character choice) and compiles `System\HGame.u` with M212's compiler. Your previous `HGame.u` is kept as `HGame.u.bak-hp2coop-launcher`; if compiling fails, the previous file is put back.
+3. It generates Draconia Malfoy (`System\HP2CoopDraconia.u`) from your own Harry and Draco models.
+
+Start the game once before, so M212 has created its settings (`Documents\<M212 folder>\HP.ini`); the launcher adds `EditPackages=HP2CoopDraconia` there.
+
 Windows may show a SmartScreen warning on first start because the file has no paid code signature. Check the checksum (see below), then click "More info → Run anyway".
 
 ---
@@ -84,7 +92,8 @@ Goal: playing with strangers must not put anyone at risk.
 
 **What the launcher guarantees**
 
-- **Nothing from the network is ever downloaded or executed.** The launcher only starts the `game.exe` in your own game folder. Other players cannot send files, maps or commands.
+- **Nothing from other players is ever downloaded or executed.** The launcher only starts the `game.exe` in your own game folder. Other players cannot send files, maps or commands.
+- **The only download is fixed in advance.** When preparing the characters, the launcher downloads the game's script sources from one pinned GitHub commit and accepts each file only if its SHA-256 matches the list built into the launcher, so nobody can change what gets compiled.
 - **Lobby and player data are treated as plain text only.** Names are sanitized, length-limited and never inserted as HTML. The interface uses a strict Content Security Policy.
 - **The local control interface is locked down.** It only listens on `127.0.0.1`. Other websites cannot control the launcher, not even via DNS rebinding: host, origin and content-type checks.
 - **Remote game data only reaches the game.** Packets from the other player are delivered only to the game's co-op port (`127.0.0.1:7777`), limited in size (max. 1500 bytes) and rate. No other program or port on your PC is reachable through the launcher.
@@ -116,6 +125,12 @@ Requires [Go](https://go.dev) 1.26 or newer (`winget install GoLang.Go`).
 
 The result is `dist\HP2Coop.exe` plus its checksum. Run the tests with `go test ./...` inside `launcher`.
 
+Build the game-side mod without the interface (for example after changing `launcher/modsrc`):
+
+```powershell
+.\dist\HP2Coop.exe --build-mod "C:\Program Files (x86)\Harry Potter\Chamber of Secrets"
+```
+
 ### Testing two players on one PC
 
 For development only. Normal players always run one launcher with one game.
@@ -142,6 +157,12 @@ launcher/
   config.go   settings
   i18n.go     message keys, allowed languages
   server.go   local API and security headers
+  modbuild.go builds HGame.u (sources, "injects", UCC) and the Draconia package
+  modstate.go runs the build in the background, shown in the UI
+  draconia.go generates the Draconia Malfoy model and textures
+  modsrc/     UnrealScript: co-op mod classes + our changes, Draconia import,
+              hash list of the game sources
+  characters.json  selectable characters (the mod's list is generated from it)
   web/        interface (index.html, app.js, i18n.js, style.css)
 ```
 
@@ -150,12 +171,8 @@ launcher/
 ## Credits
 
 - **Metallicafan212** for the M212 engine
-- **jenyaalexanov** for [hp2-coop-multiplayer](https://github.com/jenyaalexanov/hp2-coop-multiplayer) (MIT license)
+- **jenyaalexanov** for [hp2-coop-multiplayer](https://github.com/jenyaalexanov/hp2-coop-multiplayer) (MIT license). The files in `launcher/modsrc/HGame` are its classes, `CoopManager.uc` and `CoopPuppet.uc` modified; its license is in `launcher/modsrc/HGame/LICENSE-hp2-coop-multiplayer`.
+- **Die4Ever** for the [unrealscript-injector](https://github.com/Die4Ever/unrealscript-injector) whose `injects` mechanism `modbuild.go` follows.
+- Draconia Malfoy is generated on your PC by `launcher/draconia.go`; Harry's skeleton and Draco's head come from your own game files.
 
 Harry Potter is a trademark of Warner Bros. This project is not affiliated with EA or Warner Bros. No game files are distributed.
-
-## Credits
-
-- Co-op mod: [jenyaalexanov/hp2-coop-multiplayer](https://github.com/jenyaalexanov/hp2-coop-multiplayer) (MIT License). `mod/src/HP2Coop/HGame/Classes/CoopManager.uc` and `CoopPuppet.uc` are modified copies of its files; its license is in `mod/src/LICENSE-hp2-coop-multiplayer`.
-- Engine and editor: Metallicafan212's M212 HP2 engine (not included, see above).
-- Draconia Malfoy: generated by `mod/draconia/make_draconia_custom.py` on your PC; Harry's skeleton and Draco's head are read from your own game files, nothing from the game is in this repository.

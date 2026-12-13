@@ -9,7 +9,6 @@ import (
 	"time"
 )
 
-
 type Player struct {
 	Name      string `json:"name"`
 	Character string `json:"character"`
@@ -55,8 +54,8 @@ type App struct {
 	stopHost   context.CancelFunc
 	joinTimer  *time.Timer
 
-	joinLimit rateLimiter                // all join requests together
-	perPeer   map[string]*rateLimiter    // per requesting key
+	joinLimit rateLimiter             // all join requests together
+	perPeer   map[string]*rateLimiter // per requesting key
 }
 
 // peerLimit allows each key 3 attempts per minute. Caller holds a.mu.
@@ -553,6 +552,13 @@ func (a *App) Start() error {
 
 func (a *App) launchGame(r *room) error {
 	s := a.settings.Get()
+	if mods.Busy() {
+		err := E("err.modBuilding")
+		a.mu.Lock()
+		a.setErr(asMsg(err))
+		a.mu.Unlock()
+		return err
+	}
 	if !isGameRoot(s.GamePath) {
 		err := E("err.gameNotFound")
 		a.mu.Lock()
@@ -601,6 +607,9 @@ func (a *App) launchGame(r *room) error {
 // StartSolo launches the normal single-player game (no co-op session).
 func (a *App) StartSolo() error {
 	s := a.settings.Get()
+	if mods.Busy() {
+		return E("err.modBuilding")
+	}
 	if !isGameRoot(s.GamePath) {
 		return E("err.gameNotFound")
 	}
@@ -657,18 +666,19 @@ func (a *App) Leave() {
 // ---------- state for the UI ----------
 
 type UIState struct {
-	Settings   Settings      `json:"settings"`
-	GameFound  bool          `json:"gameFound"`
-	Mode       string        `json:"mode"`
-	Status     *Msg          `json:"status"`
-	Error      *Msg          `json:"error"`
-	Lobbies    []LobbyInfo   `json:"lobbies"`
-	Refreshing bool          `json:"refreshing"`
-	LastScan   int64         `json:"lastScan"`
-	Room       *UIRoom       `json:"room"`
-	Characters []Character   `json:"characters"`
-	GameRunning bool         `json:"gameRunning"`
-	Version     string       `json:"version"`
+	Settings    Settings      `json:"settings"`
+	GameFound   bool          `json:"gameFound"`
+	Mode        string        `json:"mode"`
+	Status      *Msg          `json:"status"`
+	Error       *Msg          `json:"error"`
+	Lobbies     []LobbyInfo   `json:"lobbies"`
+	Refreshing  bool          `json:"refreshing"`
+	LastScan    int64         `json:"lastScan"`
+	Room        *UIRoom       `json:"room"`
+	Characters  []Character   `json:"characters"`
+	GameRunning bool          `json:"gameRunning"`
+	Version     string        `json:"version"`
+	ModBuild    ModBuildState `json:"modBuild"`
 }
 
 type UIRoom struct {
@@ -686,9 +696,11 @@ type UIRoom struct {
 func (a *App) State() UIState {
 	s := a.settings.Get()
 	s.SecretKey = ""
+	mb := mods.Ensure(s.GamePath, a.game.Running())
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	st := UIState{
+		ModBuild: mb,
 		Settings: s, GameFound: isGameRoot(s.GamePath), Mode: a.mode,
 		Status: a.status, Error: a.errMsg, Lobbies: a.lobbies,
 		Refreshing: a.refreshing, Characters: characters, GameRunning: a.game.Running(),

@@ -5,7 +5,6 @@
     { "id": "ron",              "name": "Ron Weasley",                "group": "main",      "mesh": "skronMesh",              "height": 40 },
     { "id": "hermione",         "name": "Hermione Granger",           "group": "main",      "mesh": "skhermioneMesh",         "height": 38 },
     { "id": "ginny",            "name": "Ginny Weasley",              "group": "main",      "mesh": "skGinnyMesh",            "height": 37 },
-    { "id": "ginnyprivet",      "name": "Ginny (summer clothes)",     "group": "main",      "mesh": "skGinnyPrivetMesh",      "height": 37, "scale": 0.95 },
     { "id": "fred",             "name": "Fred Weasley",               "group": "main",      "mesh": "skFredWeasleyMesh",      "height": 45 },
     { "id": "george",           "name": "George Weasley",             "group": "main",      "mesh": "skGeorgeWeasleyMesh",    "height": 45 },
     { "id": "percy",            "name": "Percy Weasley",              "group": "main",      "mesh": "skPercyMesh",            "height": 50 },
