@@ -15,17 +15,12 @@
     { "id": "goyle",            "name": "Gregory Goyle",              "group": "slytherin", "mesh": "skGoyleMesh",            "height": 44, "scale": 1.15 },
     { "id": "prefect",          "name": "Slytherin Prefect",          "group": "slytherin", "mesh": "skSlytherinPrefectMesh", "height": 50 },
     { "id": "lucius",           "name": "Lucius Malfoy",              "group": "slytherin", "mesh": "skLuciousMalfoyMesh",    "height": 48 },
-    { "id": "riddle",           "name": "Tom Riddle (Voldemort)",     "group": "slytherin", "mesh": "skTomRiddleMesh",        "height": 45 },
-    { "id": "riddlesepia",      "name": "Tom Riddle (memory)",        "group": "slytherin", "mesh": "skTomRiddleSepiaMesh",   "height": 45 },
     { "id": "dumbledore",       "name": "Albus Dumbledore",           "group": "staff",     "mesh": "skProfDumbledoreMesh",   "height": 52 },
     { "id": "mcgonagall",       "name": "Minerva McGonagall",         "group": "staff",     "mesh": "skProfMcGonagallMesh",   "height": 50 },
     { "id": "snape",            "name": "Severus Snape",              "group": "staff",     "mesh": "skProfSnapeMesh",        "height": 49 },
     { "id": "lockhart",         "name": "Gilderoy Lockhart",          "group": "staff",     "mesh": "skProfLockhartMesh",     "height": 47 },
-    { "id": "flitwick",         "name": "Filius Flitwick",            "group": "staff",     "mesh": "skProfFlitwickMesh",     "height": 23 },
     { "id": "sprout",           "name": "Pomona Sprout",              "group": "staff",     "mesh": "skProfSproutMesh",       "height": 47 },
     { "id": "pomfrey",          "name": "Madam Pomfrey",              "group": "staff",     "mesh": "skmadamepomfreyMesh",    "height": 47 },
-    { "id": "filch",            "name": "Argus Filch",                "group": "staff",     "mesh": "skFilchMesh",            "height": 32 },
-    { "id": "hagrid",           "name": "Rubeus Hagrid",              "group": "staff",     "mesh": "skHagridMesh",           "height": 58, "scale": 1.25 },
     { "id": "student1",         "name": "Hogwarts Student (girl 1)",  "group": "students",  "mesh": "skhp2_genfemale1Mesh",   "height": 42,
       "looks": ["skhp2_genfemale1_0", "skhp2_genfemale1_1", "skhp2_genfemale1_2", "skhp2_genfemale1_3", "skhp2_genfemale1_4", "skhp2_genfemale1_5", "skhp2_genfemale1_6", "skhp2_genfemale1_7"] },
     { "id": "student2",         "name": "Hogwarts Student (girl 2)",  "group": "students",  "mesh": "skhp2_genfemale2Mesh",   "height": 42,
@@ -33,13 +28,6 @@
     { "id": "boy1",             "name": "Hogwarts Student (boy 1)",   "group": "students",  "mesh": "skhp2_genmale1Mesh",     "height": 42,
       "looks": ["skhp2_genmale1_0", "skhp2_genmale1_1", "skhp2_genmale1_2", "skhp2_genmale1_3", "skhp2_genmale1_4", "skhp2_genmale1_5", "skhp2_genmale1_6", "skhp2_genmale1_7"] },
     { "id": "boy2",             "name": "Hogwarts Student (boy 2)",   "group": "students",  "mesh": "skhp2_genmale2Mesh",     "height": 42,
-      "looks": ["skhp2_genmale1_0", "skhp2_genmale1_1", "skhp2_genmale1_2", "skhp2_genmale1_3", "skhp2_genmale1_4", "skhp2_genmale1_5", "skhp2_genmale1_6", "skhp2_genmale1_7"] },
-    { "id": "myrtle",           "name": "Moaning Myrtle",             "group": "ghosts",    "mesh": "skmoaningmyrtleMesh",    "height": 37 },
-    { "id": "nick",             "name": "Nearly Headless Nick",       "group": "ghosts",    "mesh": "skNHNickMesh",           "height": 45 },
-    { "id": "fatfriar",         "name": "The Fat Friar",              "group": "ghosts",    "mesh": "skfatfriarMesh",         "height": 47, "scale": 1.2 },
-    { "id": "baron",            "name": "The Bloody Baron",           "group": "ghosts",    "mesh": "skbloodybaronMesh",      "height": 47, "scale": 1.2 },
-    { "id": "greylady",         "name": "The Pink Lady (ghost)",       "group": "ghosts",    "mesh": "skpinkladyMesh",         "height": 47 },
-    { "id": "dobby",            "name": "Dobby",                      "group": "other",     "mesh": "skdobbyMesh",            "height": 32 },
-    { "id": "peeves",           "name": "Peeves",                     "group": "other",     "mesh": "skpeevesMesh",           "height": 40 }
+      "looks": ["skhp2_genmale1_0", "skhp2_genmale1_1", "skhp2_genmale1_2", "skhp2_genmale1_3", "skhp2_genmale1_4", "skhp2_genmale1_5", "skhp2_genmale1_6", "skhp2_genmale1_7"] }
   ]
 }

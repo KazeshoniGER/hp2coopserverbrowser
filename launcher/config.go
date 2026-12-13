@@ -60,7 +60,7 @@ func loadSettings() (*settingsStore, error) {
 		st.s.Language = "en"
 		changed = true
 	}
-	if st.s.Character == "" {
+	if st.s.Character == "" || !validCharacter(st.s.Character) {
 		st.s.Character = "harry"
 		changed = true
 	}
