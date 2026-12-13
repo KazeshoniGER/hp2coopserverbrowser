@@ -8,7 +8,7 @@ import (
 )
 
 // characters.json is the single list of playable characters; the mod build
-// (mod/gen_characters.py) reads the same file.
+// (modbuild.go, characterListUC) generates CoopCharacterList.uc from it.
 //
 //go:embed characters.json
 var charactersJSON []byte

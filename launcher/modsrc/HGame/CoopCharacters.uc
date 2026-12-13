@@ -59,39 +59,6 @@ static function bool Lookup(string id, out string meshName, out float scale, out
     return true;
 }
 
-// Harry's animation names do not exist on the other models. When the
-// wanted sequence is missing, pick the model's own idle/walk/run by speed.
-static function name FallbackAnim(Actor A, vector vel)
-{
-    local float speed;
-    vel.Z = 0;
-    speed = VSize(vel);
-    if (speed > 200.0 && A.HasAnim('Run'))
-        return 'Run';
-    if (speed > 10.0 && A.HasAnim('Walk'))
-        return 'Walk';
-    if (A.HasAnim('Idle'))
-        return 'Idle';
-    if (A.HasAnim('Walk'))
-        return 'Walk';
-    return '';
-}
-
-// Plays a fallback loop when A's current sequence is missing on its model.
-// lastSet: the fallback set last time (so we keep control of it).
-static function name DriveFallback(Actor A, vector vel, name lastSet)
-{
-    local name want;
-    if (A.AnimSequence != '' && A.AnimSequence != lastSet && A.HasAnim(A.AnimSequence))
-        return '';
-    want = FallbackAnim(A, vel);
-    if (want == '')
-        return '';
-    if (A.AnimSequence != want || A.bAnimFinished)
-        A.LoopAnim(want, 1.0, 0.2);
-    return want;
-}
-
 // Only ids from the list above are accepted (remote input is untrusted).
 static function string Sanitize(string id)
 {
@@ -102,31 +69,9 @@ static function string Sanitize(string id)
     return "HARRY";
 }
 
-// Models without Harry's 'WeaponRight' bone: the engine cannot place the
-// wand, so it is invisible and spells start at the wrong place (they miss
-// unless you stand very close). Put the wand at the right hand instead,
-// with the offset Harry's skeleton uses, pointing forward.
-static function FixWeapon(Pawn P)
-{
-    local rotator R;
-
-    if (P == None || P.Mesh == None || P.BoneNumber('WeaponRight') >= 0)
-        return;
-    if (P.BoneNumber('bip01 R Hand') >= 0)
-    {
-        R = P.BoneRot('bip01 R Hand');
-        P.WeaponLoc = P.BonePos('bip01 R Hand') + (vect(4.636, 1.518, -0.845) >> R);
-    }
-    else
-        P.WeaponLoc = P.Location + vector(P.Rotation) * 12 + vect(0, 0, 8);
-    R = P.Rotation;
-    R.Pitch = -16384;   // the wand's Z axis (spell direction) points forward
-    R.Roll = 0;
-    P.WeaponRot = R;
-}
-
-// Visible wand for models without 'WeaponRight' (see CoopWandProp). Call
-// every tick; returns the prop to keep (None when not needed).
+// Visible wand for models without Harry's 'WeaponRight' bone (the engine
+// cannot place the wand on them, and spells would start at the wrong place).
+// Call every tick; returns the prop to keep (None when not needed).
 static function CoopWandProp UpdateWandProp(Pawn P, CoopWandProp prop, string id, bool bShow, optional bool bCutscene)
 {
     local vector WX, WY, WZ, RX, RY, RZ, HX, HY, HZ, lift;

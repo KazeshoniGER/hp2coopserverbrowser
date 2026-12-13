@@ -99,7 +99,6 @@ var float RChanRate;
 var bool bRChanLoop;
 var string RemoteChar;
 var Mesh HarryMesh;
-var name LocalFallbackAnim;
 
 // ---------------------------------------------------------------------------
 
@@ -879,10 +878,6 @@ function HidePuppet()
 
 event Tick(float dt)
 {
-    // Character model: keep it animated even when Harry's sequence is missing.
-    if (Player != None && HarryMesh != None && Player.Mesh != HarryMesh && !Player.bIsGoyle)
-        LocalFallbackAnim = class'CoopCharacters'.static.DriveFallback(Player, Player.Velocity, LocalFallbackAnim);
-    class'CoopCharacters'.static.FixWeapon(Player);
     WandProp = class'CoopCharacters'.static.UpdateWandProp(Player, WandProp, MyChar(), true, InCutscene());
 
     // Skip votes belong to one cutscene: cleared when ours ends; a vote from

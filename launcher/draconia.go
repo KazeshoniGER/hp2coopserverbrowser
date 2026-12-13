@@ -140,7 +140,6 @@ type skeleton struct {
 	ch    map[string]pskChunk
 	names []string
 	pos   []v3
-	par   []int
 	index map[string]int
 }
 
@@ -179,7 +178,6 @@ func loadSkeleton(path string) (*skeleton, error) {
 			world = append(world, wq{qmul(pw.q, qc), vadd(pw.p, qrot(pw.q, pos))})
 		}
 		s.names = append(s.names, name)
-		s.par = append(s.par, parent)
 	}
 	for i, w := range world {
 		s.pos = append(s.pos, w.p)
@@ -300,7 +298,6 @@ type uv struct{ u, v float64 }
 type outFn func(v3) *v3
 
 func out(v v3) *v3 { return &v }
-func noOut(v3) *v3 { return nil }
 
 // grid: P rows of point indices; UV rows of (u, v), one more column than P
 // when closed (seam).

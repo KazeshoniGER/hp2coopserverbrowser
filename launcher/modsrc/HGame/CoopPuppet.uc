@@ -24,7 +24,6 @@ var string PlayerName;
 var float LastPacketAge;
 var AnimChannel SpineChan;
 var bool bDidFirstPlace;
-var name FallbackSet;
 
 event PostBeginPlay()
 {
@@ -153,7 +152,6 @@ simulated event Tick(float dt)
     if (bCollideActors || bBlockActors || bBlockPlayers)
         DisableCollision();
 
-    class'CoopCharacters'.static.FixWeapon(self);
     WandProp = class'CoopCharacters'.static.UpdateWandProp(self, WandProp, CharId, !bHidden);
 
     LastPacketAge += dt;
@@ -182,8 +180,7 @@ simulated event Tick(float dt)
 
     if (TargetAnim != '' && !HasAnim(TargetAnim))
     {
-        // character model without Harry's sequence: own idle/walk/run
-        FallbackSet = class'CoopCharacters'.static.DriveFallback(Self, TargetVel, FallbackSet);
+        // unknown sequence from the peer: ignore
     }
     else if (TargetAnim != '' && AnimSequence != TargetAnim)
         PlayAnim(TargetAnim, TargetAnimRate, 0.15);

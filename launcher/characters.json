@@ -1,5 +1,5 @@
 {
-  "_comment": "Characters offered in the launcher and accepted by the mod. Single source: the launcher embeds this file, mod/Build-Mod.ps1 generates CoopCharacterList.uc from it. mesh = model in HPModels.u (or in \"package\", a package the launcher builds locally, e.g. HP2CoopDraconia); height = the character's collision height (Harry: 42), the model is lifted by height-42; looks = skin variants (texture names without the Tex0/Tex1 suffix), chosen as id_<n>.",
+  "_comment": "Characters offered in the launcher and accepted by the mod. Single source: the launcher embeds this file and generates CoopCharacterList.uc from it when it builds the mod. mesh = model in HPModels.u (or in \"package\", a package the launcher builds locally, e.g. HP2CoopDraconia); height = the character's collision height (Harry: 42), the model is lifted by height-42; looks = skin variants (texture names without the Tex0/Tex1 suffix), chosen as id_<n>.",
   "characters": [
     { "id": "harry",            "name": "Harry Potter",               "group": "main",      "mesh": "skharryMesh",            "height": 42 },
     { "id": "ron",              "name": "Ron Weasley",                "group": "main",      "mesh": "skronMesh",              "height": 40 },

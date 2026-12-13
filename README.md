@@ -9,7 +9,7 @@ No port forwarding, no IP addresses to share, no router settings.
 - Lobby browser with lobby name, host and player count
 - Optional lobby password
 - Player name is set once (Profile)
-- Character choice in your profile and in the lobby (Harry, Ron, Hermione, Hagrid, Dumbledore, Snape, Draco, Tom Riddle, Lockhart, Lucius, Ginny)
+- Character choice in your profile and in the lobby: 24 characters (Harry, Ron, Hermione, Ginny, the Weasley twins, Percy, Oliver, Draco, Draconia, Crabbe, Goyle, Lucius, Dumbledore, McGonagall, Snape, Lockhart, Sprout, Pomfrey and students), with a 3D preview
 - Interface in English (default), German, French, Spanish, Italian, Polish, Portuguese and Dutch. The choice is saved locally.
 - The game's language (text and speech) follows the launcher language if your copy of the game includes both for that language. Otherwise the game keeps its installed language, so no voices go missing.
 
