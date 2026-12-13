@@ -30,8 +30,7 @@ Default path: `C:\Program Files (x86)\Harry Potter\Chamber of Secrets`
 
 An enhanced engine for HP2. The co-op mod requires it.
 
-1. Open the official M212 HP2 Editor/Engine Info and FAQs document and download the current installer. More info at [HP-Games.net](https://hp-games.net/metallicafan212-s-harry-potter-2-en).
-2. Run the installer and select your HP2 game folder.
+Please refer to [HP-Games.net](https://hp-games.net/metallicafan212-s-harry-potter-2-en) and follow the guide in the official M212 HP2 Editor/Engine Info and FAQs document to ensure a proper installation and get the current installer.
 
 ### 3. Co-op mod (hp2-coop-multiplayer)
 
