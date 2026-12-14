@@ -12,11 +12,11 @@ import (
 	"strings"
 )
 
-// In-game texts of the mod, in the launcher language. They are `localized`
-// properties of CoopManager: the launcher writes them as the game's own
-// localization file HGame.<ext> ([CoopManager] section) into the sandbox's
-// System folder, for the text language <ext> the game runs with, plus
-// HGame.int in English for the engine's INT fallback. The mod only shows
+// In-game texts of the mod, in the launcher language. The launcher writes
+// them as the mod's own localization file HP2Coop.<ext> ([CoopManager]
+// section) into the sandbox's System folder, for the text language <ext>
+// the game runs with, plus HP2Coop.int in English for the engine's INT
+// fallback. The mod reads them with Localize(..., "HP2Coop") and only shows
 // them. Placeholders: {name} (partner name), {n} (vote count), {map} (map
 // name); the mod fills them in, names last, so a name can never add
 // placeholders.
@@ -188,14 +188,19 @@ func gameTextIni(lang string) string {
 // never overwritten. (A comment line without "=", ignored by the engine.)
 const gameTextMarker = "; HP2 Coop texts - written by the HP2 Coop Launcher"
 
-// gameTextFile is the content of HGame.<ext> with the texts for lang.
+// gameTextPkg is the name of the mod's own localization files
+// (HP2Coop.int, HP2Coop.ger, ...), read by the mod with Localize(). The
+// launcher's settings file is HP2Coop.ini, a different extension.
+const gameTextPkg = "HP2Coop"
+
+// gameTextFile is the content of HP2Coop.<ext> with the texts for lang.
 func gameTextFile(lang string) string {
 	return gameTextMarker + "\r\n[CoopManager]\r\n" + gameTextIni(lang)
 }
 
 // writeGameTexts writes the mod's texts in the launcher language lang into
-// HGame.<ext> of sysDir, ext being the text language the game runs with,
-// and English into HGame.int, the engine's fallback. So the mod follows the
+// HP2Coop.<ext> of sysDir, ext being the text language the game runs with,
+// and English into HP2Coop.int, the engine's fallback. So the mod follows the
 // launcher language even when the game's own text is in another language.
 func writeGameTexts(sysDir, ext, lang string) error {
 	if !validLangExt(ext) {
@@ -205,11 +210,30 @@ func writeGameTexts(sysDir, ext, lang string) error {
 	files[ext] = lang
 	var errs []error
 	for e, l := range files {
-		if err := writeOwnTextFile(filepath.Join(sysDir, "HGame."+e), gameTextFile(l)); err != nil {
+		if e == "ini" {
+			continue // that is the settings file
+		}
+		if err := writeOwnTextFile(filepath.Join(sysDir, gameTextPkg+"."+e), gameTextFile(l)); err != nil {
 			errs = append(errs, err)
 		}
 	}
+	removeOldTextFiles(sysDir)
 	return errors.Join(errs...)
+}
+
+// removeOldTextFiles deletes HGame.<lang> files an earlier launcher version
+// wrote (recognised by the marker); the texts now live in HP2Coop.<lang>.
+func removeOldTextFiles(sysDir string) {
+	old, _ := filepath.Glob(filepath.Join(sysDir, "HGame.*"))
+	for _, f := range old {
+		if strings.EqualFold(filepath.Ext(f), ".u") {
+			continue
+		}
+		b, err := os.ReadFile(f)
+		if err == nil && bytes.HasPrefix(b, []byte(gameTextMarker)) {
+			_ = os.Remove(f)
+		}
+	}
 }
 
 // writeOwnTextFile creates path, or overwrites it if the launcher wrote it.

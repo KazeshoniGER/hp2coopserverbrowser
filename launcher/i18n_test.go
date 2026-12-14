@@ -136,35 +136,35 @@ func readGameTexts(t *testing.T, path string) (lines []string, kv map[string]str
 	return lines, kv
 }
 
-// The mod's texts land in HGame.<game language> in the launcher language,
-// with English in HGame.int for the engine's fallback.
+// The mod's texts land in HP2Coop.<game language> in the launcher language,
+// with English in HP2Coop.int for the engine's fallback.
 func TestWriteGameTexts(t *testing.T) {
 	dir := t.TempDir()
 	if err := writeGameTexts(dir, "ger", "fr"); err != nil {
 		t.Fatal(err)
 	}
 	for ext, lang := range map[string]string{"ger": "fr", "int": "en"} {
-		lines, kv := readGameTexts(t, filepath.Join(dir, "HGame."+ext))
+		lines, kv := readGameTexts(t, filepath.Join(dir, "HP2Coop."+ext))
 		if lines[0] != gameTextMarker || lines[1] != "[CoopManager]" {
-			t.Errorf("HGame.%s: header %q", ext, lines[:2])
+			t.Errorf("HP2Coop.%s: header %q", ext, lines[:2])
 		}
 		if len(kv) != len(gameTextKeys) {
-			t.Errorf("HGame.%s: %d keys, want %d", ext, len(kv), len(gameTextKeys))
+			t.Errorf("HP2Coop.%s: %d keys, want %d", ext, len(kv), len(gameTextKeys))
 		}
 		for _, k := range gameTextKeys {
 			if kv[k] != gameTexts[lang][k] {
-				t.Errorf("HGame.%s %s = %q, want %q", ext, k, kv[k], gameTexts[lang][k])
+				t.Errorf("HP2Coop.%s %s = %q, want %q", ext, k, kv[k], gameTexts[lang][k])
 			}
 		}
 	}
 
-	// English game text: the launcher language goes into HGame.int itself,
+	// English game text: the launcher language goes into HP2Coop.int itself,
 	// and a file of ours from an earlier start is replaced.
 	if err := writeGameTexts(dir, "int", "de"); err != nil {
 		t.Fatal(err)
 	}
-	if _, kv := readGameTexts(t, filepath.Join(dir, "HGame.int")); kv["MsgWaiting"] != gameTexts["de"]["MsgWaiting"] {
-		t.Errorf("HGame.int not rewritten in German: %q", kv["MsgWaiting"])
+	if _, kv := readGameTexts(t, filepath.Join(dir, "HP2Coop.int")); kv["MsgWaiting"] != gameTexts["de"]["MsgWaiting"] {
+		t.Errorf("HP2Coop.int not rewritten in German: %q", kv["MsgWaiting"])
 	}
 
 	if err := writeGameTexts(dir, `..\x`, "de"); err == nil {
@@ -172,12 +172,12 @@ func TestWriteGameTexts(t *testing.T) {
 	}
 }
 
-// A HGame.<ext> the game or someone else shipped is never overwritten, and
+// A HP2Coop.<ext> the game or someone else shipped is never overwritten, and
 // the start goes on.
 func TestWriteGameTextsKeepsForeignFile(t *testing.T) {
 	dir := t.TempDir()
 	foreign := "[SomeClass]\r\nText=shipped\r\n"
-	path := filepath.Join(dir, "HGame.ger")
+	path := filepath.Join(dir, "HP2Coop.ger")
 	if err := os.WriteFile(path, []byte(foreign), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -185,10 +185,10 @@ func TestWriteGameTextsKeepsForeignFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	if b, _ := os.ReadFile(path); string(b) != foreign {
-		t.Errorf("foreign HGame.ger changed: %q", b)
+		t.Errorf("foreign HP2Coop.ger changed: %q", b)
 	}
-	if _, kv := readGameTexts(t, filepath.Join(dir, "HGame.int")); kv["MsgWaiting"] != gameTexts["en"]["MsgWaiting"] {
-		t.Errorf("HGame.int not written next to a foreign HGame.ger")
+	if _, kv := readGameTexts(t, filepath.Join(dir, "HP2Coop.int")); kv["MsgWaiting"] != gameTexts["en"]["MsgWaiting"] {
+		t.Errorf("HP2Coop.int not written next to a foreign HP2Coop.ger")
 	}
 }
 
@@ -200,6 +200,28 @@ func TestGameTextIniOneLine(t *testing.T) {
 	for _, ln := range strings.Split(strings.TrimSuffix(gameTextIni("en"), "\r\n"), "\r\n") {
 		if !strings.Contains(ln, "=") || strings.HasPrefix(ln, "[") || strings.Contains(ln, "\n") {
 			t.Errorf("bad line %q", ln)
+		}
+	}
+}
+
+// Files of the earlier HGame.<lang> layout are removed, foreign ones kept.
+func TestOldTextFilesRemoved(t *testing.T) {
+	dir := t.TempDir()
+	own := filepath.Join(dir, "HGame.ger")
+	foreign := filepath.Join(dir, "HGame.int")
+	pkg := filepath.Join(dir, "HGame.u")
+	_ = os.WriteFile(own, []byte(gameTextMarker+"\r\n[CoopManager]\r\n"), 0o600)
+	_ = os.WriteFile(foreign, []byte("[Something]\r\n"), 0o600)
+	_ = os.WriteFile(pkg, []byte(gameTextMarker), 0o600)
+	if err := writeGameTexts(dir, "ger", "de"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(own); err == nil {
+		t.Error("old HGame.ger of the launcher not removed")
+	}
+	for _, f := range []string{foreign, pkg, filepath.Join(dir, "HP2Coop.ger"), filepath.Join(dir, "HP2Coop.int")} {
+		if _, err := os.Stat(f); err != nil {
+			t.Errorf("%s missing: %v", filepath.Base(f), err)
 		}
 	}
 }

@@ -47,18 +47,18 @@ var config bool bLoopbackOnly;   // launcher: accept co-op packets only from 127
 var config string StartGState;
 var config string StartSpells;
 var bool bChapterReload;
-// Cutscene skip vote. Texts: localized (HGame.<lang>, written by the launcher);
-// {name} and {n} are replaced.
-var localized string SkipVoteText;
-var localized string SkipHintText;
-// Player-visible messages, localized: the launcher writes them in its own
-// language into HGame.<lang> of this sandbox (INT is the engine fallback).
-var localized string MsgWaiting, MsgConnected, MsgLost, MsgDisconnected;
-var localized string MsgFollowing, MsgLumos, MsgPartnerHere, MsgPortFailed, MsgLeft;
-var localized string DownSelfText, DownPartnerText, ReviveText, MsgRevivedYou, MsgYouRevived, MsgBothDown;
-var localized string DownSelfWaitText, DownPartnerWaitText, ReviveReadyText;
-var localized string UnstuckButtonText, ToFriendButtonText, UnstuckTipText, ToFriendTipText;
-var localized string MsgUnstuckNone, MsgUnstuckBlocked, MsgPartnerUnstuck, MsgPartnerToYou, MsgUnstuckWait, CooldownInfoText;
+// Cutscene skip vote. Texts: from HP2Coop.<lang> (LoadTexts); {name} and
+// {n} are replaced.
+var string SkipVoteText;
+var string SkipHintText;
+// Player-visible messages: the launcher writes them in its own language
+// into HP2Coop.<lang> of this sandbox (HP2Coop.int is the engine fallback).
+var string MsgWaiting, MsgConnected, MsgLost, MsgDisconnected;
+var string MsgFollowing, MsgLumos, MsgPartnerHere, MsgPortFailed, MsgLeft;
+var string DownSelfText, DownPartnerText, ReviveText, MsgRevivedYou, MsgYouRevived, MsgBothDown;
+var string DownSelfWaitText, DownPartnerWaitText, ReviveReadyText;
+var string UnstuckButtonText, ToFriendButtonText, UnstuckTipText, ToFriendTipText;
+var string MsgUnstuckNone, MsgUnstuckBlocked, MsgPartnerUnstuck, MsgPartnerToYou, MsgUnstuckWait, CooldownInfoText;
 // Host's lobby choice: may the partner revive you with a spell?
 var config bool bAllowRevive;
 var bool bSkipLocal, bSkipRemote;
@@ -79,7 +79,7 @@ var float PendingCutSentAt;
 var bool bCutPlayNow;         // play without holding
 var string PartnerWaitCut;    // the partner waits for us at this cutscene
 var float PartnerWaitAt;
-var localized string CutWaitSelfText, CutWaitPartnerText;
+var string CutWaitSelfText, CutWaitPartnerText;
 
 // Unconscious / revive (co-op only)
 const REVIVE_TIME = 4.0;      // seconds the partner must hold a spell on you
@@ -168,9 +168,58 @@ var Mesh HarryMesh;
 
 // ---------------------------------------------------------------------------
 
+// The texts come from the mod's own localization file HP2Coop.<lang>
+// (written by the launcher; the engine falls back to HP2Coop.int).
+function string Text(string key)
+{
+    local string s;
+
+    s = Localize("CoopManager", key, "HP2Coop");
+    if (Left(s, 2) == "<?")   // not found in any language
+        return "";
+    return s;
+}
+
+function LoadTexts()
+{
+    SkipVoteText = Text("SkipVoteText");
+    SkipHintText = Text("SkipHintText");
+    MsgWaiting = Text("MsgWaiting");
+    MsgConnected = Text("MsgConnected");
+    MsgLost = Text("MsgLost");
+    MsgDisconnected = Text("MsgDisconnected");
+    MsgFollowing = Text("MsgFollowing");
+    MsgLumos = Text("MsgLumos");
+    MsgPartnerHere = Text("MsgPartnerHere");
+    MsgPortFailed = Text("MsgPortFailed");
+    MsgLeft = Text("MsgLeft");
+    DownSelfText = Text("DownSelfText");
+    DownPartnerText = Text("DownPartnerText");
+    ReviveText = Text("ReviveText");
+    MsgRevivedYou = Text("MsgRevivedYou");
+    MsgYouRevived = Text("MsgYouRevived");
+    MsgBothDown = Text("MsgBothDown");
+    DownSelfWaitText = Text("DownSelfWaitText");
+    DownPartnerWaitText = Text("DownPartnerWaitText");
+    ReviveReadyText = Text("ReviveReadyText");
+    UnstuckButtonText = Text("UnstuckButtonText");
+    ToFriendButtonText = Text("ToFriendButtonText");
+    UnstuckTipText = Text("UnstuckTipText");
+    ToFriendTipText = Text("ToFriendTipText");
+    MsgUnstuckNone = Text("MsgUnstuckNone");
+    MsgUnstuckBlocked = Text("MsgUnstuckBlocked");
+    MsgPartnerUnstuck = Text("MsgPartnerUnstuck");
+    MsgPartnerToYou = Text("MsgPartnerToYou");
+    MsgUnstuckWait = Text("MsgUnstuckWait");
+    CooldownInfoText = Text("CooldownInfoText");
+    CutWaitSelfText = Text("CutWaitSelfText");
+    CutWaitPartnerText = Text("CutWaitPartnerText");
+}
+
 function InitCoop(harry p)
 {
     Player = p;
+    LoadTexts();
     if (PlayerName == "")
         PlayerName = "Harry";
     if (HarryMesh == None)
