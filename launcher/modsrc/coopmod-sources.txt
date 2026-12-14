@@ -1,0 +1,10 @@
+# hp2-coop-multiplayer 328a7cebbba953af41ba8d15fd950ee892058c8a: the co-op mod's classes (MIT); files in modsrc/HGame with the same name replace them
+# sha256 size path
+1eed24e16c477dd1d6ef5d0e82322d42ff2815b8f2dbecef866b3404d45de901 858 mod/src/HP2Coop/HGame/Classes/CoopHProp.uc
+a074a3fb0d65a3ad18518d8f15e319690487231379a567ffdbd2cb5641ffd9e9 1722 mod/src/HP2Coop/HGame/Classes/CoopHarry.uc
+c235aff001680f7f28ae9af6793535b9ff8d5106b5bb8861bab707682b3979e4 1226 mod/src/HP2Coop/HGame/Classes/CoopHud.uc
+5f93e5a889441bbf41b3e82e4d4da633d90556b5702c0f493ed4265e7d06aa02 2060 mod/src/HP2Coop/HGame/Classes/CoopLink.uc
+c2bc992ad3e36c98a06a671372cf670861060e5731206ac45cae06419e1a4e91 890 mod/src/HP2Coop/HGame/Classes/CoopLumosTrigger.uc
+54f9a7cc058faf0481c7af774a103c54e6b9e04e8a3fc38f4bdf23d5f76b3b35 19330 mod/src/HP2Coop/HGame/Classes/CoopManager.uc
+8c8e8928a04a22376ef87155cadc4e7c1e14cfaef53fd18338ac7af359ad4ea4 6343 mod/src/HP2Coop/HGame/Classes/CoopPuppet.uc
+1bf5d8c77cb27fe697019497f4bd78ce034ba59067041281edbb9ed91e9004f4 1184 mod/src/HP2Coop/HGame/Classes/CoopSpell.uc

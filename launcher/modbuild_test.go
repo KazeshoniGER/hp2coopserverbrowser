@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -44,5 +45,32 @@ func TestRealModUpToDate(t *testing.T) {
 	}
 	if !modUpToDate(root) {
 		t.Error("mod not up to date after build")
+	}
+}
+
+// Both pinned source lists parse and only name files below their prefix.
+func TestSourceLists(t *testing.T) {
+	for _, set := range []srcSet{gameSources, coopSources} {
+		list, err := sourceList(set)
+		if err != nil || len(list) == 0 {
+			t.Fatalf("%s: %v (%d files)", set.list, err, len(list))
+		}
+	}
+	coop, _ := sourceList(coopSources)
+	if len(coop) != 8 {
+		t.Errorf("co-op mod list has %d classes, want 8", len(coop))
+	}
+}
+
+// HP2_GAME_ROOT set: the co-op mod's classes come from the pinned commit
+// (local copy or download) with the expected hashes.
+func TestRealCoopSources(t *testing.T) {
+	root := os.Getenv("HP2_GAME_ROOT")
+	if root == "" {
+		t.Skip()
+	}
+	dir := t.TempDir()
+	if err := fetchSources(context.Background(), coopSources, dir, root, nil); err != nil {
+		t.Fatal(err)
 	}
 }

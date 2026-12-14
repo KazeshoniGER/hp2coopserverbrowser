@@ -61,7 +61,7 @@ On first start you choose your player name. The game folder is detected automati
 **Characters are prepared automatically.** Once a game folder is set, the launcher builds the game side of the mod on your PC (1–3 minutes, only the first time, after launcher updates and after an M212 or co-op mod update changed the game's packages). No Python or other tools are needed:
 
 1. It gets the game's script sources (about 28 MB, from [HP2UScriptDecompile](https://github.com/metallicafan212/HP2UScriptDecompile) at a fixed commit, the same the co-op mod uses). Every file is checked against a SHA-256 list built into the launcher; a file that does not match is rejected.
-2. It merges the co-op mod and our additions (character choice) and compiles `System\HGame.u` with M212's compiler. Your previous `HGame.u` is kept as `HGame.u.bak-hp2coop-launcher`; if compiling fails, the previous file is put back.
+2. It gets the co-op mod's classes from [hp2-coop-multiplayer](https://github.com/jenyaalexanov/hp2-coop-multiplayer) at a fixed commit (a matching local copy of the installed co-op mod is used first), checked the same way. Our files replace the ones we changed (`launcher/modsrc/coopmod-changes.diff` shows every change against the original) and our own classes are added. Then it compiles `System\HGame.u` with M212's compiler. Your previous `HGame.u` is kept as `HGame.u.bak-hp2coop-launcher`; if compiling fails, the previous file is put back.
 3. It generates the character models (`System\HP2CoopDraconia.u`, about 40 MB) from your own game files:
    - Draconia Malfoy: our own body on Harry's skeleton, with Draco's head and Hermione's hands.
    - Every other character gets its own skeleton with Harry's movements (`launcher/retarget.go`) and a wand bone, so faces, arm lengths and the wand in the hand fit each model.
@@ -184,8 +184,9 @@ launcher/
   modstate.go runs the build in the background, shown in the UI
   draconia.go generates the Draconia Malfoy model and textures
   retarget.go gives every character its own skeleton with Harry's movements
-  modsrc/     UnrealScript: co-op mod classes + our changes, Draconia import,
-              hash list of the game sources
+  modsrc/     UnrealScript: our changed co-op mod classes + our own classes,
+              Draconia import, hash lists of the game and co-op mod sources,
+              coopmod-changes.diff (our changes against the original)
   characters.json  selectable characters (the mod's list is generated from it)
   web/        interface (index.html, app.js, i18n.js, style.css)
 ```
@@ -195,7 +196,7 @@ launcher/
 ## Credits
 
 - **Metallicafan212** for the M212 engine
-- **jenyaalexanov** for [hp2-coop-multiplayer](https://github.com/jenyaalexanov/hp2-coop-multiplayer) (MIT license). The files in `launcher/modsrc/HGame` are its classes, `CoopManager.uc` and `CoopPuppet.uc` modified; its license is in `launcher/modsrc/HGame/LICENSE-hp2-coop-multiplayer`.
+- **jenyaalexanov** for [hp2-coop-multiplayer](https://github.com/jenyaalexanov/hp2-coop-multiplayer) (MIT license). Its classes are downloaded at a fixed commit while building; `launcher/modsrc/HGame` holds our changed versions of five of them (diff: `launcher/modsrc/coopmod-changes.diff`) and our own classes; its license is in `launcher/modsrc/HGame/LICENSE-hp2-coop-multiplayer`.
 - **Die4Ever** for the [unrealscript-injector](https://github.com/Die4Ever/unrealscript-injector) whose `injects` mechanism `modbuild.go` follows.
 - Draconia Malfoy is generated on your PC by `launcher/draconia.go`; Harry's skeleton, Draco's head and Hermione's hands come from your own game files. The other characters' animation sets are made on your PC from Harry's (`launcher/retarget.go`).
 

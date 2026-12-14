@@ -35,12 +35,17 @@ import (
 	"time"
 )
 
-//go:embed modsrc/HGame/*.uc modsrc/DraconiaModels.uc modsrc/hgame-sources.txt
+//go:embed modsrc/HGame/*.uc modsrc/DraconiaModels.uc modsrc/hgame-sources.txt modsrc/coopmod-sources.txt
 var modFS embed.FS
 
 const (
 	decompileRepo   = "metallicafan212/HP2UScriptDecompile"
 	decompileCommit = "d052c5bdb3ed2e232fa0f71d0189880d585b295d"
+	// The co-op mod (MIT) at a fixed commit: its classes are the base, our
+	// files in modsrc/HGame with the same name replace them.
+	coopRepo        = "jenyaalexanov/hp2-coop-multiplayer"
+	coopCommit      = "328a7cebbba953af41ba8d15fd950ee892058c8a"
+	coopPrefix      = "mod/src/HP2Coop/HGame/Classes/"
 	modBuildVersion = "2"
 	draconiaPkg     = "HP2CoopDraconia"
 )
@@ -51,8 +56,23 @@ type srcEntry struct {
 	path string // "HGame/Classes/x.uc"
 }
 
-func sourceList() ([]srcEntry, error) {
-	b, err := modFS.ReadFile("modsrc/hgame-sources.txt")
+// srcSet is one pinned source tree: a hash list built into the launcher,
+// the GitHub repo and commit to download from, and the folders (relative
+// to the game folder, glob) where a local copy may already be.
+type srcSet struct {
+	list, repo, commit, prefix string
+	local                      []string
+}
+
+var (
+	gameSources = srcSet{"modsrc/hgame-sources.txt", decompileRepo, decompileCommit, "HGame/",
+		[]string{"hp2-coop-multiplayer*/tools/HP2UScriptDecompile"}}
+	coopSources = srcSet{"modsrc/coopmod-sources.txt", coopRepo, coopCommit, coopPrefix,
+		[]string{"hp2-coop-multiplayer*"}}
+)
+
+func sourceList(set srcSet) ([]srcEntry, error) {
+	b, err := modFS.ReadFile(set.list)
 	if err != nil {
 		return nil, err
 	}
@@ -68,7 +88,7 @@ func sourceList() ([]srcEntry, error) {
 		}
 		n, err := strconv.ParseInt(f[1], 10, 64)
 		p := path.Clean(f[2])
-		if err != nil || !strings.HasPrefix(p, "HGame/") || strings.Contains(p, "..") {
+		if err != nil || !strings.HasPrefix(p, set.prefix) || strings.Contains(p, "..") {
 			return nil, fmt.Errorf("bad source list line %q", line)
 		}
 		out = append(out, srcEntry{f[0], n, p})
@@ -89,17 +109,18 @@ func fileSum(p string) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// fetchSources makes sure every listed file is in dir with the right hash.
-// Local copies (the co-op mod's dev tools) are used when they match;
+// fetchSources makes sure every file of set is in dir with the right hash.
+// Local copies (the installed co-op mod) are used when they match;
 // everything else is downloaded from GitHub at the pinned commit.
-func fetchSources(ctx context.Context, dir, gameRoot string, progress func(done, total int)) error {
-	list, err := sourceList()
+func fetchSources(ctx context.Context, set srcSet, dir, gameRoot string, progress func(done, total int)) error {
+	list, err := sourceList(set)
 	if err != nil {
 		return err
 	}
 	var local []string
-	if m, _ := filepath.Glob(filepath.Join(gameRoot, "hp2-coop-multiplayer*", "tools", "HP2UScriptDecompile")); len(m) > 0 {
-		local = m
+	for _, l := range set.local {
+		m, _ := filepath.Glob(filepath.Join(gameRoot, filepath.FromSlash(l)))
+		local = append(local, m...)
 	}
 	var todo []srcEntry
 	for _, e := range list {
@@ -139,7 +160,7 @@ func fetchSources(ctx context.Context, dir, gameRoot string, progress func(done,
 		go func() {
 			defer wg.Done()
 			for e := range jobs {
-				err := downloadSource(ctx, client, e, dir)
+				err := downloadSource(ctx, client, set, e, dir)
 				mu.Lock()
 				if err != nil && first == nil {
 					first = err
@@ -169,12 +190,12 @@ func fetchSources(ctx context.Context, dir, gameRoot string, progress func(done,
 	return ctx.Err()
 }
 
-func downloadSource(ctx context.Context, client *http.Client, e srcEntry, dir string) error {
+func downloadSource(ctx context.Context, client *http.Client, set srcSet, e srcEntry, dir string) error {
 	parts := strings.Split(e.path, "/")
 	for i := range parts {
 		parts[i] = url.PathEscape(parts[i])
 	}
-	u := "https://raw.githubusercontent.com/" + decompileRepo + "/" + decompileCommit + "/" + strings.Join(parts, "/")
+	u := "https://raw.githubusercontent.com/" + set.repo + "/" + set.commit + "/" + strings.Join(parts, "/")
 	var lastErr error
 	for attempt := 0; attempt < 3; attempt++ {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
@@ -272,7 +293,7 @@ func (f *ucFile) setClassLine(class, operator, base string) {
 
 // writeHGameSources writes the merged sources to <game>/HGame and removes
 // stale .uc files there. src is the folder holding HGame/ (fetchSources).
-func writeHGameSources(gameRoot, src string, extra map[string][]byte) error {
+func writeHGameSources(gameRoot, src, coopSrc string, extra map[string][]byte) error {
 	classesIn := filepath.Join(src, "HGame", "Classes")
 	outRoot := filepath.Join(gameRoot, "HGame")
 	outClasses := filepath.Join(outRoot, "Classes")
@@ -298,8 +319,20 @@ func writeHGameSources(gameRoot, src string, extra map[string][]byte) error {
 		return err
 	}
 
-	// Mod files: embedded co-op mod + our classes + generated ones.
+	// Mod files: the co-op mod's classes (pinned, downloaded), replaced by
+	// ours where we changed them, + our own classes + generated ones.
 	modFiles := map[string][]byte{}
+	coopList, err := sourceList(coopSources)
+	if err != nil {
+		return err
+	}
+	for _, e := range coopList {
+		b, err := os.ReadFile(filepath.Join(coopSrc, filepath.FromSlash(e.path)))
+		if err != nil {
+			return err
+		}
+		modFiles[path.Base(e.path)] = b
+	}
 	ents, _ := modFS.ReadDir("modsrc/HGame")
 	for _, e := range ents {
 		if strings.HasSuffix(e.Name(), ".uc") {
@@ -711,7 +744,7 @@ func ensureEditPackage(ini, pkg string) error {
 // modStamp identifies what the mod was built from.
 func modStamp() string {
 	h := sha256.New()
-	h.Write([]byte(modBuildVersion + "|" + decompileCommit + "|"))
+	h.Write([]byte(modBuildVersion + "|" + decompileCommit + "|" + coopCommit + "|"))
 	h.Write(charactersJSON)
 	_ = fs.WalkDir(modFS, "modsrc", func(p string, d fs.DirEntry, err error) error {
 		if err == nil && !d.IsDir() {
@@ -793,8 +826,12 @@ func BuildMod(ctx context.Context, gameRoot string, progress func(step string, d
 
 	progress("sources", 0, 0)
 	src := filepath.Join(settingsDir(), "hgame-src", decompileCommit)
-	if err := fetchSources(ctx, src, gameRoot, func(d, t int) { progress("sources", d, t) }); err != nil {
+	if err := fetchSources(ctx, gameSources, src, gameRoot, func(d, t int) { progress("sources", d, t) }); err != nil {
 		return fmt.Errorf("game sources: %w", err)
+	}
+	coopSrc := filepath.Join(settingsDir(), "coop-src", coopCommit)
+	if err := fetchSources(ctx, coopSources, coopSrc, gameRoot, nil); err != nil {
+		return fmt.Errorf("co-op mod sources: %w", err)
 	}
 	// Models first: the character list names the retargeted ones.
 	progress("draconia", 0, 0)
@@ -806,7 +843,7 @@ func BuildMod(ctx context.Context, gameRoot string, progress func(step string, d
 		return err
 	}
 	progress("prepare", 0, 0)
-	if err := writeHGameSources(gameRoot, src, map[string][]byte{"CoopCharacterList.uc": list}); err != nil {
+	if err := writeHGameSources(gameRoot, src, coopSrc, map[string][]byte{"CoopCharacterList.uc": list}); err != nil {
 		return err
 	}
 	if err := ensureEditPackage(ini, draconiaPkg); err != nil {
