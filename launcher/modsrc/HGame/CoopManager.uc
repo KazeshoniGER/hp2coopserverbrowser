@@ -20,7 +20,11 @@
 class CoopManager extends Actor
   config(HP2Coop);
 
-const PROTO = "HPCOOP|1";
+// Our protocol version. The plain co-op mod speaks "HPCOOP|1"; ours has many
+// more messages, so it has its own version. Bump the number whenever a
+// message is added or changed: different versions do not talk to each other
+// and the player sees MsgVersion instead of silent errors.
+const PROTO = "HPCOOP|ext1";
 const SEND_RATE = 0.05;
 const HELLO_RATE = 1.0;
 // Partner placement during cutscenes (units beside / behind your character).
@@ -59,6 +63,8 @@ var string DownSelfText, DownPartnerText, ReviveText, MsgRevivedYou, MsgYouReviv
 var string DownSelfWaitText, DownPartnerWaitText, ReviveReadyText;
 var string UnstuckButtonText, ToFriendButtonText, UnstuckTipText, ToFriendTipText;
 var string MsgUnstuckNone, MsgUnstuckBlocked, MsgPartnerUnstuck, MsgPartnerToYou, MsgUnstuckWait, CooldownInfoText;
+var string MsgVersion;   // partner has another version of the mod
+var bool bVersionWarned;
 // Host's lobby choice: may the partner revive you with a spell?
 var config bool bAllowRevive;
 var bool bSkipLocal, bSkipRemote;
@@ -212,6 +218,7 @@ function LoadTexts()
     MsgPartnerToYou = Text("MsgPartnerToYou");
     MsgUnstuckWait = Text("MsgUnstuckWait");
     CooldownInfoText = Text("CooldownInfoText");
+    MsgVersion = Text("MsgVersion");
     CutWaitSelfText = Text("CutWaitSelfText");
     CutWaitPartnerText = Text("CutWaitPartnerText");
 }
@@ -677,7 +684,15 @@ function OnPacket(string Text)
     if (n < 3)
         return;
     if ((parts[0] $ "|" $ parts[1]) != PROTO)
+    {
+        if (parts[0] == "HPCOOP" && !bVersionWarned)
+        {
+            bVersionWarned = true;
+            LogMsg("partner speaks protocol "$Left(parts[1], 16)$", we speak "$PROTO);
+            ShowMsg(MsgVersion);
+        }
         return;
+    }
 
     LastRecvTime = Level.TimeSeconds;
     RecvCount++;

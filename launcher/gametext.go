@@ -29,6 +29,7 @@ var gameTextKeys = []string{
 	"DownSelfText", "DownPartnerText", "ReviveText", "MsgRevivedYou", "MsgYouRevived", "MsgBothDown",
 	"DownSelfWaitText", "DownPartnerWaitText", "ReviveReadyText", "CutWaitSelfText", "CutWaitPartnerText",
 	"UnstuckButtonText", "ToFriendButtonText", "UnstuckTipText", "ToFriendTipText", "MsgUnstuckNone", "MsgUnstuckBlocked", "MsgPartnerUnstuck", "MsgPartnerToYou", "MsgUnstuckWait", "CooldownInfoText",
+	"MsgVersion",
 }
 
 var gameTexts = map[string]map[string]string{
@@ -47,6 +48,7 @@ var gameTexts = map[string]map[string]string{
 		"UnstuckButtonText": "Unstuck", "ToFriendButtonText": "To {name}", "UnstuckTipText": "Back to where you stood safely a few seconds ago", "ToFriendTipText": "Teleport to {name}", "MsgUnstuckNone": "No safe spot found", "MsgUnstuckBlocked": "Not possible right now", "MsgPartnerUnstuck": "{name} used Unstuck", "MsgPartnerToYou": "{name} teleported to you",
 		"MsgUnstuckWait":   "still {n} s",
 		"CooldownInfoText": "cooldown {n} s",
+		"MsgVersion":       "Your partner has a different version of HP2 Coop - both need the same version",
 	},
 	"de": {
 		"CutWaitSelfText":    "Warte auf {name} - die Zwischensequenz startet, sobald {name} auch hier ist",
@@ -63,6 +65,7 @@ var gameTexts = map[string]map[string]string{
 		"UnstuckButtonText": "Feststecken", "ToFriendButtonText": "Zu {name}", "UnstuckTipText": "Zurück zur sicheren Stelle von vor ein paar Sekunden", "ToFriendTipText": "Zu {name} teleportieren", "MsgUnstuckNone": "Keine sichere Stelle gefunden", "MsgUnstuckBlocked": "Gerade nicht möglich", "MsgPartnerUnstuck": "{name} hat Feststecken benutzt", "MsgPartnerToYou": "{name} hat sich zu dir teleportiert",
 		"MsgUnstuckWait":   "noch {n} s",
 		"CooldownInfoText": "Abklingzeit {n} s",
+		"MsgVersion":       "Dein Mitspieler hat eine andere Version von HP2 Coop - ihr braucht beide dieselbe",
 	},
 	"fr": {
 		"CutWaitSelfText":    "En attente de {name} - la cinématique commence quand {name} arrive ici aussi",
@@ -79,6 +82,7 @@ var gameTexts = map[string]map[string]string{
 		"UnstuckButtonText": "Débloquer", "ToFriendButtonText": "Vers {name}", "UnstuckTipText": "Retour à l'endroit sûr d'il y a quelques secondes", "ToFriendTipText": "Se téléporter vers {name}", "MsgUnstuckNone": "Aucun endroit sûr trouvé", "MsgUnstuckBlocked": "Impossible pour le moment", "MsgPartnerUnstuck": "{name} s'est débloqué", "MsgPartnerToYou": "{name} s'est téléporté vers toi",
 		"MsgUnstuckWait":   "encore {n} s",
 		"CooldownInfoText": "temps de recharge {n} s",
+		"MsgVersion":       "Ton partenaire a une autre version de HP2 Coop - il vous faut la même version",
 	},
 	"es": {
 		"CutWaitSelfText":    "Esperando a {name} - la cinemática empieza cuando {name} llegue aquí también",
@@ -95,6 +99,7 @@ var gameTexts = map[string]map[string]string{
 		"UnstuckButtonText": "Desatascar", "ToFriendButtonText": "Ir con {name}", "UnstuckTipText": "Volver al lugar seguro de hace unos segundos", "ToFriendTipText": "Teletransportarse con {name}", "MsgUnstuckNone": "No se encontró un lugar seguro", "MsgUnstuckBlocked": "No es posible ahora", "MsgPartnerUnstuck": "{name} se ha desatascado", "MsgPartnerToYou": "{name} se ha teletransportado contigo",
 		"MsgUnstuckWait":   "faltan {n} s",
 		"CooldownInfoText": "recarga {n} s",
+		"MsgVersion":       "Tu compañero tiene otra versión de HP2 Coop - necesitáis la misma versión",
 	},
 	"it": {
 		"CutWaitSelfText":    "In attesa di {name} - la scena inizia quando anche {name} arriva qui",
@@ -111,6 +116,7 @@ var gameTexts = map[string]map[string]string{
 		"UnstuckButtonText": "Sblocca", "ToFriendButtonText": "Da {name}", "UnstuckTipText": "Torna al punto sicuro di pochi secondi fa", "ToFriendTipText": "Teletrasportati da {name}", "MsgUnstuckNone": "Nessun punto sicuro trovato", "MsgUnstuckBlocked": "Non possibile ora", "MsgPartnerUnstuck": "{name} si è sbloccato", "MsgPartnerToYou": "{name} si è teletrasportato da te",
 		"MsgUnstuckWait":   "ancora {n} s",
 		"CooldownInfoText": "ricarica {n} s",
+		"MsgVersion":       "Il tuo compagno ha un'altra versione di HP2 Coop - serve la stessa versione",
 	},
 	"pl": {
 		"CutWaitSelfText":    "Czekasz na {name} - scenka zacznie sie, gdy {name} tez tu dotrze",
@@ -127,6 +133,7 @@ var gameTexts = map[string]map[string]string{
 		"UnstuckButtonText": "Odblokuj", "ToFriendButtonText": "Do {name}", "UnstuckTipText": "Powrot do bezpiecznego miejsca sprzed kilku sekund", "ToFriendTipText": "Teleportuj do {name}", "MsgUnstuckNone": "Nie znaleziono bezpiecznego miejsca", "MsgUnstuckBlocked": "Teraz niemozliwe", "MsgPartnerUnstuck": "{name} uzyl Odblokuj", "MsgPartnerToYou": "{name} teleportowal sie do ciebie",
 		"MsgUnstuckWait":   "jeszcze {n} s",
 		"CooldownInfoText": "odnowienie {n} s",
+		"MsgVersion":       "Twoj partner ma inna wersje HP2 Coop - oboje potrzebujecie tej samej",
 	},
 	"pt": {
 		"CutWaitSelfText":    "À espera de {name} - a cena começa quando {name} também chegar aqui",
@@ -143,6 +150,7 @@ var gameTexts = map[string]map[string]string{
 		"UnstuckButtonText": "Desbloquear", "ToFriendButtonText": "Ir até {name}", "UnstuckTipText": "Voltar ao sítio seguro de há poucos segundos", "ToFriendTipText": "Teletransportar até {name}", "MsgUnstuckNone": "Nenhum sítio seguro encontrado", "MsgUnstuckBlocked": "Agora não é possível", "MsgPartnerUnstuck": "{name} desbloqueou-se", "MsgPartnerToYou": "{name} teletransportou-se até ti",
 		"MsgUnstuckWait":   "faltam {n} s",
 		"CooldownInfoText": "recarga {n} s",
+		"MsgVersion":       "O teu parceiro tem outra versão do HP2 Coop - precisam da mesma versão",
 	},
 	"nl": {
 		"CutWaitSelfText":    "Wachten op {name} - de tussenscène start zodra {name} ook hier is",
@@ -159,6 +167,7 @@ var gameTexts = map[string]map[string]string{
 		"UnstuckButtonText": "Vastgelopen", "ToFriendButtonText": "Naar {name}", "UnstuckTipText": "Terug naar de veilige plek van een paar seconden geleden", "ToFriendTipText": "Teleporteer naar {name}", "MsgUnstuckNone": "Geen veilige plek gevonden", "MsgUnstuckBlocked": "Nu niet mogelijk", "MsgPartnerUnstuck": "{name} gebruikte Vastgelopen", "MsgPartnerToYou": "{name} teleporteerde naar jou",
 		"MsgUnstuckWait":   "nog {n} s",
 		"CooldownInfoText": "afkoeltijd {n} s",
+		"MsgVersion":       "Je partner heeft een andere versie van HP2 Coop - jullie hebben dezelfde nodig",
 	},
 }
 

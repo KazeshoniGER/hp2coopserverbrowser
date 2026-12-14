@@ -737,11 +737,39 @@ func builtStamp(gameRoot string) string {
 		}
 		s += fmt.Sprintf("|%s|%d|%d", n, fi.Size(), fi.ModTime().Unix())
 	}
-	return s
+	return s + "|deps:" + depsStamp(gameRoot)
+}
+
+// depsStamp identifies the packages the mod is compiled against (Core.u,
+// Engine.u, IpDrv.u, HPModels.u, ...): an M212 update or a re-installed
+// co-op mod changes them, and the mod is rebuilt against the new ones.
+func depsStamp(gameRoot string) string {
+	sys := filepath.Join(gameRoot, "System")
+	entries, err := os.ReadDir(sys)
+	if err != nil {
+		return ""
+	}
+	var parts []string
+	for _, e := range entries {
+		n := e.Name()
+		if e.IsDir() || !strings.EqualFold(filepath.Ext(n), ".u") ||
+			strings.EqualFold(n, "HGame.u") || strings.EqualFold(n, draconiaPkg+".u") {
+			continue
+		}
+		fi, err := e.Info()
+		if err != nil {
+			continue
+		}
+		parts = append(parts, fmt.Sprintf("%s:%d:%d", strings.ToLower(n), fi.Size(), fi.ModTime().Unix()))
+	}
+	sort.Strings(parts)
+	h := sha256.Sum256([]byte(strings.Join(parts, "|")))
+	return hex.EncodeToString(h[:8])
 }
 
 // modUpToDate is true when HGame.u and the Draconia package were built by
-// this launcher version and not replaced since.
+// this launcher version, not replaced since, and the packages they were
+// compiled against are unchanged.
 func modUpToDate(gameRoot string) bool {
 	b, err := os.ReadFile(stampFile(gameRoot))
 	return err == nil && string(b) != "" && string(b) == builtStamp(gameRoot)

@@ -58,13 +58,15 @@ Afterwards your game folder contains `instances\P1` and `instances\P2`. The laun
 
 On first start you choose your player name. The game folder is detected automatically if the exe is inside it.
 
-**Characters are prepared automatically.** Once a game folder is set, the launcher builds the game side of the mod on your PC (1–3 minutes, only the first time and after launcher updates). No Python or other tools are needed:
+**Characters are prepared automatically.** Once a game folder is set, the launcher builds the game side of the mod on your PC (1–3 minutes, only the first time, after launcher updates and after an M212 or co-op mod update changed the game's packages). No Python or other tools are needed:
 
 1. It gets the game's script sources (about 28 MB, from [HP2UScriptDecompile](https://github.com/metallicafan212/HP2UScriptDecompile) at a fixed commit, the same the co-op mod uses). Every file is checked against a SHA-256 list built into the launcher; a file that does not match is rejected.
 2. It merges the co-op mod and our additions (character choice) and compiles `System\HGame.u` with M212's compiler. Your previous `HGame.u` is kept as `HGame.u.bak-hp2coop-launcher`; if compiling fails, the previous file is put back.
 3. It generates the character models (`System\HP2CoopDraconia.u`, about 40 MB) from your own game files:
    - Draconia Malfoy: our own body on Harry's skeleton, with Draco's head and Hermione's hands.
    - Every other character gets its own skeleton with Harry's movements (`launcher/retarget.go`) and a wand bone, so faces, arm lengths and the wand in the hand fit each model.
+
+Both players need the same launcher version: the mod speaks its own protocol version, and a partner with another version gets a message instead of silent errors.
 
 Start the game once before, so M212 has created its settings (`Documents\<M212 folder>\HP.ini`); the launcher adds `EditPackages=HP2CoopDraconia` there.
 
