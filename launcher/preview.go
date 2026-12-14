@@ -1,8 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/binary"
 	"fmt"
+	"image"
+	"image/color"
+	"image/png"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -126,6 +132,23 @@ func exportTextures(gameRoot string) error {
 	if err := runUCC(sys, ucc, "batchexport", "HPModels.u", "skeletalmesh", "psk", meshDir); err != nil {
 		return err
 	}
+	// Harry's animations: for the standing pose of the preview (pose.go)
+	// and the characters' own animation sets (retarget.go).
+	animDir := filepath.Join(dir, "anim")
+	if err := os.MkdirAll(animDir, 0o700); err != nil {
+		return err
+	}
+	if err := runUCC(sys, ucc, "batchexport", "HPModels.u", "animation", "psa", animDir); err != nil {
+		log.Printf("preview: animations: %v", err)
+	}
+	// Only Harry's are used; the others would take about 150 MB.
+	if others, err := os.ReadDir(animDir); err == nil {
+		for _, e := range others {
+			if !strings.EqualFold(e.Name(), "skHarryAnims.psa") {
+				_ = os.Remove(filepath.Join(animDir, e.Name()))
+			}
+		}
+	}
 	for _, pkg := range extraPackages() {
 		if _, err := os.Stat(filepath.Join(sys, pkg+".u")); err != nil {
 			continue // not built on this PC
@@ -198,14 +221,17 @@ func previewMesh(id string) string {
 	return c.Mesh
 }
 
-// servePreview serves /preview/<name>.bmp (textures) and
-// /preview/mesh/<name>.psk (models) from the cache, nothing else.
+// servePreview serves /preview/<name>.bmp (textures),
+// /preview/mesh/<name>.psk (models) and /preview/posed/<name>.psk (models
+// standing with a wand, pose.go) from the cache, nothing else.
 func servePreview(w http.ResponseWriter, r *http.Request) {
 	rel := strings.TrimPrefix(r.URL.Path, "/preview/")
 	sub, ext, ctype := "Skins", ".bmp", "image/bmp"
-	if strings.HasPrefix(rel, "mesh/") {
-		rel = strings.TrimPrefix(rel, "mesh/")
-		sub, ext, ctype = "mesh", ".psk", "application/octet-stream"
+	for _, d := range []string{"mesh", "posed"} {
+		if strings.HasPrefix(rel, d+"/") {
+			rel = strings.TrimPrefix(rel, d+"/")
+			sub, ext, ctype = d, ".psk", "application/octet-stream"
+		}
 	}
 	if !strings.HasSuffix(rel, ext) {
 		http.NotFound(w, r)
@@ -227,7 +253,54 @@ func servePreview(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	if sub == "Skins" && r.URL.Query().Get("masked") == "1" {
+		// A masked skin (glasses): the BMP keeps its see-through parts in
+		// the alpha channel, which browsers ignore in BMPs.
+		if png, err := maskedPNG(f, fi.Size()); err == nil {
+			w.Header().Set("Content-Type", "image/png")
+			w.Header().Set("Cache-Control", "max-age=3600")
+			_, _ = w.Write(png)
+			return
+		}
+		_, _ = f.Seek(0, io.SeekStart)
+	}
 	w.Header().Set("Content-Type", ctype)
 	w.Header().Set("Cache-Control", "max-age=3600")
 	http.ServeContent(w, r, "", fi.ModTime(), f)
+}
+
+// maskedPNG turns a 32-bit BMP into a PNG that keeps its alpha channel.
+func maskedPNG(f io.Reader, size int64) ([]byte, error) {
+	d, err := io.ReadAll(io.LimitReader(f, size))
+	if err != nil || len(d) < 54 || d[0] != 'B' || d[1] != 'M' {
+		return nil, fmt.Errorf("not a bmp")
+	}
+	off := int(binary.LittleEndian.Uint32(d[10:]))
+	w := int(int32(binary.LittleEndian.Uint32(d[18:])))
+	h := int(int32(binary.LittleEndian.Uint32(d[22:])))
+	bpp := binary.LittleEndian.Uint16(d[28:])
+	comp := binary.LittleEndian.Uint32(d[30:])
+	flip := h > 0
+	if h < 0 {
+		h = -h
+	}
+	if bpp != 32 || (comp != 0 && comp != 3) || w <= 0 || w > 4096 || h <= 0 || h > 4096 || off < 0 || off+w*h*4 > len(d) {
+		return nil, fmt.Errorf("unsupported bmp")
+	}
+	img := image.NewNRGBA(image.Rect(0, 0, w, h))
+	for y := 0; y < h; y++ {
+		row := y
+		if flip {
+			row = h - 1 - y
+		}
+		for x := 0; x < w; x++ {
+			p := d[off+(row*w+x)*4:]
+			img.SetNRGBA(x, y, color.NRGBA{p[2], p[1], p[0], p[3]})
+		}
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
 }

@@ -47,17 +47,18 @@ var config bool bLoopbackOnly;   // launcher: accept co-op packets only from 127
 var config string StartGState;
 var config string StartSpells;
 var bool bChapterReload;
-// Cutscene skip vote. Texts come from the launcher (its language);
+// Cutscene skip vote. Texts: localized (HGame.<lang>, written by the launcher);
 // {name} and {n} are replaced.
-var config string SkipVoteText;
-var config string SkipHintText;
-// Player-visible messages in the launcher language (written by the launcher).
-var config string MsgWaiting, MsgConnected, MsgLost, MsgDisconnected;
-var config string MsgFollowing, MsgLumos, MsgPartnerHere, MsgPortFailed, MsgLeft;
-var config string DownSelfText, DownPartnerText, ReviveText, MsgRevivedYou, MsgYouRevived, MsgBothDown;
-var config string DownSelfWaitText, DownPartnerWaitText, ReviveReadyText;
-var config string UnstuckButtonText, ToFriendButtonText, UnstuckTipText, ToFriendTipText;
-var config string MsgUnstuckNone, MsgUnstuckBlocked, MsgPartnerUnstuck, MsgPartnerToYou, MsgUnstuckWait, CooldownInfoText;
+var localized string SkipVoteText;
+var localized string SkipHintText;
+// Player-visible messages, localized: the launcher writes them in its own
+// language into HGame.<lang> of this sandbox (INT is the engine fallback).
+var localized string MsgWaiting, MsgConnected, MsgLost, MsgDisconnected;
+var localized string MsgFollowing, MsgLumos, MsgPartnerHere, MsgPortFailed, MsgLeft;
+var localized string DownSelfText, DownPartnerText, ReviveText, MsgRevivedYou, MsgYouRevived, MsgBothDown;
+var localized string DownSelfWaitText, DownPartnerWaitText, ReviveReadyText;
+var localized string UnstuckButtonText, ToFriendButtonText, UnstuckTipText, ToFriendTipText;
+var localized string MsgUnstuckNone, MsgUnstuckBlocked, MsgPartnerUnstuck, MsgPartnerToYou, MsgUnstuckWait, CooldownInfoText;
 // Host's lobby choice: may the partner revive you with a spell?
 var config bool bAllowRevive;
 var bool bSkipLocal, bSkipRemote;
@@ -78,7 +79,7 @@ var float PendingCutSentAt;
 var bool bCutPlayNow;         // play without holding
 var string PartnerWaitCut;    // the partner waits for us at this cutscene
 var float PartnerWaitAt;
-var config string CutWaitSelfText, CutWaitPartnerText;
+var localized string CutWaitSelfText, CutWaitPartnerText;
 
 // Unconscious / revive (co-op only)
 const REVIVE_TIME = 4.0;      // seconds the partner must hold a spell on you
@@ -272,6 +273,23 @@ function ApplyChapterStart()
 function string MyChar()
 {
     return class'CoopCharacters'.static.Sanitize(Character);
+}
+
+// The wand in the hand at the chosen character's size (bigger for grown-
+// ups); the sword and Goyle keep theirs.
+function WandSizeTick()
+{
+    local baseWand w;
+
+    if (Player == None)
+        return;
+    w = baseWand(Player.Weapon);
+    if (w == None)
+        return;
+    if (w.bUsingSword || Player.bIsGoyle)
+        w.ThirdPersonScale = w.Default.ThirdPersonScale;
+    else
+        w.ThirdPersonScale = w.Default.ThirdPersonScale * class'CoopCharacterList'.static.WandScale(MyChar());
 }
 
 function ApplyLocalCharacter()
@@ -1757,6 +1775,7 @@ function HidePuppet()
 event Tick(float dt)
 {
     SaveTick();
+    WandSizeTick();
     if (Level.Pauser == "")
         CoolDown(dt);
     SafeSpotTick();

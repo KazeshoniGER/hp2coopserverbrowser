@@ -1,15 +1,26 @@
 package main
 
 import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 )
 
-// In-game texts of the mod, in the launcher language. The launcher writes
-// them into HP2Coop.ini; the mod only shows them. Placeholders: {name}
-// (partner name), {n} (vote count), {map} (map name); the mod fills them
-// in, names last, so a name can never add placeholders.
-// The game reads INI files as Windows-1252: Polish is written without its
+// In-game texts of the mod, in the launcher language. They are `localized`
+// properties of CoopManager: the launcher writes them as the game's own
+// localization file HGame.<ext> ([CoopManager] section) into the sandbox's
+// System folder, for the text language <ext> the game runs with, plus
+// HGame.int in English for the engine's INT fallback. The mod only shows
+// them. Placeholders: {name} (partner name), {n} (vote count), {map} (map
+// name); the mod fills them in, names last, so a name can never add
+// placeholders.
+// The game reads these files as Windows-1252: Polish is written without its
 // special letters, they would show as "?".
 var gameTextKeys = []string{
 	"SkipVoteText", "SkipHintText",
@@ -151,8 +162,12 @@ var gameTexts = map[string]map[string]string{
 	},
 }
 
+// oneLine keeps a value on its own line, so it can never start a new key or
+// a "[section]" in the localization file.
+var oneLine = strings.NewReplacer("\r", " ", "\n", " ")
+
 // gameTextIni returns the "Key=Value" lines for lang (English for missing
-// languages or keys). Values are single-line by construction.
+// languages or keys).
 func gameTextIni(lang string) string {
 	m := gameTexts[lang]
 	var b strings.Builder
@@ -163,7 +178,64 @@ func gameTextIni(lang string) string {
 		if !ok {
 			v = gameTexts["en"][k]
 		}
-		b.WriteString(k + "=" + v + "\r\n")
+		b.WriteString(k + "=" + oneLine.Replace(v) + "\r\n")
 	}
 	return b.String()
+}
+
+// gameTextMarker is the first line of every localization file the launcher
+// writes. A file without it belongs to the game or someone else and is
+// never overwritten. (A comment line without "=", ignored by the engine.)
+const gameTextMarker = "; HP2 Coop texts - written by the HP2 Coop Launcher"
+
+// gameTextFile is the content of HGame.<ext> with the texts for lang.
+func gameTextFile(lang string) string {
+	return gameTextMarker + "\r\n[CoopManager]\r\n" + gameTextIni(lang)
+}
+
+// writeGameTexts writes the mod's texts in the launcher language lang into
+// HGame.<ext> of sysDir, ext being the text language the game runs with,
+// and English into HGame.int, the engine's fallback. So the mod follows the
+// launcher language even when the game's own text is in another language.
+func writeGameTexts(sysDir, ext, lang string) error {
+	if !validLangExt(ext) {
+		return fmt.Errorf("invalid game language %q", ext)
+	}
+	files := map[string]string{"int": "en"}
+	files[ext] = lang
+	var errs []error
+	for e, l := range files {
+		if err := writeOwnTextFile(filepath.Join(sysDir, "HGame."+e), gameTextFile(l)); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// writeOwnTextFile creates path, or overwrites it if the launcher wrote it.
+func writeOwnTextFile(path, content string) error {
+	old, err := os.ReadFile(path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+	case err != nil:
+		return err
+	case !bytes.HasPrefix(old, []byte(gameTextMarker)):
+		log.Println("not overwriting", path, "- it was not written by the launcher")
+		return nil
+	}
+	return writeWin1252(path, content)
+}
+
+// validLangExt: an Unreal language extension such as "int" or "ger"; it is
+// part of a file name.
+func validLangExt(ext string) bool {
+	if ext == "" || len(ext) > 8 {
+		return false
+	}
+	for _, r := range ext {
+		if r < 'a' || r > 'z' {
+			return false
+		}
+	}
+	return true
 }

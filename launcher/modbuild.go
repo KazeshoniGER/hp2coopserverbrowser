@@ -422,6 +422,17 @@ var voicePitch = map[string]float64{"": 1, "boy": 1, "girl": 1.22, "woman": 1.17
 
 var boyShifts = []float64{0.93, 0.96, 1.04, 1.07}
 
+// adultWand: grown-ups (man and woman voices) hold a bigger wand, so it
+// does not look tiny in their hands. Children keep the game's size.
+const adultWand = 1.3
+
+func wandScale(voice string) float64 {
+	if voice == "man" || voice == "woman" {
+		return adultWand
+	}
+	return 1
+}
+
 func boyPitch(id string) float64 {
 	if id == "harry" {
 		return 1
@@ -440,7 +451,7 @@ func characterListUC() ([]byte, error) {
 	idRE := regexp.MustCompile(`^[a-z0-9]{1,24}$`)
 	nameRE := regexp.MustCompile(`^sk[A-Za-z0-9_]{1,60}$`)
 	pkgRE := regexp.MustCompile(`^[A-Za-z0-9_]{1,40}$`)
-	var find, looks, voices []string
+	var find, looks, voices, wands []string
 	seen := map[string]bool{}
 	for _, c := range charDefs {
 		height, scale, pkg := c.Height, c.Scale, c.Package
@@ -480,6 +491,9 @@ func characterListUC() ([]byte, error) {
 		if pitch != 1 {
 			voices = append(voices, fmt.Sprintf(`        case "%s": return %.2f;`, strings.ToUpper(c.ID), pitch))
 		}
+		if ws := wandScale(c.Voice); ws != 1 {
+			wands = append(wands, fmt.Sprintf(`        case "%s": return %.2f;`, strings.ToUpper(c.ID), ws))
+		}
 		for _, l := range c.Looks {
 			if !nameRE.MatchString(l) {
 				return nil, fmt.Errorf("bad looks for %s", c.ID)
@@ -506,6 +520,19 @@ static function bool Find(string id, out string meshName, out float height, out 
 ` + strings.Join(find, "\n") + `
     }
     return false;
+}
+
+// Size of the wand in the hand (1 = the game's size). id may carry a look
+// suffix (STUDENT1_3).
+static function float WandScale(string id)
+{
+    if (InStr(id, "_") >= 0)
+        id = Left(id, InStr(id, "_"));
+    switch (Caps(id))
+    {
+` + strings.Join(wands, "\n") + `
+    }
+    return 1.0;
 }
 
 // Pitch factor for Harry's shouts (1 = Harry's own voice). id may carry a

@@ -131,3 +131,24 @@ func TestValidCharacter(t *testing.T) {
 		t.Errorf("previewPrefix = %q", p)
 	}
 }
+
+func TestConfiguredLanguage(t *testing.T) {
+	dir := t.TempDir()
+	if got := configuredLanguage(dir); got != "int" {
+		t.Errorf("no Default.ini: %q, want int", got)
+	}
+	path := filepath.Join(dir, "Default.ini")
+	for ini, want := range map[string]string{
+		sampleGameIni:                                          "int", // only a commented-out Language
+		"[Engine.Engine]\r\nLanguage=GER\r\n":                  "ger",
+		"[Core.System]\r\nLanguage=fre\r\n[Engine.Engine]\r\n": "int",
+		"[Engine.Engine]\r\nLanguage=..\\x\r\n":                "int",
+	} {
+		if err := os.WriteFile(path, []byte(ini), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if got := configuredLanguage(dir); got != want {
+			t.Errorf("configuredLanguage(%q) = %q, want %q", ini, got, want)
+		}
+	}
+}

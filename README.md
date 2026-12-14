@@ -9,9 +9,9 @@ No port forwarding, no IP addresses to share, no router settings.
 - Lobby browser with lobby name, host and player count
 - Optional lobby password
 - Player name is set once (Profile)
-- Character choice in your profile and in the lobby: 24 characters (Harry, Ron, Hermione, Ginny, the Weasley twins, Percy, Oliver, Draco, Draconia, Crabbe, Goyle, the Slytherin prefect, Lucius, Dumbledore, McGonagall, Snape, Lockhart, Sprout, Pomfrey and students), with a 3D preview. In the game you play as the chosen character, with Harry's movements on the character's own skeleton and a wand in the right hand; your partner sees it too. A character the partner's game does not know is shown as Harry.
+- Character choice in your profile and in the lobby: 24 characters (Harry, Ron, Hermione, Ginny, the Weasley twins, Percy, Oliver, Draco, Draconia, Crabbe, Goyle, the Slytherin prefect, Lucius, Dumbledore, McGonagall, Snape, Lockhart, Sprout, Pomfrey and students), with a 3D preview that shows the character standing with its wand. In the game you play as the chosen character, with Harry's movements on the character's own skeleton (the mouth stays closed, Harry's lip movements do not fit other faces) and a wand in the right hand, a bigger one for grown-ups; your partner sees it too. A character the partner's game does not know is shown as Harry.
 - Interface in English (default), German, French, Spanish, Italian, Polish, Portuguese and Dutch. The choice is saved locally.
-- The game's text follows the launcher language if your copy of the game has that text (otherwise English, then its installed language). Voices always stay in the language your copy has, so none go missing (e.g. English text with German voices).
+- The game's text follows the launcher language if your copy of the game has that text (otherwise English, then its installed language). Voices always stay in the language your copy has, so none go missing (e.g. English text with German voices). The co-op messages always follow the launcher language: they use Unreal's own localization (`localized` texts of `CoopManager`), and the launcher writes them as `System\HGame.<ext>` of each game copy for the text language the game runs with, plus English in `HGame.int` as the engine's fallback. A `HGame.<ext>` the launcher did not write is never overwritten.
 - Harry's shouts (spells, hits, jumps) are pitched to match the character: girl, woman or man (the engine's own pitch, no extra sound files).
 - Solo and the lobby host pick the start with two buttons: Campaign (new game, chapters) or Custom map (extra maps in the game's Maps folder).
 - Cutscenes play in both games. If both players are up and one reaches a cutscene, they wait there (frozen, cannot be hurt) until the partner walks into the same spot ("Kaze is waiting for you for the next cutscene"); if the partner is unconscious, the cutscene starts at once and wakes them. The partner's game starts the same cutscene (only a cutscene name is sent; the game plays only cutscenes of its own current map that are still allowed to play).
@@ -163,7 +163,7 @@ This starts two launchers with separate profiles (`host` and `client`). Host a l
 
 ### Adding a language
 
-Copy the `en` block in `launcher/web/i18n.js`, translate the values, and add the language code to `LANGUAGES` (same file) and to `languages` in `launcher/i18n.go`. The game's own language is chosen separately (see `gameLanguage` in `launcher/game.go`): a language counts only if both its text (`System\HPMenu.<ext>`) and speech (`Sounds\AllDialog.<EXT>_uax`, English: `AllDialog.uax`) exist, because the game's language setting also selects the speech file.
+Copy the `en` block in `launcher/web/i18n.js`, translate the values, and add the language code to `LANGUAGES` (same file) and to `languages` in `launcher/i18n.go`. The game's own language is chosen separately (see `gameLanguage` in `launcher/game.go`): a language counts only if both its text (`System\HPMenu.<ext>`) and speech (`Sounds\AllDialog.<EXT>_uax`, English: `AllDialog.uax`) exist, because the game's language setting also selects the speech file. The co-op messages in the game are in `gameTexts` in `launcher/gametext.go`; add the new language there too.
 
 ### Layout
 
@@ -174,6 +174,7 @@ launcher/
   nostr.go    lobby list and encrypted handshake
   tunnel.go   WebRTC connection and UDP bridge to the game
   game.go     game folder detection, co-op settings, game language, launch
+  gametext.go co-op messages in the game, written as HGame.<ext> localization
   config.go   settings
   i18n.go     message keys, allowed languages
   server.go   local API and security headers

@@ -1,6 +1,8 @@
 // viewer.js - small WebGL viewer for HP2 character models.
 // Reads the ActorX .psk the launcher exported from the player's own game
-// files (bind pose, no animation) and draws it with its skin textures.
+// files (standing in its idle pose with a wand when the launcher could
+// make that, pose.go; otherwise the bind pose) and draws it with its skin
+// textures.
 // Drag to rotate; it turns slowly on its own.
 "use strict";
 
@@ -35,9 +37,11 @@ const ModelViewer = (() => {
       const pi = wide ? dv.getUint32(b, true) : dv.getUint16(b, true);
       wedges.push({ p: Math.min(pi, P.count - 1), u: dv.getFloat32(b + 4, true), v: dv.getFloat32(b + 8, true) });
     }
-    const mats = [];
-    if (M) for (let i = 0; i < M.count; i++)
+    const mats = [], masked = [];
+    if (M) for (let i = 0; i < M.count; i++) {
       mats.push(td.decode(new Uint8Array(buf, M.off + i * M.size, 64)).replace(/\0.*$/s, ""));
+      masked.push((dv.getUint32(M.off + i * M.size + 68, true) & 2) !== 0);   // PF_Masked: glasses etc.
+    }
 
     // Group triangles by material.
     const groups = {};
@@ -47,7 +51,7 @@ const ModelViewer = (() => {
       const mat = dv.getUint8(b + 6);
       (groups[mat] = groups[mat] || []).push(w);
     }
-    return { pts, wedges, mats, groups };
+    return { pts, wedges, mats, masked, groups };
   }
 
   // ---- WebGL ----
@@ -63,10 +67,11 @@ const ModelViewer = (() => {
     }`;
   const FS = `
     precision mediump float;
-    uniform sampler2D uTex; uniform float uHasTex;
+    uniform sampler2D uTex; uniform float uHasTex; uniform vec3 uColor;
     varying vec2 vUV; varying float vLight;
     void main() {
-      vec4 c = uHasTex > 0.5 ? texture2D(uTex, vUV) : vec4(0.6, 0.6, 0.65, 1.0);
+      vec4 c = uHasTex > 0.5 ? texture2D(uTex, vUV) : vec4(uColor, 1.0);
+      if (c.a < 0.5) discard;   // see-through parts of masked skins
       gl_FragColor = vec4(c.rgb * vLight, 1.0);
     }`;
 
@@ -113,6 +118,7 @@ const ModelViewer = (() => {
       pos: gl.getAttribLocation(prog, "aPos"), uv: gl.getAttribLocation(prog, "aUV"), n: gl.getAttribLocation(prog, "aN"),
       mvp: gl.getUniformLocation(prog, "uMVP"), rot: gl.getUniformLocation(prog, "uRot"),
       tex: gl.getUniformLocation(prog, "uTex"), hasTex: gl.getUniformLocation(prog, "uHasTex"),
+      color: gl.getUniformLocation(prog, "uColor"),
     };
 
     let parts = [], center = [0, 0, 0], radius = 50, angle = 0.6, dragging = false, lastX = 0, alive = true, raf = 0, zoom = 1;
@@ -124,7 +130,7 @@ const ModelViewer = (() => {
       img.onload = () => {
         if (!alive) return;
         gl.bindTexture(gl.TEXTURE_2D, t.tex);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, img);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);   // RGBA: masked skins keep their see-through parts
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
@@ -160,8 +166,11 @@ const ModelViewer = (() => {
           }
         }
         const mk = (arr) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(arr), gl.STATIC_DRAW); return b; };
-        const url = textureFor(Number(mat), m.mats[mat] || "");
-        parts.push({ pos: mk(pos), uv: mk(uv), n: mk(nrm), count: pos.length / 3, tex: url ? loadTexture(url) : null });
+        const wand = m.mats[mat] === "CoopWand";   // pose.go: drawn wand-brown, no texture
+        let url = wand ? "" : textureFor(Number(mat), m.mats[mat] || "");
+        if (url && m.masked[Number(mat)]) url += "?masked=1";   // as PNG with the see-through parts
+        parts.push({ pos: mk(pos), uv: mk(uv), n: mk(nrm), count: pos.length / 3, tex: url ? loadTexture(url) : null,
+          color: wand ? [0.36, 0.22, 0.12] : [0.6, 0.6, 0.65] });
       }
     }
 
@@ -188,6 +197,7 @@ const ModelViewer = (() => {
         gl.bindBuffer(gl.ARRAY_BUFFER, p.n); gl.enableVertexAttribArray(loc.n); gl.vertexAttribPointer(loc.n, 3, gl.FLOAT, false, 0, 0);
         const has = p.tex && p.tex.ready;
         gl.uniform1f(loc.hasTex, has ? 1 : 0);
+        gl.uniform3fv(loc.color, p.color);
         if (has) { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, p.tex.tex); gl.uniform1i(loc.tex, 0); }
         gl.drawArrays(gl.TRIANGLES, 0, p.count);
       }

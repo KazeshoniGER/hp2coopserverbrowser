@@ -29,10 +29,19 @@ func (a *App) routes(quit func()) http.Handler {
 			State  string   `json:"state"`
 			Images []string `json:"images"`
 			Mesh   string   `json:"mesh"`
+			Posed  string   `json:"posed"` // the same model standing with a wand, if it could be made
 		}{State: previews.Ensure(a.settings.Get().GamePath)}
 		if res.State == "ready" && validCharacter(id) {
 			res.Images = previewImages(id)
 			res.Mesh = previewMesh(id)
+			if res.Mesh != "" {
+				base, _, _ := splitCharID(id)
+				wand := 1.0
+				if c := findChar(base); c != nil {
+					wand = wandScale(c.Voice)
+				}
+				res.Posed = posedMesh(res.Mesh, wand)
+			}
 		}
 		writeJSON(w, res)
 	})

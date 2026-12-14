@@ -402,6 +402,7 @@ function UpdatePuppetWand()
     }
     Weapon = PuppetWand;
     PuppetWand.bHidden = bHidden || (MirrorOf != None && (MirrorOf.Weapon == None || MirrorOf.Weapon.bHidden));
+    PuppetWand.ThirdPersonScale = PuppetWand.Default.ThirdPersonScale * class'CoopCharacterList'.static.WandScale(CharId);
 }
 
 simulated event Destroyed()

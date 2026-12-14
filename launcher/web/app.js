@@ -223,7 +223,9 @@ async function fillPreview(box, id) {
     box.append(canvas);
     canvas.addEventListener("viewer-error", () => { canvas.replaceWith(el("p", t("char.previewNone"), "hint")); });
     const urlOf = (name) => "/preview/" + encodeURIComponent(name) + ".bmp";
-    const v = ModelViewer.create(canvas, "/preview/mesh/" + encodeURIComponent(p.mesh) + ".psk", (i, matName) => {
+    const model = p.posed ? "/preview/posed/" + encodeURIComponent(p.posed) + ".psk"
+      : "/preview/mesh/" + encodeURIComponent(p.mesh) + ".psk";
+    const v = ModelViewer.create(canvas, model, (i, matName) => {
       const byIndex = images.find((n) => n.endsWith("Tex" + i));
       if (byIndex) return urlOf(byIndex);
       return /^[A-Za-z0-9_]+$/.test(matName) ? urlOf(matName) : "";

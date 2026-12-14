@@ -87,7 +87,7 @@ type coopIni struct {
 	// then reloads the map so the level matches the chapter.
 	StartGState string
 	StartSpells string
-	Lang        string // launcher language; decides the in-game text language
+	Lang        string // launcher language; decides the game and mod text language
 	NoRevive    bool   // host switched reviving with a spell off
 }
 
@@ -103,9 +103,13 @@ func writeCoopIni(path string, c coopIni) error {
 		return err
 	}
 	content := fmt.Sprintf("[HGame.CoopManager]\r\nLastHost=%s\r\nLastPort=%d\r\nPlayerName=%s\r\nbSessionActive=%s\r\nbWasHost=%s\r\nbShowDebug=False\r\nCharacter=%s\r\nRemoteCharacter=%s\r\nStartGState=%s\r\nStartSpells=%s\r\nbLoopbackOnly=True\r\nbAllowRevive=%s\r\n",
-		c.Host, c.Port, c.PlayerName, boolStr(!c.Solo), boolStr(c.WasHost), c.Character, c.PeerCharacter, c.StartGState, c.StartSpells, boolStr(!c.NoRevive)) +
-		gameTextIni(c.Lang)
-	// The game reads INI files as Windows-1252 (umlauts in names).
+		c.Host, c.Port, c.PlayerName, boolStr(!c.Solo), boolStr(c.WasHost), c.Character, c.PeerCharacter, c.StartGState, c.StartSpells, boolStr(!c.NoRevive))
+	return writeWin1252(path, content)
+}
+
+// writeWin1252 writes an INI or localization file: the game reads them as
+// Windows-1252 (umlauts in names and texts).
+func writeWin1252(path, content string) error {
 	// Characters the codepage lacks become "?" instead of failing the whole file.
 	enc, err := encoding.ReplaceUnsupported(charmap.Windows1252.NewEncoder()).String(content)
 	if err != nil {
@@ -263,6 +267,29 @@ func setGameLanguage(sysDir, ext, speech string) error {
 	return os.WriteFile(path, []byte(strings.Join(out, "\r\n")), 0o644)
 }
 
+// configuredLanguage is the text language set in the sandbox's Default.ini
+// ([Engine.Engine] Language=), "int" if none or unusable.
+func configuredLanguage(sysDir string) string {
+	b, err := os.ReadFile(filepath.Join(sysDir, "Default.ini"))
+	if err != nil {
+		return "int"
+	}
+	section, ext := "", "int"
+	for _, ln := range strings.Split(strings.ReplaceAll(string(b), "\r\n", "\n"), "\n") {
+		t := strings.TrimSpace(ln)
+		if strings.HasPrefix(t, "[") {
+			section = t
+			continue
+		}
+		if strings.EqualFold(section, "[Engine.Engine]") && strings.HasPrefix(strings.ToLower(t), "language=") {
+			if v := strings.ToLower(strings.TrimSpace(t[len("language="):])); validLangExt(v) {
+				ext = v
+			}
+		}
+	}
+	return ext
+}
+
 type gameRunner struct {
 	mu   sync.Mutex
 	cmd  *exec.Cmd
@@ -291,10 +318,19 @@ func (g *gameRunner) Start(gameRoot, player string, ini coopIni, onExit func()) 
 	if err := writeCoopIni(filepath.Join(sysDir, "HP2Coop.ini"), ini); err != nil {
 		return err
 	}
-	if ext := gameLanguage(sysDir, ini.Lang); ext != "" {
+	ext := gameLanguage(sysDir, ini.Lang)
+	if ext != "" {
 		if err := setGameLanguage(sysDir, ext, speechFor(sysDir, ext)); err != nil {
 			log.Println("could not set game language:", err)
+			ext = ""
 		}
+	}
+	if ext == "" {
+		ext = configuredLanguage(sysDir)
+	}
+	// The mod's texts go into the file of the language the game really uses.
+	if err := writeGameTexts(sysDir, ext, ini.Lang); err != nil {
+		log.Println("could not write the mod texts:", err)
 	}
 	for _, docs := range documentsDirs() {
 		dir := filepath.Join(docs, "HP2Coop-"+player)

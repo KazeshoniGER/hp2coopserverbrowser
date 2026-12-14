@@ -108,3 +108,98 @@ func TestGameTextsComplete(t *testing.T) {
 		}
 	}
 }
+
+// readGameTexts parses a localization file written by writeGameTexts
+// (Windows-1252) into its lines and its [CoopManager] keys.
+func readGameTexts(t *testing.T, path string) (lines []string, kv map[string]string) {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := charmap.Windows1252.NewDecoder().String(string(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(s, "\r\n") || strings.Contains(strings.ReplaceAll(s, "\r\n", ""), "\n") {
+		t.Errorf("%s: not CRLF", path)
+	}
+	lines = strings.Split(strings.TrimSuffix(s, "\r\n"), "\r\n")
+	kv = map[string]string{}
+	for _, ln := range lines[2:] {
+		k, v, ok := strings.Cut(ln, "=")
+		if !ok {
+			t.Errorf("%s: bad line %q", path, ln)
+		}
+		kv[k] = v
+	}
+	return lines, kv
+}
+
+// The mod's texts land in HGame.<game language> in the launcher language,
+// with English in HGame.int for the engine's fallback.
+func TestWriteGameTexts(t *testing.T) {
+	dir := t.TempDir()
+	if err := writeGameTexts(dir, "ger", "fr"); err != nil {
+		t.Fatal(err)
+	}
+	for ext, lang := range map[string]string{"ger": "fr", "int": "en"} {
+		lines, kv := readGameTexts(t, filepath.Join(dir, "HGame."+ext))
+		if lines[0] != gameTextMarker || lines[1] != "[CoopManager]" {
+			t.Errorf("HGame.%s: header %q", ext, lines[:2])
+		}
+		if len(kv) != len(gameTextKeys) {
+			t.Errorf("HGame.%s: %d keys, want %d", ext, len(kv), len(gameTextKeys))
+		}
+		for _, k := range gameTextKeys {
+			if kv[k] != gameTexts[lang][k] {
+				t.Errorf("HGame.%s %s = %q, want %q", ext, k, kv[k], gameTexts[lang][k])
+			}
+		}
+	}
+
+	// English game text: the launcher language goes into HGame.int itself,
+	// and a file of ours from an earlier start is replaced.
+	if err := writeGameTexts(dir, "int", "de"); err != nil {
+		t.Fatal(err)
+	}
+	if _, kv := readGameTexts(t, filepath.Join(dir, "HGame.int")); kv["MsgWaiting"] != gameTexts["de"]["MsgWaiting"] {
+		t.Errorf("HGame.int not rewritten in German: %q", kv["MsgWaiting"])
+	}
+
+	if err := writeGameTexts(dir, `..\x`, "de"); err == nil {
+		t.Error("invalid language extension accepted")
+	}
+}
+
+// A HGame.<ext> the game or someone else shipped is never overwritten, and
+// the start goes on.
+func TestWriteGameTextsKeepsForeignFile(t *testing.T) {
+	dir := t.TempDir()
+	foreign := "[SomeClass]\r\nText=shipped\r\n"
+	path := filepath.Join(dir, "HGame.ger")
+	if err := os.WriteFile(path, []byte(foreign), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeGameTexts(dir, "ger", "de"); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(path); string(b) != foreign {
+		t.Errorf("foreign HGame.ger changed: %q", b)
+	}
+	if _, kv := readGameTexts(t, filepath.Join(dir, "HGame.int")); kv["MsgWaiting"] != gameTexts["en"]["MsgWaiting"] {
+		t.Errorf("HGame.int not written next to a foreign HGame.ger")
+	}
+}
+
+// Values can never break out of their line.
+func TestGameTextIniOneLine(t *testing.T) {
+	old := gameTexts["en"]["MsgWaiting"]
+	gameTexts["en"]["MsgWaiting"] = "a\r\n[Engine.Engine]\nb"
+	defer func() { gameTexts["en"]["MsgWaiting"] = old }()
+	for _, ln := range strings.Split(strings.TrimSuffix(gameTextIni("en"), "\r\n"), "\r\n") {
+		if !strings.Contains(ln, "=") || strings.HasPrefix(ln, "[") || strings.Contains(ln, "\n") {
+			t.Errorf("bad line %q", ln)
+		}
+	}
+}

@@ -41,6 +41,22 @@ func (s *skeleton) has(name string) (int, bool) {
 // Retarget writes <out>/Models/<name>.psk and <name>Anims.psa and returns
 // the number of materials of the model.
 func Retarget(harryPSK, harryPSA, charPSK, outDir, name string) (mats int, err error) {
+	psk, psa, mats, err := retargetData(harryPSK, harryPSA, charPSK)
+	if err != nil {
+		return 0, err
+	}
+	models := filepath.Join(outDir, "Models")
+	if err := writeFileAll(filepath.Join(models, name+".psk"), psk); err != nil {
+		return 0, err
+	}
+	if err := writeFileAll(filepath.Join(models, name+"Anims.psa"), psa); err != nil {
+		return 0, err
+	}
+	return mats, nil
+}
+
+// retargetData makes the model and the animation set of Retarget in memory.
+func retargetData(harryPSK, harryPSA, charPSK string) (psk, psa []byte, mats int, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			if b, ok := r.(boneMissing); ok {
@@ -52,18 +68,18 @@ func Retarget(harryPSK, harryPSA, charPSK, outDir, name string) (mats int, err e
 	}()
 	harry, err := loadSkeleton(harryPSK)
 	if err != nil {
-		return 0, err
+		return nil, nil, 0, err
 	}
 	raw, err := os.ReadFile(charPSK)
 	if err != nil {
-		return 0, err
+		return nil, nil, 0, err
 	}
 	char, err := parseSkeleton(uniqueBoneNames(raw), charPSK)
 	if err != nil {
-		return 0, err
+		return nil, nil, 0, err
 	}
 	if _, ok := char.has("WeaponRight"); ok {
-		return 0, fmt.Errorf("%s already has wand bones", filepath.Base(charPSK))
+		return nil, nil, 0, fmt.Errorf("%s already has wand bones", filepath.Base(charPSK))
 	}
 	// Leg length moves the whole body (root bone); forearm length the wand.
 	legH := harry.at("bip01 Pelvis")[2] - harry.at("bip01 R Foot")[2]
@@ -71,7 +87,7 @@ func Retarget(harryPSK, harryPSA, charPSK, outDir, name string) (mats int, err e
 	armH := vlen(harry.local(harry.bone("bip01 R Hand")))
 	armC := vlen(char.local(char.bone("bip01 R Hand")))
 	if legH <= 1 || legC <= 1 || armH <= 0.1 || armC <= 0.1 {
-		return 0, fmt.Errorf("%s: odd proportions", filepath.Base(charPSK))
+		return nil, nil, 0, fmt.Errorf("%s: odd proportions", filepath.Base(charPSK))
 	}
 	legRatio, armRatio := legC/legH, armC/armH
 
@@ -96,11 +112,10 @@ func Retarget(harryPSK, harryPSA, charPSK, outDir, name string) (mats int, err e
 		binary.LittleEndian.PutUint32(bones[pc+68:], binary.LittleEndian.Uint32(bones[pc+68:])+1)
 		bones = append(bones, e...)
 	}
-	var psk []byte
 	for _, n := range []string{"ACTRHEAD", "PNTS0000", "VTXW0000", "FACE0000", "MATT0000", "REFSKELT", "RAWWEIGHTS"} {
 		c, ok := char.ch[n]
 		if !ok {
-			return 0, fmt.Errorf("%s: no %s", filepath.Base(charPSK), n)
+			return nil, nil, 0, fmt.Errorf("%s: no %s", filepath.Base(charPSK), n)
 		}
 		body := char.data[c.off : c.off+c.size*c.count]
 		count := c.count
@@ -115,18 +130,19 @@ func Retarget(harryPSK, harryPSA, charPSK, outDir, name string) (mats int, err e
 	// ---- animations: Harry's rotations, the character's lengths ----
 	anim, err := os.ReadFile(harryPSA)
 	if err != nil {
-		return 0, err
+		return nil, nil, 0, err
 	}
 	ach := readChunks(anim)
 	bn, keys := ach["BONENAMES"], ach["ANIMKEYS"]
 	if bn.size != 120 || keys.size != 32 || bn.count == 0 || keys.count%bn.count != 0 {
-		return 0, fmt.Errorf("%s: unexpected layout", filepath.Base(harryPSA))
+		return nil, nil, 0, fmt.Errorf("%s: unexpected layout", filepath.Base(harryPSA))
 	}
 	type fix struct {
-		mode     int // 0 keep, 1 own length, 2 scale
+		mode     int // 0 keep, 1 own length, 2 scale, 3 own rest pose (face)
 		own      v3
 		harryRef v3
 		scale    float64
+		ownQ     quat
 	}
 	fixes := make([]fix, bn.count)
 	for b := 0; b < bn.count; b++ {
@@ -141,6 +157,14 @@ func Retarget(harryPSK, harryPSA, charPSK, outDir, name string) (mats int, err e
 			fixes[b] = fix{mode: 2, scale: legRatio}
 		case ln == "weaponright" || ln == "weaponleft":
 			fixes[b] = fix{mode: 2, scale: armRatio}
+		case faceBone(n):
+			// Harry's mouth movements open other faces wide:
+			// the mouth stays as the model was made (closed).
+			if ci, ok := char.has(n); ok {
+				rp := ref.off + ci*ref.size
+				q := quat{f32(char.data, rp+76), f32(char.data, rp+80), f32(char.data, rp+84), f32(char.data, rp+88)}
+				fixes[b] = fix{mode: 3, own: char.local(ci), ownQ: q}
+			}
 		default:
 			if ci, ok := char.has(n); ok {
 				fixes[b] = fix{mode: 1, own: char.local(ci), harryRef: hr}
@@ -156,6 +180,15 @@ func Retarget(harryPSK, harryPSA, charPSK, outDir, name string) (mats int, err e
 		}
 		o := keys.off + k*keys.size
 		pos := v3{f32(out, o), f32(out, o+4), f32(out, o+8)}
+		if f.mode == 3 {
+			for i := 0; i < 3; i++ {
+				putF32(out, o+4*i, f.own[i])
+			}
+			for i := 0; i < 4; i++ {
+				putF32(out, o+12+4*i, f.ownQ[i])
+			}
+			continue
+		}
 		if f.mode == 1 {
 			// A bone the animation only turns gets the character's own
 			// length; one it also moves keeps the motion, scaled.
@@ -171,14 +204,7 @@ func Retarget(harryPSK, harryPSA, charPSK, outDir, name string) (mats int, err e
 			putF32(out, o+4*i, pos[i])
 		}
 	}
-	models := filepath.Join(outDir, "Models")
-	if err := writeFileAll(filepath.Join(models, name+".psk"), psk); err != nil {
-		return 0, err
-	}
-	if err := writeFileAll(filepath.Join(models, name+"Anims.psa"), out); err != nil {
-		return 0, err
-	}
-	return mats, nil
+	return psk, out, mats, nil
 }
 
 // uniqueBoneNames: some models (Snape, Lucius, Lockhart) name the end
