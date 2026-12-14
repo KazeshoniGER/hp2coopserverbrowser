@@ -240,229 +240,19 @@ index 497d859..ff0d03b 100644
  
  exec function CoopHost(optional int port)
 diff --git a/a/CoopHud.uc b/b/CoopHud.uc
-index 687a329..d52ef9d 100644
+index 687a329..011530e 100644
 --- a/a/CoopHud.uc
 +++ b/b/CoopHud.uc
-@@ -4,6 +4,198 @@
- 
- class CoopHud injects HPHud;
- 
-+// HP2 Coop Launcher: names and the partner's health. Geometry follows the
-+// game's StatusItemHealth: bolts at x = 5*f (+4:3 offset), y = 4*f, each
-+// 64*f big and 21*f apart, f = SizeX/640 * 4:3 correction. Our name goes
-+// next to our own bolts; the partner gets a 60% bolt row below, with name.
-+simulated function Font CoopFont(Canvas Canvas)
-+{
-+    local baseConsole con;
-+
-+    if (PlayerPawn(Owner) == None || PlayerPawn(Owner).Player == None)
-+        return None;
-+    con = baseConsole(PlayerPawn(Owner).Player.Console);
-+    if (con == None)
-+        return None;
-+    if (Canvas.SizeX <= 640)
-+        return con.LocalMedFont;
-+    return con.LocalBigFont;
-+}
-+
-+simulated function DrawCoopName(Canvas Canvas, string nm, float x, float yMid, Font f)
-+{
-+    local float xl, yl;
-+
-+    if (nm == "" || f == None)
-+        return;
-+    Canvas.Font = f;
-+    Canvas.StrLen(nm, xl, yl);
-+    Canvas.DrawColor.R = 0;
-+    Canvas.DrawColor.G = 0;
-+    Canvas.DrawColor.B = 0;
-+    Canvas.SetPos(x + 1, yMid - yl / 2 + 1);
-+    Canvas.DrawText(nm, false);
-+    Canvas.DrawColor.R = 255;
-+    Canvas.DrawColor.G = 230;
-+    Canvas.DrawColor.B = 160;
-+    Canvas.SetPos(x, yMid - yl / 2);
-+    Canvas.DrawText(nm, false);
-+}
-+
-+simulated function DrawPartnerHealth(Canvas Canvas, CoopManager mgr)
-+{
-+    local Texture border, inside;
-+    local float hs, fs, pf, scaled, baseX, y0, x, fill, seg64, start64, draw64;
-+    local int icons, myIcons, i, remaining;
-+    local Font fnt;
-+    local Color saveColor;
-+    local byte saveStyle;
-+
-+    border = Texture(DynamicLoadObject("HGame.Health.HP2HealthBorder", class'Texture'));
-+    inside = Texture(DynamicLoadObject("HGame.Health.HP2HealthOrangeInside", class'Texture'));
-+    if (border == None || inside == None || Canvas.SizeY <= 0)
-+        return;
-+    saveColor = Canvas.DrawColor;
-+    saveStyle = Canvas.Style;
-+    fnt = CoopFont(Canvas);
-+
-+    hs = (4.0 / 3.0) / (float(Canvas.SizeX) / float(Canvas.SizeY));
-+    fs = (Canvas.SizeX / 640.0) * hs;
-+    scaled = Canvas.SizeX + HUD4By3ScalePercent * (Canvas.SizeX * hs - Canvas.SizeX);
-+    baseX = 0.5 * (Canvas.SizeX - scaled) + 5 * fs;
-+
-+    // Our own name, right of our own bolts.
-+    myIcons = Clamp((mgr.MyHudHealth(true) + 99) / 100, 1, 10);
-+    DrawCoopName(Canvas, class'CoopManager'.static.CleanName(mgr.PlayerName),
-+        baseX + (myIcons - 1) * 21 * fs + 50 * fs, 4 * fs + 32 * fs, fnt);
-+
-+    // Partner: smaller bolt row below ours.
-+    if (mgr.RHudHealth >= 0 && mgr.RHudHealthMax > 0)
-+    {
-+        pf = fs * 0.6;
-+        y0 = 4 * fs + 64 * fs + 2 * fs;
-+        icons = Clamp((mgr.RHudHealthMax + 99) / 100, 1, 10);
-+        remaining = Min(mgr.RHudHealth, mgr.RHudHealthMax);
-+        for (i = 0; i < icons; i++)
-+        {
-+            x = baseX + i * 21 * pf;
-+            fill = FClamp(float(remaining) / 100.0, 0.0, 1.0);
-+            remaining = Max(remaining - 100, 0);
-+            Canvas.DrawColor.R = 255;
-+            Canvas.DrawColor.G = 255;
-+            Canvas.DrawColor.B = 255;
-+            if (fill > 0)
-+            {
-+                // same inner area as the game: 1 px top, 11 px bottom of 64
-+                seg64 = fill * (64 - 12);
-+                start64 = 64 - 11 - seg64;
-+                draw64 = seg64 + 11;
-+                Canvas.SetPos(x, y0 + start64 * pf);
-+                Canvas.DrawTile(inside, 64 * pf, draw64 * pf, 0, start64 * inside.VSize / 64.0,
-+                    inside.USize, draw64 * inside.VSize / 64.0);
-+            }
-+            Canvas.SetPos(x, y0);
-+            Canvas.DrawTile(border, 64 * pf, 64 * pf, 0, 0, border.USize, border.VSize);
-+        }
-+        DrawCoopName(Canvas, mgr.RemoteName, baseX + (icons - 1) * 21 * pf + 50 * pf, y0 + 32 * pf, fnt);
-+    }
-+    Canvas.DrawColor = saveColor;
-+    Canvas.Style = saveStyle;
-+}
-+
-+simulated function DrawSkipVote(Canvas Canvas, CoopManager mgr)
-+{
-+    local string s, who;
-+    local float xl, yl;
-+    local Font f;
-+
-+    if (mgr.SkipVotes() == 0)
-+        return;
-+    f = CoopFont(Canvas);
-+    if (f == None)
-+        return;
-+    if (mgr.bSkipRemote)
-+        who = mgr.RemoteName;
-+    else
-+        who = class'CoopManager'.static.CleanName(mgr.PlayerName);
-+    s = mgr.SkipVoteText;
-+    if (s == "")
-+        s = "{name} wants to skip the cutscene ({n}/2)";
-+    // {n} first: the name is inserted last, so it can never add placeholders.
-+    s = class'CoopManager'.static.StrReplace(s, "{n}", mgr.SkipVotes());
-+    s = class'CoopManager'.static.StrReplace(s, "{name}", who);
-+    if (!mgr.bSkipLocal && mgr.SkipHintText != "")
-+        s = s $ " - " $ mgr.SkipHintText;
-+    Canvas.Font = f;
-+    Canvas.StrLen(s, xl, yl);
-+    Canvas.DrawColor.R = 0;
-+    Canvas.DrawColor.G = 0;
-+    Canvas.DrawColor.B = 0;
-+    Canvas.SetPos((Canvas.ClipX - xl) / 2 + 1, Canvas.ClipY * 0.80 + 1);
-+    Canvas.DrawText(s, false);
-+    Canvas.DrawColor.R = 255;
-+    Canvas.DrawColor.G = 230;
-+    Canvas.DrawColor.B = 160;
-+    Canvas.SetPos((Canvas.ClipX - xl) / 2, Canvas.ClipY * 0.80);
-+    Canvas.DrawText(s, false);
-+}
-+
-+// Unconscious / revive hint in the middle of the screen.
-+simulated function DrawReviveInfo(Canvas Canvas, CoopManager mgr)
-+{
-+    local string s;
-+    local float xl, yl;
-+    local Font f;
-+
-+    if (mgr.PendingCut != None)
-+        s = mgr.CutWaitSelfText;
-+    else if (mgr.bDowned && mgr.bAllowRevive)
-+        s = mgr.DownSelfText;
-+    else if (mgr.bDowned)
-+        s = mgr.DownSelfWaitText;
-+    else if (mgr.bRemoteDowned && mgr.bReviveCharged && mgr.IsReviveAiming())
-+        s = mgr.ReviveReadyText;
-+    else if (mgr.bRemoteDowned && !mgr.bReviveCharged && mgr.ReviveCharge > 0)
-+        s = class'CoopManager'.static.StrReplace(mgr.ReviveText, "{n}", mgr.RevivePercent());
-+    else if (mgr.bRemoteDowned && mgr.bAllowRevive)
-+        s = mgr.DownPartnerText;
-+    else if (mgr.bRemoteDowned)
-+        s = mgr.DownPartnerWaitText;
-+    else if (mgr.PartnerWaiting())
-+        s = mgr.CutWaitPartnerText;
-+    if (s == "")
-+        return;
-+    f = CoopFont(Canvas);
-+    if (f == None)
-+        return;
-+    // the name is inserted last, so it can never add placeholders
-+    s = class'CoopManager'.static.StrReplace(s, "{name}", mgr.RemoteName);
-+    Canvas.Font = f;
-+    Canvas.StrLen(s, xl, yl);
-+    Canvas.DrawColor.R = 0;
-+    Canvas.DrawColor.G = 0;
-+    Canvas.DrawColor.B = 0;
-+    Canvas.SetPos((Canvas.ClipX - xl) / 2 + 1, Canvas.ClipY * 0.70 + 1);
-+    Canvas.DrawText(s, false);
-+    Canvas.DrawColor.R = 255;
-+    Canvas.DrawColor.G = 230;
-+    Canvas.DrawColor.B = 160;
-+    Canvas.SetPos((Canvas.ClipX - xl) / 2, Canvas.ClipY * 0.70);
-+    Canvas.DrawText(s, false);
-+}
-+
-+simulated function bool PartnerHudMenuOpen()
-+{
-+    local FEBook book;
-+
-+    if (PlayerPawn(Owner) == None || PlayerPawn(Owner).Player == None)
-+        return true;
-+    if (HPConsole(PlayerPawn(Owner).Player.Console) == None)
-+        return false;
-+    book = HPConsole(PlayerPawn(Owner).Player.Console).menuBook;
-+    return book != None && book.bIsOpen;
-+}
-+
- simulated function PostRender(Canvas Canvas)
- {
-     local CoopManager mgr;
-@@ -13,7 +205,19 @@ simulated function PostRender(Canvas Canvas)
+@@ -13,6 +13,9 @@ simulated function PostRender(Canvas Canvas)
  
      foreach AllActors(class'CoopManager', mgr)
          break;
--    if (mgr == None || !mgr.bShowDebug)
-+    if (mgr == None)
-+        return;
-+    // Same conditions as the game's own HUD: hidden in cutscenes and menus.
-+    if (mgr.bConnected && !bHideHud && !bCutSceneMode
-+        && (managerCutScene == None || !managerCutScene.bBothBordersActive)
-+        && !PartnerHudMenuOpen())
-+    {
-+        DrawPartnerHealth(Canvas, mgr);
-+        DrawReviveInfo(Canvas, mgr);
-+    }
-+    if (mgr.bConnected && bCutSceneMode && !PartnerHudMenuOpen())
-+        DrawSkipVote(Canvas, mgr);
-+    if (!mgr.bShowDebug)
++    // HP2 Coop: our HUD parts are drawn by HP2CoopExt.u.
++    if (mgr != None && mgr.GetExt() != None)
++        mgr.GetExt().DrawHud(Canvas, self);
+     if (mgr == None || !mgr.bShowDebug)
          return;
  
-     Canvas.Font = Font'SmallFont';
 diff --git a/a/CoopLink.uc b/b/CoopLink.uc
 index 838be1d..876a677 100644
 --- a/a/CoopLink.uc
@@ -500,7 +290,7 @@ index 838be1d..876a677 100644
      // Always track the latest source address: the peer re-binds its UDP
      // socket on every map travel, so the port from the last session is dead.
 diff --git a/a/CoopManager.uc b/b/CoopManager.uc
-index fde2c92..9ca889b 100644
+index fde2c92..1810b31 100644
 --- a/a/CoopManager.uc
 +++ b/b/CoopManager.uc
 @@ -5,8 +5,8 @@
@@ -532,7 +322,7 @@ index fde2c92..9ca889b 100644
  const PING_RATE = 2.0;
  const HIDE_TIMEOUT = 3.0;
  const DROP_TIMEOUT = 10.0;
-@@ -34,6 +41,90 @@ var config string PlayerName;
+@@ -34,6 +41,91 @@ var config string PlayerName;
  var config bool bSessionActive;
  var config bool bWasHost;
  var config bool bShowDebug;
@@ -561,6 +351,7 @@ index fde2c92..9ca889b 100644
 +// Our own package HP2CoopExt.u (see CoopExt). Transient: never saved, so a
 +// save game does not depend on it; it is loaded again after a load.
 +var transient CoopExt Ext;
++var transient bool bExtMissing;
 +var string MsgVersion;   // partner has another version of the mod
 +var bool bVersionWarned;
 +// Host's lobby choice: may the partner revive you with a spell?
@@ -623,7 +414,7 @@ index fde2c92..9ca889b 100644
  
  var harry Player;
  var CoopLink Link;
-@@ -44,6 +135,9 @@ var bool bIsHost;
+@@ -44,6 +136,9 @@ var bool bIsHost;
  var float LastRecvTime;
  var float SendAccum;
  var float HelloAccum;
@@ -633,7 +424,7 @@ index fde2c92..9ca889b 100644
  var float PingAccum;
  var float StatsAccum;
  var int RecvCount;
-@@ -65,40 +159,291 @@ var vector RLoc;
+@@ -65,40 +160,300 @@ var vector RLoc;
  var rotator RRot;
  var vector RVel;
  var name RAnim;
@@ -709,17 +500,26 @@ index fde2c92..9ca889b 100644
 +{
 +    local class<CoopExt> c;
 +
-+    if (Ext != None)
++    if (Ext != None || bExtMissing)
 +        return;
 +    c = class<CoopExt>(DynamicLoadObject("HP2CoopExt.CoopExtMain", class'Class', true));
 +    if (c == None)
 +    {
 +        LogMsg("extension HP2CoopExt not found - plain co-op");
++        bExtMissing = true;
 +        return;
 +    }
 +    Ext = new c;
 +    Ext.Init(self);
 +    LogMsg("extension loaded: "$Ext.Describe());
++}
++
++// The extension, loaded again after a saved game was loaded (Ext is not
++// saved). None: plain co-op.
++function CoopExt GetExt()
++{
++    LoadExt();
++    return Ext;
 +}
 +
  function InitCoop(harry p)
@@ -734,8 +534,8 @@ index fde2c92..9ca889b 100644
 +    if (RemoteChar == "")
 +        RemoteChar = class'CoopCharacters'.static.Sanitize(RemoteCharacter);
 +    ApplyChapterStart();
- }
- 
++}
++
 +function int MyHudHealth(bool bMax)
 +{
 +    if (Player == None || Player.managerStatus == None)
@@ -871,8 +671,8 @@ index fde2c92..9ca889b 100644
 +        Puppet.CharId = RemoteChar;
 +    if (Puppet != None && class'CoopCharacters'.static.Apply(Puppet, RemoteChar, HarryMesh))
 +        Puppet.ClearSpineChan();
-+}
-+
+ }
+ 
 +// Technical messages: log only.
  function LogMsg(coerce string msg)
  {
@@ -928,7 +728,7 @@ index fde2c92..9ca889b 100644
  }
  
  static function int StrSplit(coerce string Text, string delim, out string parts[24])
-@@ -152,6 +497,12 @@ function string CurrentMapFile()
+@@ -152,6 +507,12 @@ function string CurrentMapFile()
  function OnPlayerReady()
  {
      LogMsg("ready on map "$MapName());
@@ -941,7 +741,7 @@ index fde2c92..9ca889b 100644
      JustTraveledUntil = Level.TimeSeconds + TRAVEL_GUARD;
      if (bSessionActive)
      {
-@@ -163,10 +514,56 @@ function OnPlayerReady()
+@@ -163,10 +524,56 @@ function OnPlayerReady()
      }
      else
      {
@@ -999,7 +799,7 @@ index fde2c92..9ca889b 100644
  function Host(optional int port)
  {
      if (port == 0)
-@@ -177,6 +574,7 @@ function Host(optional int port)
+@@ -177,6 +584,7 @@ function Host(optional int port)
      Link.Init(Self);
      bIsHost = true;
      bConnected = false;
@@ -1007,7 +807,7 @@ index fde2c92..9ca889b 100644
      ResetStats();
  
      if (Link.StartHost(port))
-@@ -204,6 +602,7 @@ function ConnectTo(string ip, optional int port)
+@@ -204,6 +612,7 @@ function ConnectTo(string ip, optional int port)
      Link.Init(Self);
      bIsHost = false;
      bConnected = false;
@@ -1015,7 +815,7 @@ index fde2c92..9ca889b 100644
      HelloAccum = 0.0;
      ResetStats();
  
-@@ -230,7 +629,7 @@ function DisconnectNow()
+@@ -230,7 +639,7 @@ function DisconnectNow()
      bSessionActive = false;
      SaveConfig();
      DisconnectLink();
@@ -1024,7 +824,7 @@ index fde2c92..9ca889b 100644
  }
  
  function DisconnectLink()
-@@ -241,6 +640,7 @@ function DisconnectLink()
+@@ -241,6 +650,7 @@ function DisconnectLink()
          Link = None;
      }
      bConnected = false;
@@ -1032,7 +832,7 @@ index fde2c92..9ca889b 100644
      HidePuppet();
  }
  
-@@ -259,20 +659,20 @@ function PrintStatus()
+@@ -259,20 +669,20 @@ function PrintStatus()
  {
      if (Link == None)
      {
@@ -1057,7 +857,7 @@ index fde2c92..9ca889b 100644
  }
  
  // ---------------------------------------------------------------------------
-@@ -284,6 +684,15 @@ function OnPeerFound(string addr)
+@@ -284,6 +694,15 @@ function OnPeerFound(string addr)
      LogMsg("incoming player from "$addr);
  }
  
@@ -1073,7 +873,7 @@ index fde2c92..9ca889b 100644
  function OnPacket(string Text)
  {
      local string parts[24];
-@@ -297,7 +706,15 @@ function OnPacket(string Text)
+@@ -297,7 +716,15 @@ function OnPacket(string Text)
      if (n < 3)
          return;
      if ((parts[0] $ "|" $ parts[1]) != PROTO)
@@ -1089,7 +889,7 @@ index fde2c92..9ca889b 100644
  
      LastRecvTime = Level.TimeSeconds;
      RecvCount++;
-@@ -305,22 +722,30 @@ function OnPacket(string Text)
+@@ -305,22 +732,30 @@ function OnPacket(string Text)
      if (parts[2] == "HELLO")
      {
          if (n >= 4)
@@ -1127,7 +927,7 @@ index fde2c92..9ca889b 100644
          }
      }
      else if (parts[2] == "PING")
-@@ -353,25 +778,35 @@ function OnPacket(string Text)
+@@ -353,25 +788,35 @@ function OnPacket(string Text)
              LogMsg("player state stream started");
          }
          RemoteMap = parts[3];
@@ -1173,7 +973,7 @@ index fde2c92..9ca889b 100644
              bRChanLoop = (int(parts[17]) != 0);
          }
          UpdatePuppet();
-@@ -385,24 +820,24 @@ function OnPacket(string Text)
+@@ -385,24 +830,24 @@ function OnPacket(string Text)
      {
          if (n < 14)
              return;
@@ -1208,7 +1008,7 @@ index fde2c92..9ca889b 100644
          ApplyRemotePickup(parts[3], parts[4], sloc);
      }
      else if (parts[2] == "LTRIG")
-@@ -410,10 +845,98 @@ function OnPacket(string Text)
+@@ -410,10 +855,98 @@ function OnPacket(string Text)
          if (n >= 4)
              ApplyRemoteLumosTrig(parts[3]);
      }
@@ -1307,7 +1107,7 @@ index fde2c92..9ca889b 100644
          HidePuppet();
          if (!bIsHost)
              HelloAccum = 0.0;
-@@ -424,9 +947,291 @@ function OnPacket(string Text)
+@@ -424,9 +957,291 @@ function OnPacket(string Text)
  // Map travel sync
  // ---------------------------------------------------------------------------
  
@@ -1600,7 +1400,7 @@ index fde2c92..9ca889b 100644
          return;
      if (Caps(peerMap) == Caps(CurrentMapFile()))
          return;
-@@ -437,6 +1242,7 @@ function FollowPeerMap(string peerMap)
+@@ -437,6 +1252,7 @@ function FollowPeerMap(string peerMap)
          return;
      }
      LogMsg("following "$RemoteName$" to map "$peerMap);
@@ -1608,7 +1408,7 @@ index fde2c92..9ca889b 100644
      if (Player != None)
          Player.LoadLevel(peerMap$".unr");
  }
-@@ -482,7 +1288,7 @@ function ApplyRemoteSpell(string clsPath, vector loc, rotator rrot, float charge
+@@ -482,7 +1298,7 @@ function ApplyRemoteSpell(string clsPath, vector loc, rotator rrot, float charge
      local Actor t;
      local Actor own;
  
@@ -1617,7 +1417,7 @@ index fde2c92..9ca889b 100644
          return;
      c = class<baseSpell>(DynamicLoadObject(clsPath, class'Class'));
      if (c == None)
-@@ -533,7 +1339,9 @@ function ApplyRemotePickup(string aname, string clsPath, vector loc)
+@@ -533,7 +1349,9 @@ function ApplyRemotePickup(string aname, string clsPath, vector loc)
      else
      {
          // fallback: nearest pickup-able prop of the same class at that spot
@@ -1628,7 +1428,7 @@ index fde2c92..9ca889b 100644
          best = None;
          bestd = 300.0;
          foreach RadiusActors(class'HProp', p, 300.0, loc)
-@@ -575,6 +1383,7 @@ function ApplyRemoteLumosTrig(string trigName)
+@@ -575,6 +1393,7 @@ function ApplyRemoteLumosTrig(string trigName)
      if (t == None || t.bFirstEventSent)
          return;
      LogMsg("lumos secret "$trigName$" activated by peer");
@@ -1636,7 +1436,7 @@ index fde2c92..9ca889b 100644
      bApplyingRemote = true;
      t.bFirstEventSent = true;
      t.TriggerEvent(t.Event, t, None);
-@@ -603,15 +1412,440 @@ function UpdatePuppet()
+@@ -603,15 +1422,440 @@ function UpdatePuppet()
          if (Player != None)
          {
              Puppet.SetOwner(Player);
@@ -2077,7 +1877,7 @@ index fde2c92..9ca889b 100644
  }
  
  function HidePuppet()
-@@ -626,16 +1860,58 @@ function HidePuppet()
+@@ -626,16 +1870,58 @@ function HidePuppet()
  
  event Tick(float dt)
  {
@@ -2138,7 +1938,7 @@ index fde2c92..9ca889b 100644
              DebugLog("sent HELLO");
          }
      }
-@@ -691,7 +1967,9 @@ event Tick(float dt)
+@@ -691,7 +1977,9 @@ event Tick(float dt)
          if (Level.TimeSeconds - LastRecvTime > DROP_TIMEOUT)
          {
              LogMsg("connection to "$RemoteName$" timed out");
@@ -2148,7 +1948,7 @@ index fde2c92..9ca889b 100644
              HidePuppet();
              if (!bIsHost)
                  HelloAccum = 0.0;
-@@ -739,7 +2017,10 @@ function SendState()
+@@ -739,7 +2027,10 @@ function SendState()
          $"|"$Player.Health
          $"|"$chanAnim
          $"|"$chanRate
@@ -2160,7 +1960,7 @@ index fde2c92..9ca889b 100644
  
      Link.SendTo(s);
      SentCount++;
-@@ -763,6 +2044,7 @@ event Destroyed()
+@@ -763,6 +2054,7 @@ event Destroyed()
  
  defaultproperties
  {

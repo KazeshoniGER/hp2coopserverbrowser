@@ -22,3 +22,6 @@ function string Describe()
 {
     return "";
 }
+
+// HUD hook (CoopHud.PostRender, after the game's own HUD).
+function DrawHud(Canvas Canvas, HPHud Hud);

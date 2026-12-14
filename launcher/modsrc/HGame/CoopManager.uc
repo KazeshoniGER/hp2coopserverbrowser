@@ -66,6 +66,7 @@ var string MsgUnstuckNone, MsgUnstuckBlocked, MsgPartnerUnstuck, MsgPartnerToYou
 // Our own package HP2CoopExt.u (see CoopExt). Transient: never saved, so a
 // save game does not depend on it; it is loaded again after a load.
 var transient CoopExt Ext;
+var transient bool bExtMissing;
 var string MsgVersion;   // partner has another version of the mod
 var bool bVersionWarned;
 // Host's lobby choice: may the partner revive you with a spell?
@@ -231,17 +232,26 @@ function LoadExt()
 {
     local class<CoopExt> c;
 
-    if (Ext != None)
+    if (Ext != None || bExtMissing)
         return;
     c = class<CoopExt>(DynamicLoadObject("HP2CoopExt.CoopExtMain", class'Class', true));
     if (c == None)
     {
         LogMsg("extension HP2CoopExt not found - plain co-op");
+        bExtMissing = true;
         return;
     }
     Ext = new c;
     Ext.Init(self);
     LogMsg("extension loaded: "$Ext.Describe());
+}
+
+// The extension, loaded again after a saved game was loaded (Ext is not
+// saved). None: plain co-op.
+function CoopExt GetExt()
+{
+    LoadExt();
+    return Ext;
 }
 
 function InitCoop(harry p)

@@ -8,7 +8,16 @@ class CoopExtMain extends CoopExt;
 
 const Version = "1";
 
+var CoopExtHud HudParts;
+
 function string Describe()
 {
     return "HP2CoopExt " $ Version;
+}
+
+function DrawHud(Canvas Canvas, HPHud Hud)
+{
+    if (HudParts == None)
+        HudParts = new class'CoopExtHud';
+    HudParts.Draw(Canvas, Hud, Mgr);
 }
