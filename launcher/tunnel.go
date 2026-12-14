@@ -33,7 +33,7 @@ func iceServers(extra []ICEServer) []webrtc.ICEServer {
 
 // CtlMsg is sent over the reliable control channel while in the lobby.
 type CtlMsg struct {
-	Type      string `json:"type"` // hello | character | ready | start | leave | chat | kick
+	Type      string `json:"type"` // hello | character | ready | start | startpoint | revive | leave | chat | kick
 	Name      string `json:"name,omitempty"`
 	Text      string `json:"text,omitempty"`
 	Character string `json:"character,omitempty"`

@@ -16,6 +16,13 @@ const LANGUAGES = [
 
 const I18N = {
   en: {
+    "room.revive": "Reviving possible?",
+    "room.reviveYes": "Yes",
+    "room.reviveNo": "No",
+    "room.reviveHint": "Yes: an unconscious player can be revived with a spell (30 % health). No: they get up at the next cutscene (50 % health).",
+    "start.kind.campaign": "Campaign",
+    "start.kind.custom": "Custom map",
+    "start.noCustom": "No custom maps in the game's Maps folder",
     "solo.hint": "Chapters start with the spells you have at that point of the story. Custom maps are extra .unr files in the game's Maps folder.",
     "room.startPoint": "Start:",
     "start.new": "New game (Privet Drive)",
@@ -170,6 +177,13 @@ const I18N = {
   },
 
   de: {
+    "room.revive": "Wiederbeleben möglich?",
+    "room.reviveYes": "Ja",
+    "room.reviveNo": "Nein",
+    "room.reviveHint": "Ja: Bewusstlose können mit einem Zauber wiederbelebt werden (30 % Leben). Nein: Sie stehen bei der nächsten Zwischensequenz wieder auf (50 % Leben).",
+    "start.kind.campaign": "Kampagne",
+    "start.kind.custom": "Eigene Map",
+    "start.noCustom": "Keine eigenen Maps im Maps-Ordner des Spiels",
     "solo.hint": "Kapitel starten mit den Zaubern, die man an dieser Stelle der Geschichte hat. Eigene Maps sind zusätzliche .unr-Dateien im Maps-Ordner des Spiels.",
     "room.startPoint": "Start:",
     "start.new": "Neues Spiel (Ligusterweg)",
@@ -329,6 +343,13 @@ const I18N = {
   },
 
   fr: {
+    "room.revive": "Réanimation possible ?",
+    "room.reviveYes": "Oui",
+    "room.reviveNo": "Non",
+    "room.reviveHint": "Oui : un joueur inconscient peut être ranimé avec un sort (30 % de vie). Non : il se relève à la prochaine cinématique (50 % de vie).",
+    "start.kind.campaign": "Campagne",
+    "start.kind.custom": "Carte perso",
+    "start.noCustom": "Aucune carte perso dans le dossier Maps du jeu",
     "char.look": "Apparence {n}",
     "char.previewHint": "Aperçu 3D tiré de tes fichiers de jeu. Fais glisser pour tourner, molette ou double-clic pour zoomer. Petites images : les textures.",
     "char.previewWorking": "Préparation des aperçus depuis tes fichiers de jeu (première fois seulement, environ une minute)…",
@@ -483,6 +504,13 @@ const I18N = {
   },
 
   es: {
+    "room.revive": "¿Se puede reanimar?",
+    "room.reviveYes": "Sí",
+    "room.reviveNo": "No",
+    "room.reviveHint": "Sí: un jugador inconsciente puede ser reanimado con un hechizo (30 % de vida). No: se levanta en la siguiente cinemática (50 % de vida).",
+    "start.kind.campaign": "Campaña",
+    "start.kind.custom": "Mapa propio",
+    "start.noCustom": "No hay mapas propios en la carpeta Maps del juego",
     "char.look": "Aspecto {n}",
     "char.previewHint": "Vista 3D de tus archivos del juego. Arrastra para girar, rueda del ratón o doble clic para hacer zoom. Imágenes pequeñas: las texturas.",
     "char.previewWorking": "Preparando vistas previas de tus archivos del juego (solo la primera vez, un minuto aprox.)…",
@@ -637,6 +665,13 @@ const I18N = {
   },
 
   it: {
+    "room.revive": "Rianimazione possibile?",
+    "room.reviveYes": "Sì",
+    "room.reviveNo": "No",
+    "room.reviveHint": "Sì: un giocatore svenuto può essere rianimato con un incantesimo (30 % di vita). No: si rialza alla prossima scena (50 % di vita).",
+    "start.kind.campaign": "Campagna",
+    "start.kind.custom": "Mappa personalizzata",
+    "start.noCustom": "Nessuna mappa personalizzata nella cartella Maps del gioco",
     "char.look": "Aspetto {n}",
     "char.previewHint": "Anteprima 3D dai tuoi file di gioco. Trascina per ruotare, rotella o doppio clic per lo zoom. Immagini piccole: le texture.",
     "char.previewWorking": "Preparo le anteprime dai tuoi file di gioco (solo la prima volta, circa un minuto)…",
@@ -791,6 +826,13 @@ const I18N = {
   },
 
   pl: {
+    "room.revive": "Czy można ocucić?",
+    "room.reviveYes": "Tak",
+    "room.reviveNo": "Nie",
+    "room.reviveHint": "Tak: nieprzytomnego gracza można ocucić zaklęciem (30 % zdrowia). Nie: wstaje przy następnej scence (50 % zdrowia).",
+    "start.kind.campaign": "Kampania",
+    "start.kind.custom": "Własna mapa",
+    "start.noCustom": "Brak własnych map w folderze Maps gry",
     "char.look": "Wygląd {n}",
     "char.previewHint": "Podgląd 3D z plików twojej gry. Przeciągnij, aby obrócić, kółko myszy lub dwuklik, aby przybliżyć. Małe obrazki: tekstury.",
     "char.previewWorking": "Przygotowuję podglądy z plików gry (tylko za pierwszym razem, około minuty)…",
@@ -946,6 +988,13 @@ const I18N = {
   },
 
   pt: {
+    "room.revive": "Reanimar possível?",
+    "room.reviveYes": "Sim",
+    "room.reviveNo": "Não",
+    "room.reviveHint": "Sim: um jogador inconsciente pode ser reanimado com um feitiço (30 % de vida). Não: levanta-se na próxima cena (50 % de vida).",
+    "start.kind.campaign": "Campanha",
+    "start.kind.custom": "Mapa próprio",
+    "start.noCustom": "Nenhum mapa próprio na pasta Maps do jogo",
     "char.look": "Visual {n}",
     "char.previewHint": "Prévia 3D dos seus arquivos do jogo. Arraste para girar, roda do mouse ou clique duplo para dar zoom. Imagens pequenas: as texturas.",
     "char.previewWorking": "Preparando prévias dos seus arquivos do jogo (só na primeira vez, cerca de um minuto)…",
@@ -1100,6 +1149,13 @@ const I18N = {
   },
 
   nl: {
+    "room.revive": "Reanimeren mogelijk?",
+    "room.reviveYes": "Ja",
+    "room.reviveNo": "Nee",
+    "room.reviveHint": "Ja: een bewusteloze speler kan met een spreuk gereanimeerd worden (30 % leven). Nee: hij staat op bij de volgende tussenscène (50 % leven).",
+    "start.kind.campaign": "Campagne",
+    "start.kind.custom": "Eigen map",
+    "start.noCustom": "Geen eigen maps in de Maps-map van het spel",
     "char.look": "Uiterlijk {n}",
     "char.previewHint": "3D-voorbeeld uit je spelbestanden. Sleep om te draaien, muiswiel of dubbelklik om te zoomen. Kleine plaatjes: de texturen.",
     "char.previewWorking": "Voorbeelden worden gemaakt uit je spelbestanden (alleen de eerste keer, ongeveer een minuut)…",

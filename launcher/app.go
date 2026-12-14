@@ -40,6 +40,8 @@ type room struct {
 	chat   []ChatLine
 	banned map[string]bool // host: players kicked from this lobby
 	start  string          // start point chosen by the host (see startpoint.go)
+	// noRevive: the host switched reviving off (zero value = allowed).
+	noRevive bool
 }
 
 // ChatLine is one lobby chat message. Text is plain text: the UI only ever
@@ -455,8 +457,10 @@ func (a *App) onConnected(r *room) {
 	peer := r.peer
 	hello := CtlMsg{Type: "hello", Character: r.myChar, Ready: r.myReady}
 	start := ""
+	revive := ""
 	if r.isHost {
 		start = r.start
+		revive = reviveText(!r.noRevive)
 	}
 	a.mu.Unlock()
 	hello.Name = a.settings.Get().PlayerName
@@ -471,6 +475,9 @@ func (a *App) onConnected(r *room) {
 		peer.SendCtl(hello)
 		if start != "" {
 			peer.SendCtl(CtlMsg{Type: "startpoint", Text: start})
+		}
+		if revive != "" {
+			peer.SendCtl(CtlMsg{Type: "revive", Text: revive})
 		}
 	}()
 	a.republish()
@@ -539,6 +546,10 @@ func (a *App) onCtl(r *room, m CtlMsg) {
 	case "startpoint":
 		if !r.isHost && validStartSyntax(m.Text) {
 			r.start = m.Text
+		}
+	case "revive":
+		if !r.isHost && (m.Text == "1" || m.Text == "0") {
+			r.noRevive = m.Text == "0"
 		}
 	case "chat":
 		if txt := cleanChat(m.Text); txt != "" {
@@ -623,6 +634,31 @@ func (a *App) SetStartPoint(id string) error {
 	a.mu.Unlock()
 	if peer != nil {
 		peer.SendCtl(CtlMsg{Type: "startpoint", Text: id})
+	}
+	return nil
+}
+
+func reviveText(allow bool) string {
+	if allow {
+		return "1"
+	}
+	return "0"
+}
+
+// SetRevive is the host's choice whether an unconscious partner can be
+// revived with a spell (otherwise they get up at the next cutscene).
+func (a *App) SetRevive(allow bool) error {
+	a.mu.Lock()
+	r := a.room
+	if r == nil || !r.isHost || a.mode != "lobby" || r.inGame {
+		a.mu.Unlock()
+		return nil
+	}
+	r.noRevive = !allow
+	peer := r.peer
+	a.mu.Unlock()
+	if peer != nil {
+		peer.SendCtl(CtlMsg{Type: "revive", Text: reviveText(allow)})
 	}
 	return nil
 }
@@ -733,7 +769,7 @@ func (a *App) launchGame(r *room) error {
 	}
 	var err error
 	a.mu.Lock()
-	ini := coopIni{PlayerName: s.PlayerName, Character: r.myChar, PeerCharacter: r.peerChar, WasHost: r.isHost, Lang: s.Language}
+	ini := coopIni{PlayerName: s.PlayerName, Character: r.myChar, PeerCharacter: r.peerChar, WasHost: r.isHost, Lang: s.Language, NoRevive: r.noRevive}
 	var startOK bool
 	ini.Map, ini.StartGState, ini.StartSpells, startOK = resolveStart(s.GamePath, r.start)
 	a.mu.Unlock()
@@ -882,6 +918,7 @@ type UIRoom struct {
 	Start     string        `json:"start"`
 	Starts    []StartOption `json:"starts,omitempty"` // host only
 	StartOK   bool          `json:"startOk"`          // the map exists here
+	Revive    bool          `json:"revive"`           // reviving with a spell allowed
 }
 
 func (a *App) State() UIState {
@@ -906,7 +943,7 @@ func (a *App) State() UIState {
 	if r := a.room; r != nil {
 		ur := &UIRoom{Name: r.info.Name, IsHost: r.isHost, Locked: r.info.Locked, Connected: r.connected, InGame: r.inGame,
 			MyChar: r.myChar, MyReady: r.myReady, AllReady: r.connected && r.myReady && r.peerReady,
-			Chat: append([]ChatLine{}, r.chat...), Start: r.start}
+			Chat: append([]ChatLine{}, r.chat...), Start: r.start, Revive: !r.noRevive}
 		if ur.Start == "" {
 			ur.Start = "new"
 		}

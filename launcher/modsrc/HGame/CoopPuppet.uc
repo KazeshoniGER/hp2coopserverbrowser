@@ -24,6 +24,9 @@ var string PlayerName;
 var float LastPacketAge;
 var AnimChannel SpineChan;
 var bool bDidFirstPlace;
+// Partner is unconscious: lie down and be a spell target (revive).
+var bool bDowned;
+
 // Cutscene: copy the local player's pose every frame (see MirrorPose).
 var Pawn MirrorOf;
 var vector MirrorSpot;
@@ -41,6 +44,37 @@ function DisableCollision()
 {
     SetCollision(False, False, False);
     bProjTarget = False;
+}
+
+function SetDowned(bool b, bool bTargetable)
+{
+    if (b == bDowned)
+        return;
+    bDowned = b;
+    if (b && !bTargetable)
+        PlayAnim('faint', 1.0, 0.2);
+    else if (b)
+    {
+        // Collides with nothing, but traces (spell cursor) can hit it.
+        SetCollisionSize(30.0, 30.0);
+        SetCollision(true, false, false);
+        bProjTarget = true;
+        eVulnerableToSpell = SPELL_Flipendo;
+        PlayAnim('faint', 1.0, 0.2);
+    }
+    else
+    {
+        eVulnerableToSpell = SPELL_None;
+        SetCollisionSize(default.CollisionRadius, default.CollisionHeight);
+        DisableCollision();
+        if (HasAnim('GetUp'))
+            PlayAnim('GetUp', 1.0, 0.1);
+    }
+}
+
+// Spells and hits do nothing to the partner's figure.
+function TakeDamage(int Damage, Pawn instigatedBy, Vector hitlocation, Vector momentum, name damageType)
+{
 }
 
 function vector PeerToLocal(vector peerMid)
@@ -211,7 +245,7 @@ simulated event Tick(float dt)
     local float chanRate;
 
     // Pawn base may flip collision back on
-    if (bCollideActors || bBlockActors || bBlockPlayers)
+    if (!bDowned && (bCollideActors || bBlockActors || bBlockPlayers))
         DisableCollision();
 
     WandProp = class'CoopCharacters'.static.UpdateWandProp(self, WandProp, CharId, !bHidden);
@@ -246,7 +280,11 @@ simulated event Tick(float dt)
     newRot.Roll = 0;
     SetRotation(newRot);
 
-    if (TargetAnim != '' && !HasAnim(TargetAnim))
+    if (bDowned)
+    {
+        // stay lying (the peer's faint has ended; do not replay it)
+    }
+    else if (TargetAnim != '' && !HasAnim(TargetAnim))
     {
         // unknown sequence from the peer: ignore
     }

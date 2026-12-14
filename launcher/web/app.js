@@ -123,24 +123,19 @@ function render() {
   if (v === "solo") renderSolo();
 }
 
-let soloKey = "";
+let soloStart = "new";
 function renderSolo() {
-  const sel = $("soloStart");
-  const key = (state.starts || []).map((o) => o.id).join("|") + "|" + currentLang;
-  if (key === soloKey) return;
-  soloKey = key;
-  const keep = sel.value || "new";
-  sel.textContent = "";
-  for (const o of state.starts || []) {
-    const opt = document.createElement("option");
-    opt.value = o.id;
-    opt.textContent = startLabel(o.id);
-    sel.append(opt);
-  }
-  sel.value = keep;
-  if (!sel.value) sel.value = "new";
+  fillStartSelect($("soloStart"), "solo", state.starts || [], soloStart, state.gameRunning);
 }
 
+$("soloStart").addEventListener("change", (e) => { soloStart = e.target.value; });
+for (const r of document.querySelectorAll('input[name="soloKind"]')) {
+  r.addEventListener("change", () => {
+    const first = (state.starts || []).find((o) => startKind(o.id) === r.value);
+    soloStart = first ? first.id : "";
+    render();
+  });
+}
 // renderChars draws the character picker: names on the left (grouped),
 // preview and look variants of the selected character on the right.
 // onPick gets the chosen id ("<id>" or "<id>_<look>").
@@ -375,30 +370,81 @@ function startLabel(id) {
   return id;
 }
 
-let startKey = "";
+// Start points come in two kinds, chosen with the radio buttons above the
+// list: the campaign (new game, chapters) and custom maps ("map:...").
+function startKind(id) { return id && id.startsWith("map:") ? "custom" : "campaign"; }
+
+function kindChoice(name) {
+  const r = document.querySelector('input[name="' + name + 'Kind"]:checked');
+  return r ? r.value : "campaign";
+}
+
+function setKindChoice(name, kind) {
+  for (const r of document.querySelectorAll('input[name="' + name + 'Kind"]')) r.checked = r.value === kind;
+}
+
+// Fills sel with the options of the chosen kind; keeps value if possible.
+function fillStartSelect(sel, kindName, options, value, disabled) {
+  const kind = kindChoice(kindName);
+  const hasCustom = options.some((o) => startKind(o.id) === "custom");
+  for (const r of document.querySelectorAll('input[name="' + kindName + 'Kind"]')) {
+    r.disabled = disabled || (r.value === "custom" && !hasCustom);
+  }
+  const list = options.filter((o) => startKind(o.id) === kind);
+  const key = kind + "|" + list.map((o) => o.id).join("|") + "|" + currentLang;
+  if (sel.dataset.key !== key) {
+    sel.dataset.key = key;
+    sel.textContent = "";
+    for (const o of list) {
+      const opt = document.createElement("option");
+      opt.value = o.id;
+      opt.textContent = startLabel(o.id);
+      sel.append(opt);
+    }
+    if (!list.length) {
+      const opt = document.createElement("option");
+      opt.value = "";
+      opt.textContent = t("start.noCustom");
+      sel.append(opt);
+    }
+  }
+  if (document.activeElement !== sel && list.some((o) => o.id === value)) sel.value = value;
+  sel.disabled = disabled || !list.length;
+}
+
 function renderStart(r) {
+  renderRevive(r);
   const sel = $("startSel");
   sel.hidden = !r.isHost;
+  $("roomKind").hidden = !r.isHost;
   $("startText").hidden = r.isHost;
   $("startText").textContent = startLabel(r.start);
   if (r.isHost) {
-    const key = (r.starts || []).map((o) => o.id).join("|") + "|" + currentLang;
-    if (key !== startKey) {
-      startKey = key;
-      sel.textContent = "";
-      for (const o of r.starts || []) {
-        const opt = document.createElement("option");
-        opt.value = o.id;
-        opt.textContent = startLabel(o.id);
-        sel.append(opt);
-      }
-    }
-    if (document.activeElement !== sel) sel.value = r.start;
-    sel.disabled = state.gameRunning;
+    if (document.activeElement && document.activeElement.name !== "roomKind") setKindChoice("room", startKind(r.start));
+    fillStartSelect(sel, "room", r.starts || [], r.start, state.gameRunning);
   }
   const warn = $("startWarn");
   warn.hidden = r.startOk;
   warn.textContent = r.startOk ? "" : t("err.mapMissing", { map: (r.start || "").replace(/^map:/, "") });
+}
+
+// Host only: may an unconscious partner be revived with a spell?
+function renderRevive(r) {
+  for (const el of document.querySelectorAll('input[name="revive"]')) {
+    if (document.activeElement !== el) el.checked = (el.value === "true") === !!r.revive;
+    el.disabled = !r.isHost || state.gameRunning;
+  }
+}
+
+for (const el of document.querySelectorAll('input[name="revive"]')) {
+  el.addEventListener("change", () => api("revive", { allow: el.value }).then(poll));
+}
+
+for (const r of document.querySelectorAll('input[name="roomKind"]')) {
+  r.addEventListener("change", () => {
+    const first = ((state.room && state.room.starts) || []).find((o) => startKind(o.id) === r.value);
+    if (first) api("startPoint", { start: first.id }).then(poll);
+  });
 }
 
 $("startSel").addEventListener("change", (e) => {
@@ -492,7 +538,7 @@ const actions = {
     }
   },
   showSolo: () => { view = "solo"; },
-  solo: () => api("solo", { start: $("soloStart").value || "new" }),
+  solo: () => soloStart ? api("solo", { start: soloStart }) : null,
   showProfile: () => { profileDirty = false; view = "profile"; },
   saveProfile: async () => {
     const ok = await api("settings", { playerName: $("profileName").value });

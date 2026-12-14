@@ -140,6 +140,44 @@ simulated function DrawSkipVote(Canvas Canvas, CoopManager mgr)
     Canvas.DrawText(s, false);
 }
 
+// Unconscious / revive hint in the middle of the screen.
+simulated function DrawReviveInfo(Canvas Canvas, CoopManager mgr)
+{
+    local string s;
+    local float xl, yl;
+    local Font f;
+
+    if (mgr.bDowned && mgr.bAllowRevive)
+        s = mgr.DownSelfText;
+    else if (mgr.bDowned)
+        s = mgr.DownSelfWaitText;
+    else if (mgr.bRemoteDowned && mgr.ReviveCharge > 0)
+        s = class'CoopManager'.static.StrReplace(mgr.ReviveText, "{n}", mgr.RevivePercent());
+    else if (mgr.bRemoteDowned && mgr.bAllowRevive)
+        s = mgr.DownPartnerText;
+    else if (mgr.bRemoteDowned)
+        s = mgr.DownPartnerWaitText;
+    if (s == "")
+        return;
+    f = CoopFont(Canvas);
+    if (f == None)
+        return;
+    // the name is inserted last, so it can never add placeholders
+    s = class'CoopManager'.static.StrReplace(s, "{name}", mgr.RemoteName);
+    Canvas.Font = f;
+    Canvas.StrLen(s, xl, yl);
+    Canvas.DrawColor.R = 0;
+    Canvas.DrawColor.G = 0;
+    Canvas.DrawColor.B = 0;
+    Canvas.SetPos((Canvas.ClipX - xl) / 2 + 1, Canvas.ClipY * 0.70 + 1);
+    Canvas.DrawText(s, false);
+    Canvas.DrawColor.R = 255;
+    Canvas.DrawColor.G = 230;
+    Canvas.DrawColor.B = 160;
+    Canvas.SetPos((Canvas.ClipX - xl) / 2, Canvas.ClipY * 0.70);
+    Canvas.DrawText(s, false);
+}
+
 simulated function bool PartnerHudMenuOpen()
 {
     local FEBook book;
@@ -167,7 +205,10 @@ simulated function PostRender(Canvas Canvas)
     if (mgr.bConnected && !bHideHud && !bCutSceneMode
         && (managerCutScene == None || !managerCutScene.bBothBordersActive)
         && !PartnerHudMenuOpen())
+    {
         DrawPartnerHealth(Canvas, mgr);
+        DrawReviveInfo(Canvas, mgr);
+    }
     if (mgr.bConnected && bCutSceneMode && !PartnerHudMenuOpen())
         DrawSkipVote(Canvas, mgr);
     if (!mgr.bShowDebug)

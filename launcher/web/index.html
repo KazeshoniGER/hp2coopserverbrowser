@@ -94,6 +94,10 @@
   <!-- solo: choose where to start -->
   <section id="v-solo" class="view card" hidden>
     <h2 data-i18n="menu.solo"></h2>
+    <div class="start-kind" id="soloKind">
+        <label><input type="radio" name="soloKind" value="campaign" checked> <span data-i18n="start.kind.campaign"></span></label>
+        <label><input type="radio" name="soloKind" value="custom"> <span data-i18n="start.kind.custom"></span></label>
+      </div>
     <label><span data-i18n="room.startPoint"></span>
       <select id="soloStart"></select>
     </label>
@@ -172,12 +176,24 @@
         <span id="roomLock" class="pill"></span>
       </div>
       <ul id="players" class="players"></ul>
+      <div class="start-kind" id="roomKind">
+        <label><input type="radio" name="roomKind" value="campaign" checked> <span data-i18n="start.kind.campaign"></span></label>
+        <label><input type="radio" name="roomKind" value="custom"> <span data-i18n="start.kind.custom"></span></label>
+      </div>
       <div class="row startpoint">
         <label for="startSel" data-i18n="room.startPoint"></label>
         <select id="startSel"></select>
         <span id="startText"></span>
       </div>
       <p id="startWarn" class="hint warn" hidden></p>
+      <div class="row revive-row">
+        <span data-i18n="room.revive"></span>
+        <div class="start-kind">
+          <label><input type="radio" name="revive" value="true" checked> <span data-i18n="room.reviveYes"></span></label>
+          <label><input type="radio" name="revive" value="false"> <span data-i18n="room.reviveNo"></span></label>
+        </div>
+      </div>
+      <p class="hint" data-i18n="room.reviveHint"></p>
       <div class="row">
         <button class="secondary" data-action="leave" data-i18n="btn.leaveLobby"></button>
         <button id="readyBtn" class="secondary" data-action="toggleReady"></button>

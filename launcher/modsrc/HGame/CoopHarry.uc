@@ -72,6 +72,55 @@ function CoopRebindAnimChannel()
     log("[HP2Coop] anim channel rebuilt: hasCast="$HarryAnimChannel.HasAnim('Cast')$" hasKnockBack="$HarryAnimChannel.HasAnim('KnockBack'));
 }
 
+// HP2 Coop Launcher: in co-op (partner on the same map) Harry does not
+// die and reload a save game: he lies unconscious until the partner revives
+// him with a spell. Solo, without a partner or in boss fights: as before.
+function KillHarry(bool bImmediateDeath)
+{
+    if (IsInState('stateCoopDowned'))
+        return;
+    if (baseBoss(BossTarget) == None && GetCoop().CanGoDown())
+    {
+        coop.OnDowned();
+        GotoState('stateCoopDowned');
+        return;
+    }
+    Super.KillHarry(bImmediateDeath);
+}
+
+function CoopRevive(float frac)
+{
+    SetHealth(Max(1, int(float(managerStatus.GetHealthPotentialCount()) * frac)));
+    GotoState('PlayerWalking');
+    PlayAnim('GetUp', 1.0, 0.1);
+}
+
+// A cutscene started while unconscious: health back, the cutscene takes
+// over the pawn (leave the unconscious state if it has not already).
+function CoopWakeForCutscene(float frac)
+{
+    SetHealth(Max(1, int(float(managerStatus.GetHealthPotentialCount()) * frac)));
+    if (IsInState('stateCoopDowned'))
+        GotoState('PlayerWalking');
+}
+
+state stateCoopDowned
+{
+    ignores TakeDamage, AltFire, Tick, Fire, DoJump;
+
+    function BeginState()
+    {
+        Velocity = vect(0,0,0);
+        Acceleration = vect(0,0,0);
+        PlayAnim('faint', 1.0, 0.2);
+    }
+
+    function PlayerMove(float DeltaTime)
+    {
+        Acceleration = vect(0,0,0);
+    }
+}
+
 event TravelPostAccept()
 {
     Super.TravelPostAccept();

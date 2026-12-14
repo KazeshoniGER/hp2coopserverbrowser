@@ -15,10 +15,14 @@ var gameTextKeys = []string{
 	"SkipVoteText", "SkipHintText",
 	"MsgWaiting", "MsgConnected", "MsgLost", "MsgDisconnected",
 	"MsgFollowing", "MsgLumos", "MsgPartnerHere", "MsgPortFailed", "MsgLeft",
+	"DownSelfText", "DownPartnerText", "ReviveText", "MsgRevivedYou", "MsgYouRevived", "MsgBothDown",
+	"DownSelfWaitText", "DownPartnerWaitText",
 }
 
 var gameTexts = map[string]map[string]string{
 	"en": {
+		"DownSelfWaitText": "You are unconscious - you get up at the next cutscene", "DownPartnerWaitText": "{name} is unconscious until the next cutscene",
+		"DownSelfText": "You are unconscious - {name} can revive you with a spell", "DownPartnerText": "{name} is unconscious - aim your wand at {name} and hold the spell", "ReviveText": "Reviving {name}... {n}%", "MsgRevivedYou": "{name} revived you", "MsgYouRevived": "You revived {name}", "MsgBothDown": "Both unconscious - restarting the level",
 		"MsgLeft":      "{name} left the game",
 		"SkipVoteText": "{name} wants to skip the cutscene ({n}/2)", "SkipHintText": "press Skip to agree",
 		"MsgWaiting": "Waiting for your partner...", "MsgConnected": "Connected with {name}",
@@ -27,6 +31,8 @@ var gameTexts = map[string]map[string]string{
 		"MsgPartnerHere": "{name} is here", "MsgPortFailed": "Co-op connection could not be opened",
 	},
 	"de": {
+		"DownSelfWaitText": "Du bist bewusstlos - du stehst bei der nächsten Zwischensequenz wieder auf", "DownPartnerWaitText": "{name} ist bis zur nächsten Zwischensequenz bewusstlos",
+		"DownSelfText": "Du bist bewusstlos - {name} kann dich mit einem Zauber wiederbeleben", "DownPartnerText": "{name} ist bewusstlos - ziel mit dem Zauberstab auf {name} und halte den Zauber", "ReviveText": "Belebe {name} wieder... {n}%", "MsgRevivedYou": "{name} hat dich wiederbelebt", "MsgYouRevived": "Du hast {name} wiederbelebt", "MsgBothDown": "Beide bewusstlos - der Level startet neu",
 		"MsgLeft":      "{name} hat das Spiel verlassen",
 		"SkipVoteText": "{name} möchte die Cutscene überspringen ({n}/2)", "SkipHintText": "zum Zustimmen Überspringen drücken",
 		"MsgWaiting": "Warte auf deinen Mitspieler...", "MsgConnected": "Verbunden mit {name}",
@@ -35,6 +41,8 @@ var gameTexts = map[string]map[string]string{
 		"MsgPartnerHere": "{name} ist da", "MsgPortFailed": "Koop-Verbindung konnte nicht geöffnet werden",
 	},
 	"fr": {
+		"DownSelfWaitText": "Tu es inconscient - tu te relèves à la prochaine cinématique", "DownPartnerWaitText": "{name} est inconscient jusqu'à la prochaine cinématique",
+		"DownSelfText": "Tu es inconscient - {name} peut te ranimer avec un sort", "DownPartnerText": "{name} est inconscient - vise {name} avec ta baguette et maintiens le sort", "ReviveText": "Réanimation de {name}... {n}%", "MsgRevivedYou": "{name} t'a ranimé", "MsgYouRevived": "Tu as ranimé {name}", "MsgBothDown": "Tous les deux inconscients - le niveau redémarre",
 		"MsgLeft":      "{name} a quitté la partie",
 		"SkipVoteText": "{name} veut passer la cinématique ({n}/2)", "SkipHintText": "appuie sur Passer pour accepter",
 		"MsgWaiting": "En attente de ton partenaire...", "MsgConnected": "Connecté avec {name}",
@@ -43,6 +51,8 @@ var gameTexts = map[string]map[string]string{
 		"MsgPartnerHere": "{name} est là", "MsgPortFailed": "Impossible d'ouvrir la connexion coop",
 	},
 	"es": {
+		"DownSelfWaitText": "Estás inconsciente - te levantas en la siguiente cinemática", "DownPartnerWaitText": "{name} está inconsciente hasta la siguiente cinemática",
+		"DownSelfText": "Estás inconsciente - {name} puede reanimarte con un hechizo", "DownPartnerText": "{name} está inconsciente - apunta a {name} con la varita y mantén el hechizo", "ReviveText": "Reanimando a {name}... {n}%", "MsgRevivedYou": "{name} te ha reanimado", "MsgYouRevived": "Has reanimado a {name}", "MsgBothDown": "Ambos inconscientes - el nivel se reinicia",
 		"MsgLeft":      "{name} ha salido de la partida",
 		"SkipVoteText": "{name} quiere saltar la escena ({n}/2)", "SkipHintText": "pulsa Saltar para aceptar",
 		"MsgWaiting": "Esperando a tu compañero...", "MsgConnected": "Conectado con {name}",
@@ -51,6 +61,8 @@ var gameTexts = map[string]map[string]string{
 		"MsgPartnerHere": "{name} está aquí", "MsgPortFailed": "No se pudo abrir la conexión cooperativa",
 	},
 	"it": {
+		"DownSelfWaitText": "Sei svenuto - ti rialzi alla prossima scena", "DownPartnerWaitText": "{name} è svenuto fino alla prossima scena",
+		"DownSelfText": "Sei svenuto - {name} può rianimarti con un incantesimo", "DownPartnerText": "{name} è svenuto - punta la bacchetta su {name} e tieni premuto l'incantesimo", "ReviveText": "Rianimo {name}... {n}%", "MsgRevivedYou": "{name} ti ha rianimato", "MsgYouRevived": "Hai rianimato {name}", "MsgBothDown": "Entrambi svenuti - il livello ricomincia",
 		"MsgLeft":      "{name} ha lasciato la partita",
 		"SkipVoteText": "{name} vuole saltare la scena ({n}/2)", "SkipHintText": "premi Salta per accettare",
 		"MsgWaiting": "In attesa del tuo compagno...", "MsgConnected": "Connesso con {name}",
@@ -59,6 +71,8 @@ var gameTexts = map[string]map[string]string{
 		"MsgPartnerHere": "{name} è qui", "MsgPortFailed": "Impossibile aprire la connessione coop",
 	},
 	"pl": {
+		"DownSelfWaitText": "Jestes nieprzytomny - wstaniesz przy nastepnej scence", "DownPartnerWaitText": "{name} jest nieprzytomny do nastepnej scenki",
+		"DownSelfText": "Jestes nieprzytomny - {name} moze cie ocucic zakleciem", "DownPartnerText": "{name} jest nieprzytomny - wyceluj w {name} rozdzka i przytrzymaj zaklecie", "ReviveText": "Cucenie {name}... {n}%", "MsgRevivedYou": "{name} cie ocucil", "MsgYouRevived": "Ocuciles {name}", "MsgBothDown": "Obaj nieprzytomni - poziom zaczyna sie od nowa",
 		"MsgLeft":      "{name} opuscil gre",
 		"SkipVoteText": "{name} chce pominac scenke ({n}/2)", "SkipHintText": "nacisnij Pomin, aby sie zgodzic",
 		"MsgWaiting": "Czekam na partnera...", "MsgConnected": "Polaczono z {name}",
@@ -67,6 +81,8 @@ var gameTexts = map[string]map[string]string{
 		"MsgPartnerHere": "{name} jest tutaj", "MsgPortFailed": "Nie udalo sie otworzyc polaczenia co-op",
 	},
 	"pt": {
+		"DownSelfWaitText": "Estás inconsciente - levantas-te na próxima cena", "DownPartnerWaitText": "{name} está inconsciente até à próxima cena",
+		"DownSelfText": "Estás inconsciente - {name} pode reanimar-te com um feitiço", "DownPartnerText": "{name} está inconsciente - aponta a varinha para {name} e mantém o feitiço", "ReviveText": "A reanimar {name}... {n}%", "MsgRevivedYou": "{name} reanimou-te", "MsgYouRevived": "Reanimaste {name}", "MsgBothDown": "Ambos inconscientes - o nível recomeça",
 		"MsgLeft":      "{name} saiu do jogo",
 		"SkipVoteText": "{name} quer pular a cena ({n}/2)", "SkipHintText": "aperte Pular para concordar",
 		"MsgWaiting": "Esperando seu parceiro...", "MsgConnected": "Conectado com {name}",
@@ -75,6 +91,8 @@ var gameTexts = map[string]map[string]string{
 		"MsgPartnerHere": "{name} está aqui", "MsgPortFailed": "Não foi possível abrir a conexão coop",
 	},
 	"nl": {
+		"DownSelfWaitText": "Je bent bewusteloos - je staat op bij de volgende tussenscène", "DownPartnerWaitText": "{name} is bewusteloos tot de volgende tussenscène",
+		"DownSelfText": "Je bent bewusteloos - {name} kan je met een spreuk reanimeren", "DownPartnerText": "{name} is bewusteloos - richt je toverstok op {name} en houd de spreuk vast", "ReviveText": "{name} reanimeren... {n}%", "MsgRevivedYou": "{name} heeft je gereanimeerd", "MsgYouRevived": "Je hebt {name} gereanimeerd", "MsgBothDown": "Allebei bewusteloos - het level begint opnieuw",
 		"MsgLeft":      "{name} heeft het spel verlaten",
 		"SkipVoteText": "{name} wil de tussenscène overslaan ({n}/2)", "SkipHintText": "druk op Overslaan om akkoord te gaan",
 		"MsgWaiting": "Wachten op je partner...", "MsgConnected": "Verbonden met {name}",

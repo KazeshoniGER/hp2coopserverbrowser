@@ -55,9 +55,25 @@ var config string SkipHintText;
 // Player-visible messages in the launcher language (written by the launcher).
 var config string MsgWaiting, MsgConnected, MsgLost, MsgDisconnected;
 var config string MsgFollowing, MsgLumos, MsgPartnerHere, MsgPortFailed, MsgLeft;
+var config string DownSelfText, DownPartnerText, ReviveText, MsgRevivedYou, MsgYouRevived, MsgBothDown;
+var config string DownSelfWaitText, DownPartnerWaitText;
+// Host's lobby choice: may the partner revive you with a spell?
+var config bool bAllowRevive;
 var bool bSkipLocal, bSkipRemote;
 var float SkipRemoteAt;
 var bool bWasInCutscene;
+
+// Unconscious / revive (co-op only)
+const REVIVE_TIME = 2.0;      // seconds the partner must hold a spell on you
+const REVIVE_HEALTH = 0.3;    // share of max health after a revive / restart
+const CUTSCENE_HEALTH = 0.5;  // share of max health when a cutscene wakes you
+var bool bDowned;             // we are unconscious
+var bool bRemoteDowned;       // the partner is unconscious
+var float ReviveCharge;       // how long we have held a spell on the partner
+var float ReviveSeenAt;
+var bool bReviveSent;
+var float ReviveSentAt;
+var float RestartAt;          // both unconscious: restart the level at this time
 var float ChapterReloadAt;
 
 var harry Player;
@@ -274,13 +290,23 @@ function DebugLog(coerce string msg)
     log("[HP2Coop] "$msg);
 }
 
+// Replaces every occurrence. The search continues after the inserted text,
+// so a value can never create new placeholders.
 static function string StrReplace(coerce string hay, coerce string needle, coerce string with)
 {
     local int i;
-    i = InStr(Caps(hay), Caps(needle));
-    if (i == -1)
+    local string done;
+
+    if (needle == "")
         return hay;
-    return Left(hay, i) $ with $ Mid(hay, i + Len(needle));
+    i = InStr(Caps(hay), Caps(needle));
+    while (i != -1)
+    {
+        done = done $ Left(hay, i) $ with;
+        hay = Mid(hay, i + Len(needle));
+        i = InStr(Caps(hay), Caps(needle));
+    }
+    return done $ hay;
 }
 
 static function int StrSplit(coerce string Text, string delim, out string parts[24])
@@ -575,6 +601,9 @@ function OnPacket(string Text)
             RHudHealth = Clamp(int(parts[18]), 0, 10000);
             RHudHealthMax = Clamp(int(parts[19]), 0, 10000);
         }
+        if (bRemoteDowned != (n >= 21 && parts[20] == "1"))
+            LogMsg(RemoteName$" unconscious: "$(n >= 21 && parts[20] == "1"));
+        bRemoteDowned = (n >= 21 && parts[20] == "1");
         RChanAnim = '';
         RChanRate = 1.0;
         bRChanLoop = false;
@@ -625,6 +654,17 @@ function OnPacket(string Text)
         bSkipRemote = true;
         SkipRemoteAt = Level.TimeSeconds;
         CheckSkip();
+    }
+    else if (parts[2] == "REVIVE")
+    {
+        // Only means something while we are unconscious.
+        if (bDowned && bAllowRevive && Player != None)
+        {
+            bDowned = false;
+            Player.CoopRevive(REVIVE_HEALTH);
+            LogMsg("revived by "$RemoteName$" (health "$MyHudHealth(false)$"/"$MyHudHealth(true)$")");
+            ShowMsg(MsgRevivedYou, RemoteName);
+        }
     }
     else if (parts[2] == "SKIPGO")
     {
@@ -918,6 +958,97 @@ function UpdatePuppet()
         Puppet.MirrorPose(None, vect(0,0,0));
     Puppet.SetTarget(RLoc, RVel, RRot, RAnim, RAnimRate,
                      RChanAnim, RChanRate, bRChanLoop, RemoteName);
+    Puppet.SetDowned(bRemoteDowned, bAllowRevive);
+}
+
+// ---------------------------------------------------------------------------
+// Unconscious / revive
+// ---------------------------------------------------------------------------
+
+function string DownedFlag()
+{
+    if (bDowned)
+        return "1";
+    return "0";
+}
+
+// Unconscious instead of dead only with a partner on the same map.
+function bool CanGoDown()
+{
+    return bConnected && Link != None && RemoteMap == MapName()
+        && Puppet != None && !Puppet.bHidden;
+}
+
+function OnDowned()
+{
+    bDowned = true;
+    LogMsg("unconscious, waiting for "$RemoteName);
+}
+
+function ReviveTick(float dt)
+{
+    // A cutscene always wakes you up (50 % health).
+    if (bDowned && InCutscene() && Player != None && RestartAt == 0)
+    {
+        bDowned = false;
+        Player.CoopWakeForCutscene(CUTSCENE_HEALTH);
+        LogMsg("woke up for the cutscene");
+    }
+    if (bDowned)
+    {
+        // Both unconscious, or the partner is gone: restart the level
+        // (last checkpoint) instead of loading a save game.
+        if (RestartAt == 0 && (bRemoteDowned || !bConnected || RemoteMap != MapName()))
+        {
+            RestartAt = Level.TimeSeconds + 2.5;
+            ShowMsg(MsgBothDown);
+        }
+        if (RestartAt > 0 && Level.TimeSeconds >= RestartAt && Player != None)
+        {
+            RestartAt = -1;
+            Player.SetHealth(Max(Player.iMinHealthAfterDeath, int(float(MyHudHealth(true)) * REVIVE_HEALTH)));
+            Player.ConsoleCommand("RestartLevel");
+        }
+        return;
+    }
+    if (!bRemoteDowned)
+    {
+        ReviveCharge = 0;
+        bReviveSent = false;
+        return;
+    }
+    if (bReviveSent)
+    {
+        // resend until the partner reports being up again (lost packets)
+        if (Level.TimeSeconds - ReviveSentAt > 0.5)
+        {
+            ReviveSentAt = Level.TimeSeconds;
+            Link.SendTo(PROTO$"|REVIVE");
+        }
+        return;
+    }
+    // Holding a spell locked on the unconscious partner charges the revive.
+    if (bAllowRevive && Player != None && Puppet != None && Player.SpellCursor != None
+        && Player.SpellCursor.aCurrentTarget == Puppet)
+    {
+        ReviveCharge += dt;
+        ReviveSeenAt = Level.TimeSeconds;
+        if (ReviveCharge >= REVIVE_TIME)
+        {
+            bReviveSent = true;
+            ReviveSentAt = Level.TimeSeconds;
+            Link.SendTo(PROTO$"|REVIVE");
+            LogMsg("revived "$RemoteName);
+            ShowMsg(MsgYouRevived, RemoteName);
+        }
+    }
+    else if (Level.TimeSeconds - ReviveSeenAt > 0.3)
+        ReviveCharge = 0;
+}
+
+function int RevivePercent()
+{
+    return Clamp(int(ReviveCharge * 100.0 / REVIVE_TIME), 0, 100);
 }
 
 // A free spot next to the local player: right side, else left side, else
@@ -957,6 +1088,8 @@ function HidePuppet()
 
 event Tick(float dt)
 {
+    if (bConnected || bDowned)
+        ReviveTick(dt);
     WandProp = class'CoopCharacters'.static.UpdateWandProp(Player, WandProp, MyChar(), true, InCutscene());
     if (Puppet != None && Puppet.MirrorOf != None)
     {
@@ -1107,7 +1240,8 @@ function SendState()
         $"|"$chanRate
         $"|"$chanLoop
         $"|"$MyHudHealth(false)
-        $"|"$MyHudHealth(true);
+        $"|"$MyHudHealth(true)
+        $"|"$DownedFlag();
 
     Link.SendTo(s);
     SentCount++;
@@ -1133,6 +1267,7 @@ event Destroyed()
 
 defaultproperties
 {
+    bAllowRevive=True
     bHidden=True
     bStasis=False
     bTickIgnoredWhenPaused=False

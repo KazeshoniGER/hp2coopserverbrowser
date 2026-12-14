@@ -128,3 +128,10 @@ button.link.danger { color: #e07070; margin-left: 8px; }
 .startpoint { align-items: center; gap: 8px; margin: 6px 0; }
 .startpoint select { flex: 1; }
 .hint.warn { color: #e0a050; }
+
+.start-kind { display: flex; gap: 18px; margin: 6px 0 10px; }
+.start-kind label { display: inline-flex; align-items: center; gap: 6px; margin: 0; white-space: nowrap; color: var(--text, inherit); cursor: pointer; }
+.start-kind input { width: auto; margin: 0; }
+.start-kind input:disabled + span { opacity: 0.45; }
+.revive-row { align-items: center; justify-content: flex-start; gap: 14px; }
+.revive-row .start-kind { margin: 0; }

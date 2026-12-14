@@ -84,6 +84,7 @@ func (a *App) routes(quit func()) http.Handler {
 	post("/api/chat", func(b map[string]string) error { return a.Chat(b["text"]) })
 	post("/api/kick", func(b map[string]string) error { return a.Kick() })
 	post("/api/startPoint", func(b map[string]string) error { return a.SetStartPoint(b["start"]) })
+	post("/api/revive", func(b map[string]string) error { return a.SetRevive(b["allow"] == "true") })
 	post("/api/solo", func(b map[string]string) error { return a.StartSolo(b["start"]) })
 	post("/api/retryModBuild", func(b map[string]string) error { mods.Retry(); return nil })
 	post("/api/clearError", func(b map[string]string) error { a.ClearError(); return nil })

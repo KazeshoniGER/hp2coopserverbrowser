@@ -13,7 +13,8 @@ No port forwarding, no IP addresses to share, no router settings.
 - Interface in English (default), German, French, Spanish, Italian, Polish, Portuguese and Dutch. The choice is saved locally.
 - The game's text follows the launcher language if your copy of the game has that text (otherwise English, then its installed language). Voices always stay in the language your copy has, so none go missing (e.g. English text with German voices).
 - Harry's shouts (spells, hits, jumps) are pitched to match the character: girl, woman or man (the engine's own pitch, no extra sound files).
-- Solo can start a new game, at a chapter, or on a custom map from the game's Maps folder.
+- Solo and the lobby host pick the start with two buttons: Campaign (new game, chapters) or Custom map (extra maps in the game's Maps folder).
+- At 0 health in co-op you lie unconscious instead of loading a save game. The host decides in the lobby whether the partner can revive you by holding a spell on you (you get up with 30 % health); otherwise, and in any case at the next cutscene, you get up with 50 %. Both unconscious: the level restarts. Solo and boss fights work as in the original game.
 
 > **Character choice:** the selection is already shared in the lobby. Showing the chosen character in-game will come with a later mod update.
 
