@@ -122,6 +122,9 @@ func retargetData(harryPSK, harryPSA, charPSK string) (psk, psa []byte, mats int
 		if n == "REFSKELT" {
 			body, count = bones, c.count+len(add)
 		}
+		if n == "FACE0000" {
+			body, count = withoutProps(char, body, c.size)
+		}
 		psk = append(psk, chunkHeader(n, c.flags, c.size, count)...)
 		psk = append(psk, body...)
 	}
@@ -144,6 +147,14 @@ func retargetData(harryPSK, harryPSA, charPSK string) (psk, psa []byte, mats int
 		scale    float64
 		ownQ     quat
 	}
+	meshName := strings.TrimSuffix(filepath.Base(charPSK), ".psk")
+	var idle map[string]bonePose
+	if ownHead(meshName) {
+		own := filepath.Join(filepath.Dir(harryPSA), strings.TrimSuffix(meshName, "Mesh")+"Anims.psa")
+		if idle, err = idlePose(own); err != nil {
+			return nil, nil, 0, err
+		}
+	}
 	fixes := make([]fix, bn.count)
 	for b := 0; b < bn.count; b++ {
 		p := bn.off + b*bn.size
@@ -157,7 +168,10 @@ func retargetData(harryPSK, harryPSA, charPSK string) (psk, psa []byte, mats int
 			fixes[b] = fix{mode: 2, scale: legRatio}
 		case ln == "weaponright" || ln == "weaponleft":
 			fixes[b] = fix{mode: 2, scale: armRatio}
-		case faceBone(n):
+		case idle != nil && headBone(ln) && idle[ln] != (bonePose{}):
+			// the character's own idle pose (OwnHead)
+			fixes[b] = fix{mode: 3, own: idle[ln].p, ownQ: idle[ln].q}
+		case faceBone(n) || turnedFace(harry, char, n):
 			// Harry's mouth movements open other faces wide:
 			// the mouth stays as the model was made (closed).
 			if ci, ok := char.has(n); ok {
@@ -175,10 +189,10 @@ func retargetData(harryPSK, harryPSA, charPSK string) (psk, psa []byte, mats int
 	copy(out, anim)
 	for k := 0; k < keys.count; k++ {
 		f := fixes[k%bn.count]
+		o := keys.off + k*keys.size
 		if f.mode == 0 {
 			continue
 		}
-		o := keys.off + k*keys.size
 		pos := v3{f32(out, o), f32(out, o+4), f32(out, o+8)}
 		if f.mode == 3 {
 			for i := 0; i < 3; i++ {
@@ -210,6 +224,8 @@ func retargetData(harryPSK, harryPSA, charPSK string) (psk, psa []byte, mats int
 // uniqueBoneNames: some models (Snape, Lucius, Lockhart) name the end
 // point of a chain like the bone itself (two "bip01 Head"). Animations find
 // bones by name, so the later one is renamed "<name>Nub", as on Harry.
+// Some biped skeletons carry their own name instead of "bip01" (the Bloody
+// Baron: "BARON", "BARON Pelvis"...): renamed to Harry's names.
 func uniqueBoneNames(data []byte) []byte {
 	out := make([]byte, len(data))
 	copy(out, data)
@@ -217,14 +233,38 @@ func uniqueBoneNames(data []byte) []byte {
 	if !ok || c.size < 120 {
 		return out
 	}
-	seen := map[string]bool{}
-	for i := 0; i < c.count; i++ {
+	boneName := func(i int) string {
 		p := c.off + i*c.size
 		n := string(out[p : p+64])
 		if k := strings.IndexByte(n, 0); k >= 0 {
 			n = n[:k]
 		}
-		n = strings.TrimSpace(n)
+		return strings.TrimSpace(n)
+	}
+	// own biped prefix: root "X" with "X Pelvis" and no "bip01" bones
+	prefix := ""
+	if root := boneName(0); root != "" && !strings.EqualFold(root, "bip01") && !strings.Contains(root, " ") {
+		hasPelvis, hasBip := false, false
+		for i := 0; i < c.count; i++ {
+			ln := strings.ToLower(boneName(i))
+			hasPelvis = hasPelvis || ln == strings.ToLower(root)+" pelvis"
+			hasBip = hasBip || strings.HasPrefix(ln, "bip01")
+		}
+		if hasPelvis && !hasBip {
+			prefix = root
+		}
+	}
+	seen := map[string]bool{}
+	for i := 0; i < c.count; i++ {
+		p := c.off + i*c.size
+		n := boneName(i)
+		if prefix != "" {
+			if strings.EqualFold(n, prefix) {
+				n = "bip01"
+			} else if len(n) > len(prefix) && strings.EqualFold(n[:len(prefix)+1], prefix+" ") {
+				n = "bip01 " + n[len(prefix)+1:]
+			}
+		}
 		for k := 0; seen[strings.ToLower(n)]; k++ {
 			if k == 0 {
 				n += "Nub"
@@ -270,4 +310,135 @@ func retargetUC(name string, tex []int) string {
 		fmt.Fprintf(&b, "#exec MESHMAP SETTEXTURE MESHMAP=%sMesh NUM=%d TEXTURE=%sTex%d\n", name, i, name, i)
 	}
 	return b.String()
+}
+
+// propBone: bones of objects a character carries in the story (Filch's
+// broom). Played as a character, the object is left out.
+func propBone(name string) bool {
+	return strings.Contains(strings.ToLower(name), "broom")
+}
+
+// withoutProps drops the triangles whose three points all hang mostly on a
+// prop bone. Only the playable copy changes; the game's own model stays.
+func withoutProps(char *skeleton, faces []byte, size int) ([]byte, int) {
+	ch := char.ch
+	ww, rw := ch["VTXW0000"], ch["RAWWEIGHTS"]
+	if size < 6 || ww.size < 4 || rw.size < 12 {
+		return faces, len(faces) / size
+	}
+	best := map[int32]struct {
+		w float64
+		b int32
+	}{}
+	for i := 0; i < rw.count; i++ {
+		o := rw.off + i*rw.size
+		w := f32(char.data, o)
+		pt := int32(binary.LittleEndian.Uint32(char.data[o+4:]))
+		b := int32(binary.LittleEndian.Uint32(char.data[o+8:]))
+		if cur, ok := best[pt]; !ok || w > cur.w {
+			best[pt] = struct {
+				w float64
+				b int32
+			}{w, b}
+		}
+	}
+	onProp := func(wedge int) bool {
+		if wedge >= ww.count {
+			return false
+		}
+		pt := int32(binary.LittleEndian.Uint32(char.data[ww.off+wedge*ww.size:]) & 0xffff)
+		b, ok := best[pt]
+		return ok && int(b.b) < len(char.names) && propBone(char.names[b.b])
+	}
+	out := make([]byte, 0, len(faces))
+	for i := 0; i+size <= len(faces); i += size {
+		f := faces[i : i+size]
+		if onProp(int(binary.LittleEndian.Uint16(f))) && onProp(int(binary.LittleEndian.Uint16(f[2:]))) &&
+			onProp(int(binary.LittleEndian.Uint16(f[4:]))) {
+			continue
+		}
+		out = append(out, f...)
+	}
+	return out, len(out) / size
+}
+
+// turnedFace: an eye or brow bone whose rest pose is turned far away from
+// Harry's (Dobby's face is built lying on its side). Harry's blinks would
+// pull such a face inwards: it keeps its own rest pose.
+func turnedFace(harry, char *skeleton, name string) bool {
+	n := strings.ToLower(name)
+	if !strings.HasPrefix(n, "eye") && !strings.HasPrefix(n, "brow") {
+		return false
+	}
+	hi, ok1 := harry.has(name)
+	ci, ok2 := char.has(name)
+	if !ok1 || !ok2 {
+		return false
+	}
+	hr, cr := harry.ch["REFSKELT"], char.ch["REFSKELT"]
+	var dot float64
+	for k := 0; k < 4; k++ {
+		dot += float64(f32(harry.data, hr.off+hi*hr.size+76+4*k)) * float64(f32(char.data, cr.off+ci*cr.size+76+4*k))
+	}
+	return math.Abs(dot) < math.Cos(30*math.Pi/360) // more than 30 degrees apart
+}
+
+// headBone: neck, head and face (for OwnHead).
+func headBone(ln string) bool {
+	if ln == "bip01 neck" || ln == "bip01 head" {
+		return true
+	}
+	for _, p := range []string{"face", "eye", "brow", "mouth", "jaw", "leftcorner", "rtcorner", "upperlip"} {
+		if strings.HasPrefix(ln, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// idlePose reads the first frame of the sequence Idle (or the first one)
+// of an animation set: local pose per lower-case bone name, a repeated
+// name counted like uniqueBoneNames ("<name>nub").
+func idlePose(psa string) (map[string]bonePose, error) {
+	b, err := os.ReadFile(psa)
+	if err != nil {
+		return nil, err
+	}
+	ch := readChunks(b)
+	bn, info, keys := ch["BONENAMES"], ch["ANIMINFO"], ch["ANIMKEYS"]
+	if bn.size != 120 || keys.size != 32 || info.size < 168 || bn.count == 0 || info.count == 0 {
+		return nil, fmt.Errorf("%s: unexpected layout", filepath.Base(psa))
+	}
+	seq := 0
+	for i := 0; i < info.count; i++ {
+		o := info.off + i*info.size
+		n := string(b[o : o+64])
+		if k := strings.IndexByte(n, 0); k >= 0 {
+			n = n[:k]
+		}
+		if strings.EqualFold(n, "idle") {
+			seq = i
+			break
+		}
+	}
+	first := int(int32(binary.LittleEndian.Uint32(b[info.off+seq*info.size+160:])))
+	out := map[string]bonePose{}
+	for i := 0; i < bn.count; i++ {
+		o := bn.off + i*bn.size
+		n := string(b[o : o+64])
+		if k := strings.IndexByte(n, 0); k >= 0 {
+			n = n[:k]
+		}
+		n = strings.ToLower(strings.TrimSpace(n))
+		if _, dup := out[n]; dup {
+			n += "nub"
+		}
+		k := keys.off + (first*bn.count+i)*keys.size
+		if k+keys.size > len(b) {
+			return nil, fmt.Errorf("%s: short", filepath.Base(psa))
+		}
+		out[n] = bonePose{p: v3{f32(b, k), f32(b, k+4), f32(b, k+8)},
+			q: quat{f32(b, k+12), f32(b, k+16), f32(b, k+20), f32(b, k+24)}}
+	}
+	return out, nil
 }

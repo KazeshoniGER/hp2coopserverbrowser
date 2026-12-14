@@ -45,7 +45,7 @@ func modelsStamp(gameRoot string) (string, string) {
 	if err != nil {
 		return "", ""
 	}
-	stamp := fmt.Sprintf("v2|%s|%d|%d", p, fi.Size(), fi.ModTime().Unix())
+	stamp := fmt.Sprintf("v3|%s|%d|%d", p, fi.Size(), fi.ModTime().Unix())
 	for _, pkg := range extraPackages() {
 		if fi, err := os.Stat(filepath.Join(gameRoot, "System", pkg+".u")); err == nil {
 			stamp += fmt.Sprintf("|%s|%d|%d", pkg, fi.Size(), fi.ModTime().Unix())
@@ -141,10 +141,16 @@ func exportTextures(gameRoot string) error {
 	if err := runUCC(sys, ucc, "batchexport", "HPModels.u", "animation", "psa", animDir); err != nil {
 		log.Printf("preview: animations: %v", err)
 	}
-	// Only Harry's are used; the others would take about 150 MB.
+	// Only Harry's (and the own head poses, characters.go) are used; the
+	// others would take about 150 MB.
+	keep := append([]string{"skHarryAnims.psa"}, ownHeadAnims()...)
 	if others, err := os.ReadDir(animDir); err == nil {
 		for _, e := range others {
-			if !strings.EqualFold(e.Name(), "skHarryAnims.psa") {
+			kept := false
+			for _, k := range keep {
+				kept = kept || strings.EqualFold(e.Name(), k)
+			}
+			if !kept {
 				_ = os.Remove(filepath.Join(animDir, e.Name()))
 			}
 		}

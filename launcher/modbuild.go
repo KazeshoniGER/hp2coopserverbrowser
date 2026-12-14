@@ -501,6 +501,11 @@ func characterListUC() ([]byte, error) {
 			pkg = "HPModels"
 		}
 		mesh := c.Mesh
+		if c.OwnSkeleton && !retargeted[c.ID] {
+			// not in the game's list: whoever picks it plays Harry
+			log.Printf("character %s left out: no own skeleton", c.ID)
+			continue
+		}
 		if retargeted[c.ID] {
 			// own lengths: drawn at its own size, no lift needed
 			pkg, mesh, height = draconiaPkg, retargetName(c.Mesh)+"Mesh", 42

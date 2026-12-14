@@ -25,6 +25,13 @@ type charDef struct {
 	// Voice: how Harry's shouts (spells, hits, jumps) are pitched for this
 	// character: boy (default, unchanged), girl, woman or man.
 	Voice string `json:"voice"`
+	// OwnSkeleton: Harry's animations break this model's bones; it is
+	// offered only when its own skeleton was built (retarget.go).
+	OwnSkeleton bool `json:"ownSkeleton"`
+	// OwnHead: neck, head and face hold the pose of the character's own
+	// idle animation from the game (<mesh>Anims, sequence Idle) instead of
+	// following Harry's; for heads built very differently (Dobby).
+	OwnHead bool `json:"ownHead"`
 }
 
 // Character is what the UI gets.
@@ -55,6 +62,29 @@ func mustLoadCharacters() []charDef {
 		panic("characters.json: " + err.Error())
 	}
 	return f.Characters
+}
+
+// ownHeadAnims: the file names of the own animation sets the characters
+// with OwnHead need (kept next to Harry's in the preview export).
+func ownHeadAnims() []string {
+	var out []string
+	for _, c := range charDefs {
+		if c.OwnHead {
+			out = append(out, strings.TrimSuffix(c.Mesh, "Mesh")+"Anims.psa")
+		}
+	}
+	return out
+}
+
+// ownHead tells whether the character with this model keeps its own head
+// pose (charDef.OwnHead).
+func ownHead(mesh string) bool {
+	for _, c := range charDefs {
+		if strings.EqualFold(c.Mesh, mesh) {
+			return c.OwnHead
+		}
+	}
+	return false
 }
 
 func findChar(id string) *charDef {
