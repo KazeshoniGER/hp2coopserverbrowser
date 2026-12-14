@@ -9,6 +9,12 @@ class CoopExtHud extends Object;
 var HPHud Hud;
 var Texture BoltBorder, BoltInside;
 
+// Our messages ("... revived you", "Connected with ...") in the middle of
+// the screen: the newest two, 4 s each (game time).
+const MSG_TIME = 4.0;
+var string Msg[2];
+var float MsgAt[2];
+
 function Draw(Canvas Canvas, HPHud h, CoopManager mgr)
 {
     Hud = h;
@@ -24,6 +30,8 @@ function Draw(Canvas Canvas, HPHud h, CoopManager mgr)
     }
     if (mgr.bConnected && Hud.bCutSceneMode && !PartnerHudMenuOpen())
         DrawSkipVote(Canvas, mgr);
+    if (!PartnerHudMenuOpen())
+        DrawMessages(Canvas, mgr);
     Hud = None;   // no actor reference kept between frames
 }
 
@@ -177,21 +185,25 @@ function DrawReviveInfo(Canvas Canvas, CoopManager mgr)
     local string s;
     local float xl, yl;
     local Font f;
+    local CoopExtRevive rv;
 
+    if (CoopExtMain(mgr.Ext) == None)
+        return;
+    rv = CoopExtMain(mgr.Ext).Revive;
     if (mgr.PendingCut != None)
         s = mgr.CutWaitSelfText;
     else if (mgr.bDowned && mgr.bAllowRevive)
-        s = mgr.DownSelfText;
+        s = rv.DownSelfText;
     else if (mgr.bDowned)
-        s = mgr.DownSelfWaitText;
-    else if (mgr.bRemoteDowned && mgr.bReviveCharged && mgr.IsReviveAiming())
-        s = mgr.ReviveReadyText;
-    else if (mgr.bRemoteDowned && !mgr.bReviveCharged && mgr.ReviveCharge > 0)
-        s = class'CoopManager'.static.StrReplace(mgr.ReviveText, "{n}", mgr.RevivePercent());
+        s = rv.DownSelfWaitText;
+    else if (mgr.bRemoteDowned && rv.bReviveCharged && rv.IsReviveAiming())
+        s = rv.ReviveReadyText;
+    else if (mgr.bRemoteDowned && !rv.bReviveCharged && rv.ReviveCharge > 0)
+        s = class'CoopManager'.static.StrReplace(rv.ReviveText, "{n}", rv.RevivePercent());
     else if (mgr.bRemoteDowned && mgr.bAllowRevive)
-        s = mgr.DownPartnerText;
+        s = rv.DownPartnerText;
     else if (mgr.bRemoteDowned)
-        s = mgr.DownPartnerWaitText;
+        s = rv.DownPartnerWaitText;
     else if (mgr.PartnerWaiting())
         s = mgr.CutWaitPartnerText;
     if (s == "")
@@ -226,3 +238,43 @@ function bool PartnerHudMenuOpen()
     book = HPConsole(PlayerPawn(Hud.Owner).Player.Console).menuBook;
     return book != None && book.bIsOpen;
 }
+
+function AddMessage(string s, float now)
+{
+    Msg[1] = Msg[0];
+    MsgAt[1] = MsgAt[0];
+    Msg[0] = s;
+    MsgAt[0] = now;
+}
+
+function DrawMessages(Canvas Canvas, CoopManager mgr)
+{
+    local int i;
+    local float xl, yl, y, age;
+    local Font f;
+
+    f = CoopFont(Canvas);
+    if (f == None)
+        return;
+    Canvas.Font = f;
+    y = Canvas.ClipY * 0.60;
+    for (i = 0; i < 2; i++)
+    {
+        age = mgr.Level.TimeSeconds - MsgAt[i];
+        if (Msg[i] == "" || age < 0 || age > MSG_TIME)
+            continue;
+        Canvas.StrLen(Msg[i], xl, yl);
+        Canvas.DrawColor.R = 0;
+        Canvas.DrawColor.G = 0;
+        Canvas.DrawColor.B = 0;
+        Canvas.SetPos((Canvas.ClipX - xl) / 2 + 1, y + 1);
+        Canvas.DrawText(Msg[i], false);
+        Canvas.DrawColor.R = 255;
+        Canvas.DrawColor.G = 230;
+        Canvas.DrawColor.B = 160;
+        Canvas.SetPos((Canvas.ClipX - xl) / 2, y);
+        Canvas.DrawText(Msg[i], false);
+        y -= yl + 2;
+    }
+}
+

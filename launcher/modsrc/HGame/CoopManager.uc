@@ -57,8 +57,7 @@ var bool bChapterReload;
 // into HP2Coop.<lang> of this sandbox (HP2Coop.int is the engine fallback).
 var string MsgWaiting, MsgConnected, MsgLost, MsgDisconnected;
 var string MsgFollowing, MsgLumos, MsgPartnerHere, MsgPortFailed, MsgLeft;
-var string DownSelfText, DownPartnerText, ReviveText, MsgRevivedYou, MsgYouRevived, MsgBothDown;
-var string DownSelfWaitText, DownPartnerWaitText, ReviveReadyText;
+var string MsgBothDown;
 // Our own package HP2CoopExt.u (see CoopExt). Transient: never saved, so a
 // save game does not depend on it; it is loaded again after a load.
 var transient CoopExt Ext;
@@ -85,14 +84,10 @@ var float PartnerWaitAt;
 var string CutWaitSelfText, CutWaitPartnerText;
 
 // Unconscious / revive (co-op only)
-const REVIVE_TIME = 4.0;      // seconds the partner must hold a spell on you
 const REVIVE_HEALTH = 0.3;    // share of max health after a revive / restart
 const CUTSCENE_HEALTH = 0.5;  // ... when a cutscene wakes you and reviving is off
 var bool bDowned;             // we are unconscious
 var bool bRemoteDowned;       // the partner is unconscious
-var float ReviveCharge;       // how long we have held a spell on the partner
-var float ReviveSeenAt;
-var bool bReviveCharged;      // fully charged: the next spell that hits revives
 var float CutWakeSentAt;
 var float CutWakeAt;          // partner's cutscene started while we are down
 // Shared saves: every save is made in both games (see SaveTick), so that
@@ -100,8 +95,6 @@ var float CutWakeAt;          // partner's cutscene started while we are down
 var bool bSaveFromPeer;       // the save we make now is the partner's
 var bool bSavePending;        // make a save as soon as it is safe
 var bool bRelinkLocal;        // new level or loaded save: link the anims again
-var bool bReviveSent;
-var float ReviveSentAt;
 var float RestartAt;          // both unconscious: restart the level at this time
 var float ChapterReloadAt;
 
@@ -179,15 +172,7 @@ function LoadTexts()
     MsgPartnerHere = Text("MsgPartnerHere");
     MsgPortFailed = Text("MsgPortFailed");
     MsgLeft = Text("MsgLeft");
-    DownSelfText = Text("DownSelfText");
-    DownPartnerText = Text("DownPartnerText");
-    ReviveText = Text("ReviveText");
-    MsgRevivedYou = Text("MsgRevivedYou");
-    MsgYouRevived = Text("MsgYouRevived");
     MsgBothDown = Text("MsgBothDown");
-    DownSelfWaitText = Text("DownSelfWaitText");
-    DownPartnerWaitText = Text("DownPartnerWaitText");
-    ReviveReadyText = Text("ReviveReadyText");
     MsgVersion = Text("MsgVersion");
     CutWaitSelfText = Text("CutWaitSelfText");
     CutWaitPartnerText = Text("CutWaitPartnerText");
@@ -385,6 +370,9 @@ function ShowMsg(string tmpl, optional string nm, optional string mp)
     tmpl = StrReplace(tmpl, "{map}", mp);
     tmpl = StrReplace(tmpl, "{name}", nm);
     LogMsg(tmpl);
+    // readable in the middle of the screen (HP2CoopExt), else the console line
+    if (GetExt() != None && Ext.ShowMessage(tmpl))
+        return;
     if (Player != None)
         Player.ClientMessage(tmpl);
 }
@@ -508,9 +496,6 @@ function ResetSituation()
     bDowned = false;
     bRemoteDowned = false;
     RestartAt = 0;
-    ReviveCharge = 0;
-    bReviveCharged = false;
-    bReviveSent = false;
     CutWakeAt = 0;
     PendingCut = None;
     DeferredCut = None;
@@ -846,17 +831,6 @@ function OnPacket(string Text)
         // partner.
         if (bDowned && CutWakeAt == 0)
             CutWakeAt = Level.TimeSeconds;
-    }
-    else if (parts[2] == "REVIVE")
-    {
-        // Only means something while we are unconscious.
-        if (bDowned && bAllowRevive && Player != None)
-        {
-            bDowned = false;
-            Player.CoopRevive(REVIVE_HEALTH);
-            LogMsg("revived by "$RemoteName$" (health "$MyHudHealth(false)$"/"$MyHudHealth(true)$")");
-            ShowMsg(MsgRevivedYou, RemoteName);
-        }
     }
     else if (parts[2] == "BYE")
     {
@@ -1380,10 +1354,11 @@ function string DownedFlag()
     return "0";
 }
 
-// Unconscious instead of dead only with a partner on the same map.
+// Unconscious instead of dead only with a partner on the same map, and only
+// with HP2CoopExt (it does the reviving).
 function bool CanGoDown()
 {
-    return bConnected && Link != None && RemoteMap == MapName()
+    return bConnected && Link != None && RemoteMap == MapName() && GetExt() != None
         && Puppet != None && !Puppet.bHidden;
 }
 
@@ -1447,51 +1422,9 @@ function ReviveTick(float dt)
         }
         return;
     }
-    if (!bRemoteDowned)
-    {
-        ReviveCharge = 0;
-        bReviveCharged = false;
-        bReviveSent = false;
-        return;
-    }
-    if (bReviveSent)
-    {
-        // resend until the partner reports being up again (lost packets)
-        if (Level.TimeSeconds - ReviveSentAt > 0.5)
-        {
-            ReviveSentAt = Level.TimeSeconds;
-            Link.SendTo(PROTO$"|REVIVE");
-        }
-        return;
-    }
-    // Holding a spell locked on the unconscious partner charges the revive;
-    // released when full, the spell flies and revives when it hits
-    // (CoopPuppet.Touch -> SpellHitPuppet).
-    if (bAllowRevive && Player != None && Puppet != None && Player.SpellCursor != None
-        && Player.SpellCursor.aCurrentTarget == Puppet)
-    {
-        // aiming again after losing the target: charge from 0 again
-        if (Level.TimeSeconds - ReviveSeenAt > 0.3)
-        {
-            bReviveCharged = false;
-            ReviveCharge = 0;
-        }
-        ReviveCharge = FMin(ReviveCharge + dt, REVIVE_TIME);
-        ReviveSeenAt = Level.TimeSeconds;
-        if (ReviveCharge >= REVIVE_TIME)
-            bReviveCharged = true;
-    }
-    else if (bReviveCharged)
-    {
-        // released: give the spell time to fly
-        if (Level.TimeSeconds - ReviveSeenAt > 3.0)
-        {
-            bReviveCharged = false;
-            ReviveCharge = 0;
-        }
-    }
-    else if (Level.TimeSeconds - ReviveSeenAt > 0.3)
-        ReviveCharge = 0;
+    // reviving the unconscious partner with a spell: HP2CoopExt
+    if (GetExt() != None)
+        Ext.ReviveTick(dt);
 }
 
 // Sends one message of ours to the partner (PROTO|body).
@@ -1550,25 +1483,23 @@ function SaveTick()
     LogMsg("saved (shared save)");
 }
 
-// A spell touched the unconscious partner.
+// A spell touched the unconscious partner (CoopPuppet / CoopHarry).
 function SpellHitPuppet()
 {
-    if (!bReviveCharged || bReviveSent || !bRemoteDowned)
-        return;
-    bReviveCharged = false;
-    ReviveCharge = 0;
-    bReviveSent = true;
-    ReviveSentAt = Level.TimeSeconds;
-    Link.SendTo(PROTO$"|REVIVE");
-    LogMsg("revived "$RemoteName);
-    ShowMsg(MsgYouRevived, RemoteName);
+    if (GetExt() != None)
+        Ext.SpellHitPuppet();
 }
 
 // No incantation when casting at the unconscious partner.
 function bool IsReviveCast()
 {
-    return bRemoteDowned && Puppet != None && Player != None && Player.SpellCursor != None
-        && Player.SpellCursor.aCurrentTarget == Puppet;
+    return GetExt() != None && Ext.IsReviveCast();
+}
+
+// Health share after a revive by the partner.
+function float ReviveHealth()
+{
+    return REVIVE_HEALTH;
 }
 
 // Woken by a cutscene: like a revive when reviving is on (the partner could
@@ -1578,17 +1509,6 @@ function float CutsceneWakeHealth()
     if (bAllowRevive)
         return REVIVE_HEALTH;
     return CUTSCENE_HEALTH;
-}
-
-// Still aiming at the unconscious partner (for the HUD).
-function bool IsReviveAiming()
-{
-    return Level.TimeSeconds - ReviveSeenAt < 0.2;
-}
-
-function int RevivePercent()
-{
-    return Clamp(int(ReviveCharge * 100.0 / REVIVE_TIME), 0, 100);
 }
 
 // A free spot next to the local player (see SpotBeside).

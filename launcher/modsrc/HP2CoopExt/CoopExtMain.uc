@@ -12,6 +12,7 @@ var CoopExtHud HudParts;
 var CoopExtUnstuck Unstuck;
 var CoopExtMenu Menu;
 var CoopExtSkip Skip;
+var CoopExtRevive Revive;
 
 function string Describe()
 {
@@ -59,6 +60,8 @@ function Init(CoopManager m)
     Menu.Init(m, Unstuck);
     Skip = new class'CoopExtSkip';
     Skip.Init(m);
+    Revive = new class'CoopExtRevive';
+    Revive.Init(m);
 }
 
 function Tick(float dt)
@@ -71,11 +74,12 @@ function LevelReset()
 {
     Unstuck.LevelReset();
     Skip.LevelReset();
+    Revive.LevelReset();
 }
 
 function bool PeerMessage(out string parts[24], int n)
 {
-    return Unstuck.PeerMessage(parts, n) || Skip.PeerMessage(parts, n);
+    return Unstuck.PeerMessage(parts, n) || Skip.PeerMessage(parts, n) || Revive.PeerMessage(parts, n);
 }
 
 function SkipPressed()
@@ -101,5 +105,28 @@ function MenuPaintCount(FEInGamePage P, Canvas C, float fScaleFactor)
 function bool MenuNotify(FEInGamePage P, UWindowDialogControl C, int Kind)
 {
     return Menu.Notify(P, C, Kind);
+}
+
+function ReviveTick(float dt)
+{
+    Revive.Tick(dt);
+}
+
+function SpellHitPuppet()
+{
+    Revive.SpellHit();
+}
+
+function bool IsReviveCast()
+{
+    return Revive.IsReviveCast();
+}
+
+function bool ShowMessage(string s)
+{
+    if (HudParts == None)
+        HudParts = new class'CoopExtHud';
+    HudParts.AddMessage(s, Mgr.Level.TimeSeconds);
+    return true;
 }
 

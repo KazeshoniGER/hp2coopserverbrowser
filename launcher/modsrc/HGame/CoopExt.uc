@@ -90,3 +90,24 @@ function bool MenuNotify(FEInGamePage P, UWindowDialogControl C, int Kind)
 // The skip key in a co-op cutscene (CoopHarry): only the extension skips.
 function SkipPressed();
 
+// ---- reviving (the unconscious state itself stays in HGame) ----------------
+
+// Every frame while we are up and connected.
+function ReviveTick(float dt);
+
+// A spell touched the unconscious partner, or was released at it.
+function SpellHitPuppet();
+
+// Casting at the unconscious partner (no incantation then).
+function bool IsReviveCast()
+{
+    return false;
+}
+
+// A message for the player (already filled in). True if the extension shows
+// it; otherwise it goes to the console line.
+function bool ShowMessage(string s)
+{
+    return false;
+}
+
