@@ -59,3 +59,31 @@ function float VoicePitch(string id)
     return 1.0;
 }
 
+// ---- game loop and network -------------------------------------------------
+
+// Every frame of the CoopManager (also while paused).
+function Tick(float dt);
+
+// A new level or situation: forget per-level state.
+function LevelReset();
+
+// A message of ours the co-op mod does not know (protocol already checked).
+// Remote input: check every field. True if it was handled.
+function bool PeerMessage(out string parts[24], int n)
+{
+    return false;
+}
+
+// ---- ESC menu (CoopInGamePage) ---------------------------------------------
+
+function MenuTick(FEInGamePage P, float dt);
+function MenuBeforePaint(FEInGamePage P);
+function MenuPaintCount(FEInGamePage P, Canvas C, float fScaleFactor);
+
+// Kind: 1 = click, 2 = mouse enter, 3 = mouse leave. True if handled (the
+// page does nothing more with it).
+function bool MenuNotify(FEInGamePage P, UWindowDialogControl C, int Kind)
+{
+    return false;
+}
+

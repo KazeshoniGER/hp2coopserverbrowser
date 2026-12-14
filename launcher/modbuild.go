@@ -434,9 +434,6 @@ func writeHGameSources(gameRoot, src, coopSrc string, extra map[string][]byte) e
 	if err != nil {
 		return err
 	}
-	if err := writeCoopIcons(filepath.Join(outRoot, "Textures")); err != nil {
-		return err
-	}
 
 	// Stale classes from older builds would be compiled too: remove them.
 	return filepath.WalkDir(outClasses, func(p string, d fs.DirEntry, err error) error {
@@ -839,7 +836,7 @@ func writeExtSources(gameRoot string, extra map[string][]byte) error {
 			return err
 		}
 	}
-	return nil
+	return writeCoopIcons(filepath.Join(pkg, "Textures"))
 }
 
 // modUpToDate is true when HGame.u and the Draconia package were built by

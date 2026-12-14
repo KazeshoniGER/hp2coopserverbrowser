@@ -287,7 +287,7 @@ index 838be1d..876a677 100644
      // Always track the latest source address: the peer re-binds its UDP
      // socket on every map travel, so the port from the last session is dead.
 diff --git a/a/CoopManager.uc b/b/CoopManager.uc
-index fde2c92..e60949c 100644
+index fde2c92..279f4d0 100644
 --- a/a/CoopManager.uc
 +++ b/b/CoopManager.uc
 @@ -5,8 +5,8 @@
@@ -319,7 +319,7 @@ index fde2c92..e60949c 100644
  const PING_RATE = 2.0;
  const HIDE_TIMEOUT = 3.0;
  const DROP_TIMEOUT = 10.0;
-@@ -34,6 +41,91 @@ var config string PlayerName;
+@@ -34,6 +41,74 @@ var config string PlayerName;
  var config bool bSessionActive;
  var config bool bWasHost;
  var config bool bShowDebug;
@@ -343,8 +343,6 @@ index fde2c92..e60949c 100644
 +var string MsgFollowing, MsgLumos, MsgPartnerHere, MsgPortFailed, MsgLeft;
 +var string DownSelfText, DownPartnerText, ReviveText, MsgRevivedYou, MsgYouRevived, MsgBothDown;
 +var string DownSelfWaitText, DownPartnerWaitText, ReviveReadyText;
-+var string UnstuckButtonText, ToFriendButtonText, UnstuckTipText, ToFriendTipText;
-+var string MsgUnstuckNone, MsgUnstuckBlocked, MsgPartnerUnstuck, MsgPartnerToYou, MsgUnstuckWait, CooldownInfoText;
 +// Our own package HP2CoopExt.u (see CoopExt). Transient: never saved, so a
 +// save game does not depend on it; it is loaded again after a load.
 +var transient CoopExt Ext;
@@ -388,21 +386,6 @@ index fde2c92..e60949c 100644
 +// "both unconscious" can load the last save as in the solo game.
 +var bool bSaveFromPeer;       // the save we make now is the partner's
 +var bool bSavePending;        // make a save as soon as it is safe
-+// Unstuck (ESC menu): recent safe spots of ours and the partner's newest.
-+const SAFE_SPOTS = 30;
-+const SAFE_EVERY = 1.0;       // seconds between two spots
-+const SAFE_NO_HURT = 3.0;     // no spot this long after taking damage
-+const UNSTUCK_MIN_DIST = 120.0;
-+const UNSTUCK_COOLDOWN = 10.0;
-+var vector SafeLoc[30];
-+var rotator SafeRot[30];
-+var int SafeCount, SafeNext, LastHealth;
-+var float SafePollAt, LastHurtAt, SafeSentAt;
-+var float UnstuckCooldown;    // seconds left; counts on in the (paused) menu too
-+var vector PartnerSafeLoc;
-+var rotator PartnerSafeRot;
-+var string PartnerSafeMap;
-+var byte PendingUnstuck;      // 1 = unstuck, 2 = to the partner
 +var bool bRelinkLocal;        // new level or loaded save: link the anims again
 +var bool bReviveSent;
 +var float ReviveSentAt;
@@ -411,7 +394,7 @@ index fde2c92..e60949c 100644
  
  var harry Player;
  var CoopLink Link;
-@@ -44,6 +136,9 @@ var bool bIsHost;
+@@ -44,6 +119,9 @@ var bool bIsHost;
  var float LastRecvTime;
  var float SendAccum;
  var float HelloAccum;
@@ -421,7 +404,7 @@ index fde2c92..e60949c 100644
  var float PingAccum;
  var float StatsAccum;
  var int RecvCount;
-@@ -65,40 +160,330 @@ var vector RLoc;
+@@ -65,40 +143,320 @@ var vector RLoc;
  var rotator RRot;
  var vector RVel;
  var name RAnim;
@@ -477,16 +460,6 @@ index fde2c92..e60949c 100644
 +    DownSelfWaitText = Text("DownSelfWaitText");
 +    DownPartnerWaitText = Text("DownPartnerWaitText");
 +    ReviveReadyText = Text("ReviveReadyText");
-+    UnstuckButtonText = Text("UnstuckButtonText");
-+    ToFriendButtonText = Text("ToFriendButtonText");
-+    UnstuckTipText = Text("UnstuckTipText");
-+    ToFriendTipText = Text("ToFriendTipText");
-+    MsgUnstuckNone = Text("MsgUnstuckNone");
-+    MsgUnstuckBlocked = Text("MsgUnstuckBlocked");
-+    MsgPartnerUnstuck = Text("MsgPartnerUnstuck");
-+    MsgPartnerToYou = Text("MsgPartnerToYou");
-+    MsgUnstuckWait = Text("MsgUnstuckWait");
-+    CooldownInfoText = Text("CooldownInfoText");
 +    MsgVersion = Text("MsgVersion");
 +    CutWaitSelfText = Text("CutWaitSelfText");
 +    CutWaitPartnerText = Text("CutWaitPartnerText");
@@ -540,8 +513,8 @@ index fde2c92..e60949c 100644
 +    if (bMax)
 +        return Player.managerStatus.GetHealthPotentialCount();
 +    return Player.managerStatus.GetHealthCount();
- }
- 
++}
++
 +function bool InCutscene()
 +{
 +    return Player != None && HPHud(Player.myHUD) != None && HPHud(Player.myHUD).bCutSceneMode;
@@ -698,8 +671,8 @@ index fde2c92..e60949c 100644
 +        Puppet.CharId = RemoteChar;
 +    if (Puppet != None && ApplyChar(Puppet, RemoteChar))
 +        Puppet.ClearSpineChan();
-+}
-+
+ }
+ 
 +// Technical messages: log only.
  function LogMsg(coerce string msg)
  {
@@ -755,7 +728,7 @@ index fde2c92..e60949c 100644
  }
  
  static function int StrSplit(coerce string Text, string delim, out string parts[24])
-@@ -152,6 +537,12 @@ function string CurrentMapFile()
+@@ -152,6 +510,12 @@ function string CurrentMapFile()
  function OnPlayerReady()
  {
      LogMsg("ready on map "$MapName());
@@ -768,7 +741,7 @@ index fde2c92..e60949c 100644
      JustTraveledUntil = Level.TimeSeconds + TRAVEL_GUARD;
      if (bSessionActive)
      {
-@@ -163,10 +554,56 @@ function OnPlayerReady()
+@@ -163,10 +527,51 @@ function OnPlayerReady()
      }
      else
      {
@@ -814,19 +787,14 @@ index fde2c92..e60949c 100644
 +    bSkipRemote = false;
 +    bSavePending = false;
 +    bSaveFromPeer = false;
-+    SafeCount = 0;
-+    SafeNext = 0;
-+    LastHealth = -1;
-+    LastHurtAt = -100;
-+    UnstuckCooldown = 0;
-+    PartnerSafeMap = "";
-+    PendingUnstuck = 0;
++    if (Ext != None)
++        Ext.LevelReset();
 +}
 +
  function Host(optional int port)
  {
      if (port == 0)
-@@ -177,6 +614,7 @@ function Host(optional int port)
+@@ -177,6 +582,7 @@ function Host(optional int port)
      Link.Init(Self);
      bIsHost = true;
      bConnected = false;
@@ -834,7 +802,7 @@ index fde2c92..e60949c 100644
      ResetStats();
  
      if (Link.StartHost(port))
-@@ -204,6 +642,7 @@ function ConnectTo(string ip, optional int port)
+@@ -204,6 +610,7 @@ function ConnectTo(string ip, optional int port)
      Link.Init(Self);
      bIsHost = false;
      bConnected = false;
@@ -842,7 +810,7 @@ index fde2c92..e60949c 100644
      HelloAccum = 0.0;
      ResetStats();
  
-@@ -230,7 +669,7 @@ function DisconnectNow()
+@@ -230,7 +637,7 @@ function DisconnectNow()
      bSessionActive = false;
      SaveConfig();
      DisconnectLink();
@@ -851,7 +819,7 @@ index fde2c92..e60949c 100644
  }
  
  function DisconnectLink()
-@@ -241,6 +680,7 @@ function DisconnectLink()
+@@ -241,6 +648,7 @@ function DisconnectLink()
          Link = None;
      }
      bConnected = false;
@@ -859,7 +827,7 @@ index fde2c92..e60949c 100644
      HidePuppet();
  }
  
-@@ -259,20 +699,20 @@ function PrintStatus()
+@@ -259,20 +667,20 @@ function PrintStatus()
  {
      if (Link == None)
      {
@@ -884,7 +852,7 @@ index fde2c92..e60949c 100644
  }
  
  // ---------------------------------------------------------------------------
-@@ -284,6 +724,15 @@ function OnPeerFound(string addr)
+@@ -284,6 +692,15 @@ function OnPeerFound(string addr)
      LogMsg("incoming player from "$addr);
  }
  
@@ -900,7 +868,7 @@ index fde2c92..e60949c 100644
  function OnPacket(string Text)
  {
      local string parts[24];
-@@ -297,7 +746,15 @@ function OnPacket(string Text)
+@@ -297,7 +714,15 @@ function OnPacket(string Text)
      if (n < 3)
          return;
      if ((parts[0] $ "|" $ parts[1]) != PROTO)
@@ -916,7 +884,7 @@ index fde2c92..e60949c 100644
  
      LastRecvTime = Level.TimeSeconds;
      RecvCount++;
-@@ -305,22 +762,30 @@ function OnPacket(string Text)
+@@ -305,22 +730,30 @@ function OnPacket(string Text)
      if (parts[2] == "HELLO")
      {
          if (n >= 4)
@@ -954,7 +922,7 @@ index fde2c92..e60949c 100644
          }
      }
      else if (parts[2] == "PING")
-@@ -353,25 +818,35 @@ function OnPacket(string Text)
+@@ -353,25 +786,35 @@ function OnPacket(string Text)
              LogMsg("player state stream started");
          }
          RemoteMap = parts[3];
@@ -1000,7 +968,7 @@ index fde2c92..e60949c 100644
              bRChanLoop = (int(parts[17]) != 0);
          }
          UpdatePuppet();
-@@ -385,24 +860,24 @@ function OnPacket(string Text)
+@@ -385,24 +828,24 @@ function OnPacket(string Text)
      {
          if (n < 14)
              return;
@@ -1035,7 +1003,7 @@ index fde2c92..e60949c 100644
          ApplyRemotePickup(parts[3], parts[4], sloc);
      }
      else if (parts[2] == "LTRIG")
-@@ -410,10 +885,98 @@ function OnPacket(string Text)
+@@ -410,23 +853,374 @@ function OnPacket(string Text)
          if (n >= 4)
              ApplyRemoteLumosTrig(parts[3]);
      }
@@ -1052,28 +1020,6 @@ index fde2c92..e60949c 100644
 +        {
 +            LogMsg(RemoteName$" died: loading the last save");
 +            Player.CoopSoloDeath(false);
-+        }
-+    }
-+    else if (parts[2] == "SAFE")
-+    {
-+        // the partner's newest safe spot (numbers only, this map only)
-+        if (n >= 8 && parts[3] == MapName())
-+        {
-+            PartnerSafeLoc.X = PeerFloat(parts[4], 1000000);
-+            PartnerSafeLoc.Y = PeerFloat(parts[5], 1000000);
-+            PartnerSafeLoc.Z = PeerFloat(parts[6], 1000000);
-+            PartnerSafeRot.Yaw = int(parts[7]) & 65535;
-+            PartnerSafeMap = parts[3];
-+        }
-+    }
-+    else if (parts[2] == "UNSTUCK")
-+    {
-+        if (n >= 5 && parts[4] == MapName())
-+        {
-+            if (parts[3] == "1")
-+                ShowMsg(MsgPartnerToYou, RemoteName);
-+            else
-+                ShowMsg(MsgPartnerUnstuck, RemoteName);
 +        }
 +    }
 +    else if (parts[2] == "SAVEBOOK")
@@ -1134,7 +1080,13 @@ index fde2c92..e60949c 100644
          HidePuppet();
          if (!bIsHost)
              HelloAccum = 0.0;
-@@ -424,9 +987,291 @@ function OnPacket(string Text)
+     }
++    // anything else: the extension's messages (it checks every field)
++    else if (GetExt() != None)
++        Ext.PeerMessage(parts, n);
+ }
+ 
+ // ---------------------------------------------------------------------------
  // Map travel sync
  // ---------------------------------------------------------------------------
  
@@ -1427,7 +1379,7 @@ index fde2c92..e60949c 100644
          return;
      if (Caps(peerMap) == Caps(CurrentMapFile()))
          return;
-@@ -437,6 +1282,7 @@ function FollowPeerMap(string peerMap)
+@@ -437,6 +1231,7 @@ function FollowPeerMap(string peerMap)
          return;
      }
      LogMsg("following "$RemoteName$" to map "$peerMap);
@@ -1435,7 +1387,7 @@ index fde2c92..e60949c 100644
      if (Player != None)
          Player.LoadLevel(peerMap$".unr");
  }
-@@ -482,7 +1328,7 @@ function ApplyRemoteSpell(string clsPath, vector loc, rotator rrot, float charge
+@@ -482,7 +1277,7 @@ function ApplyRemoteSpell(string clsPath, vector loc, rotator rrot, float charge
      local Actor t;
      local Actor own;
  
@@ -1444,7 +1396,7 @@ index fde2c92..e60949c 100644
          return;
      c = class<baseSpell>(DynamicLoadObject(clsPath, class'Class'));
      if (c == None)
-@@ -533,7 +1379,9 @@ function ApplyRemotePickup(string aname, string clsPath, vector loc)
+@@ -533,7 +1328,9 @@ function ApplyRemotePickup(string aname, string clsPath, vector loc)
      else
      {
          // fallback: nearest pickup-able prop of the same class at that spot
@@ -1455,7 +1407,7 @@ index fde2c92..e60949c 100644
          best = None;
          bestd = 300.0;
          foreach RadiusActors(class'HProp', p, 300.0, loc)
-@@ -575,6 +1423,7 @@ function ApplyRemoteLumosTrig(string trigName)
+@@ -575,6 +1372,7 @@ function ApplyRemoteLumosTrig(string trigName)
      if (t == None || t.bFirstEventSent)
          return;
      LogMsg("lumos secret "$trigName$" activated by peer");
@@ -1463,7 +1415,7 @@ index fde2c92..e60949c 100644
      bApplyingRemote = true;
      t.bFirstEventSent = true;
      t.TriggerEvent(t.Event, t, None);
-@@ -600,6 +1449,7 @@ function UpdatePuppet()
+@@ -600,6 +1398,7 @@ function UpdatePuppet()
              LogMsg("failed to spawn puppet!");
              return;
          }
@@ -1471,7 +1423,7 @@ index fde2c92..e60949c 100644
          if (Player != None)
          {
              Puppet.SetOwner(Player);
-@@ -607,11 +1457,435 @@ function UpdatePuppet()
+@@ -607,11 +1406,276 @@ function UpdatePuppet()
          }
          else
              Puppet.PlaceFirstTime(RLoc, RRot, RLoc, RRot);
@@ -1622,170 +1574,11 @@ index fde2c92..e60949c 100644
 +        ReviveCharge = 0;
 +}
 +
-+// ---------------------------------------------------------------------------
-+// Unstuck
-+// ---------------------------------------------------------------------------
-+
-+// Remembers where we stood safely: walking on solid, unmoving ground, not
-+// in a pain or water zone, not shortly after taking damage, not in a
-+// cutscene or one of our own states. The newest is sent to the partner.
-+function SafeSpotTick()
++// Sends one message of ours to the partner (PROTO|body).
++function SendPeer(string body)
 +{
-+    local int h;
-+
-+    if (Player == None)
-+        return;
-+    h = MyHudHealth(false);
-+    if (h >= 0 && LastHealth >= 0 && h < LastHealth)
-+        LastHurtAt = Level.TimeSeconds;
-+    LastHealth = h;
-+    if (Level.TimeSeconds < SafePollAt)
-+        return;
-+    SafePollAt = Level.TimeSeconds + SAFE_EVERY;
-+    if (bDowned || InCutscene() || PendingCut != None
-+        || Player.Physics != PHYS_Walking || Player.Base == None || Mover(Player.Base) != None
-+        || Player.Region.Zone == None || Player.Region.Zone.bPainZone || Player.Region.Zone.bWaterZone
-+        || Level.TimeSeconds - LastHurtAt < SAFE_NO_HURT
-+        || !Player.IsInState('PlayerWalking'))
-+        return;
-+    SafeLoc[SafeNext] = Player.Location;
-+    SafeRot[SafeNext] = Player.Rotation;
-+    SafeNext = (SafeNext + 1) % SAFE_SPOTS;
-+    SafeCount = Min(SafeCount + 1, SAFE_SPOTS);
-+    if (bConnected && Link != None && Level.TimeSeconds - SafeSentAt >= 2.0)
-+    {
-+        SafeSentAt = Level.TimeSeconds;
-+        Link.SendTo(PROTO$"|SAFE|"$MapName()$"|"$int(Player.Location.X)$"|"$int(Player.Location.Y)$"|"$int(Player.Location.Z)$"|"$(Player.Rotation.Yaw & 65535));
-+    }
-+}
-+
-+function bool MenuShowUnstuck()
-+{
-+    return bConnected;
-+}
-+
-+function bool MenuShowToFriend()
-+{
-+    return bConnected && RemoteMap == MapName() && PartnerSafeMap == MapName();
-+}
-+
-+// From the ESC menu; done in the next frame the game runs.
-+function MenuRequest(bool bToFriend)
-+{
-+    if (bToFriend)
-+        PendingUnstuck = 2;
-+    else
-+        PendingUnstuck = 1;
-+}
-+
-+function int UnstuckCooldownLeft()
-+{
-+    if (UnstuckCooldown <= 0)
-+        return 0;
-+    return int(UnstuckCooldown + 0.99);
-+}
-+
-+// Game time while the game runs, real time from the menu while paused
-+// (CoopInGamePage), never both.
-+function CoolDown(float dt)
-+{
-+    UnstuckCooldown = FMax(0, UnstuckCooldown - dt);
-+}
-+
-+// "Unstuck - ... (cooldown 10 s) - still 7 s"
-+function string UnstuckTip(string tip)
-+{
-+    tip = tip$" ("$StrReplace(CooldownInfoText, "{n}", int(UNSTUCK_COOLDOWN))$")";
-+    if (UnstuckCooldownLeft() > 0)
-+        tip = tip$" - "$StrReplace(MsgUnstuckWait, "{n}", UnstuckCooldownLeft());
-+    return tip;
-+}
-+
-+function UnstuckTick()
-+{
-+    local bool bToFriend;
-+    local string why;
-+
-+    if (PendingUnstuck == 0)
-+        return;
-+    bToFriend = (PendingUnstuck == 2);
-+    PendingUnstuck = 0;
-+    if (Player == None)
-+        return;
-+    if (UnstuckCooldownLeft() > 0)
-+    {
-+        ShowMsg(StrReplace(MsgUnstuckWait, "{n}", UnstuckCooldownLeft()));
-+        return;
-+    }
-+    if (!bConnected)
-+        why = "not connected";
-+    else if (InCutscene() || PendingCut != None)
-+        why = "cutscene";
-+    else if (bDowned)
-+        why = "unconscious";
-+    else if (!Player.IsInState('PlayerWalking'))
-+        why = "state "$Player.GetStateName();
-+    else if (bToFriend && !MenuShowToFriend())
-+        why = "partner not on this map";
-+    else if (bToFriend && Player.BossTarget != None)
-+        why = "boss fight";
-+    if (why != "")
-+    {
-+        LogMsg("unstuck not possible: "$why);
-+        ShowMsg(MsgUnstuckBlocked);
-+        return;
-+    }
-+    if (bToFriend)
-+        ToPartnerSpot();
-+    else
-+        ToOwnSafeSpot();
-+}
-+
-+function bool PlaceAt(vector L, rotator R)
-+{
-+    if (!Player.SetLocation(L))
-+        return false;
-+    R.Pitch = 0;
-+    R.Roll = 0;
-+    Player.SetRotation(R);
-+    Player.Velocity = vect(0,0,0);
-+    Player.Acceleration = vect(0,0,0);
-+    UnstuckCooldown = UNSTUCK_COOLDOWN;
-+    return true;
-+}
-+
-+// Newest own safe spot a bit away from here (the newest may be the very
-+// place we are stuck at); an older one if that place is blocked now.
-+function ToOwnSafeSpot()
-+{
-+    local int i, k;
-+
-+    for (i = 1; i <= SafeCount; i++)
-+    {
-+        k = (SafeNext - i + SAFE_SPOTS) % SAFE_SPOTS;
-+        if (VSize(SafeLoc[k] - Player.Location) < UNSTUCK_MIN_DIST)
-+            continue;
-+        if (PlaceAt(SafeLoc[k], SafeRot[k]))
-+        {
-+            LogMsg("unstuck: back to a safe spot");
-+            if (Link != None)
-+                Link.SendTo(PROTO$"|UNSTUCK|0|"$MapName());
-+            return;
-+        }
-+    }
-+    ShowMsg(MsgUnstuckNone);
-+}
-+
-+function ToPartnerSpot()
-+{
-+    if (PlaceAt(SpotBeside(PartnerSafeLoc, PartnerSafeRot), PartnerSafeRot) || PlaceAt(PartnerSafeLoc, PartnerSafeRot))
-+    {
-+        LogMsg("unstuck: to "$RemoteName);
-+        if (Link != None)
-+            Link.SendTo(PROTO$"|UNSTUCK|1|"$MapName());
-+        return;
-+    }
-+    ShowMsg(MsgUnstuckNone);
++    if (bConnected && Link != None)
++        Link.SendTo(PROTO$"|"$body);
 +}
 +
 +function OnSoloDeath()
@@ -1907,16 +1700,14 @@ index fde2c92..e60949c 100644
  }
  
  function HidePuppet()
-@@ -626,16 +1900,58 @@ function HidePuppet()
+@@ -626,16 +1690,56 @@ function HidePuppet()
  
  event Tick(float dt)
  {
 +    SaveTick();
 +    WandSizeTick();
-+    if (Level.Pauser == "")
-+        CoolDown(dt);
-+    SafeSpotTick();
-+    UnstuckTick();
++    if (GetExt() != None)
++        Ext.Tick(dt);
 +    CutWaitTick();
 +    CutsceneSyncTick();
 +    if (bConnected || bDowned)
@@ -1968,7 +1759,7 @@ index fde2c92..e60949c 100644
              DebugLog("sent HELLO");
          }
      }
-@@ -691,7 +2007,9 @@ event Tick(float dt)
+@@ -691,7 +1795,9 @@ event Tick(float dt)
          if (Level.TimeSeconds - LastRecvTime > DROP_TIMEOUT)
          {
              LogMsg("connection to "$RemoteName$" timed out");
@@ -1978,7 +1769,7 @@ index fde2c92..e60949c 100644
              HidePuppet();
              if (!bIsHost)
                  HelloAccum = 0.0;
-@@ -739,7 +2057,10 @@ function SendState()
+@@ -739,7 +1845,10 @@ function SendState()
          $"|"$Player.Health
          $"|"$chanAnim
          $"|"$chanRate
@@ -1990,7 +1781,7 @@ index fde2c92..e60949c 100644
  
      Link.SendTo(s);
      SentCount++;
-@@ -763,6 +2084,7 @@ event Destroyed()
+@@ -763,6 +1872,7 @@ event Destroyed()
  
  defaultproperties
  {

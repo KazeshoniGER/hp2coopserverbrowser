@@ -9,6 +9,8 @@ class CoopExtMain extends CoopExt;
 const Version = "1";
 
 var CoopExtHud HudParts;
+var CoopExtUnstuck Unstuck;
+var CoopExtMenu Menu;
 
 function string Describe()
 {
@@ -45,5 +47,49 @@ function float WandScale(string id)
 function float VoicePitch(string id)
 {
     return class'CoopCharacterList'.static.VoicePitch(id);
+}
+
+function Init(CoopManager m)
+{
+    Super.Init(m);
+    Unstuck = new class'CoopExtUnstuck';
+    Unstuck.Init(m);
+    Menu = new class'CoopExtMenu';
+    Menu.Init(m, Unstuck);
+}
+
+function Tick(float dt)
+{
+    Unstuck.Tick(dt);
+}
+
+function LevelReset()
+{
+    Unstuck.LevelReset();
+}
+
+function bool PeerMessage(out string parts[24], int n)
+{
+    return Unstuck.PeerMessage(parts, n);
+}
+
+function MenuTick(FEInGamePage P, float dt)
+{
+    Menu.Tick(P, dt);
+}
+
+function MenuBeforePaint(FEInGamePage P)
+{
+    Menu.BeforePaint(P);
+}
+
+function MenuPaintCount(FEInGamePage P, Canvas C, float fScaleFactor)
+{
+    Menu.PaintCount(P, C, fScaleFactor);
+}
+
+function bool MenuNotify(FEInGamePage P, UWindowDialogControl C, int Kind)
+{
+    return Menu.Notify(P, C, Kind);
 }
 
