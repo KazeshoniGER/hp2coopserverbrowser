@@ -500,7 +500,7 @@ index 838be1d..876a677 100644
      // Always track the latest source address: the peer re-binds its UDP
      // socket on every map travel, so the port from the last session is dead.
 diff --git a/a/CoopManager.uc b/b/CoopManager.uc
-index fde2c92..060682f 100644
+index fde2c92..9ca889b 100644
 --- a/a/CoopManager.uc
 +++ b/b/CoopManager.uc
 @@ -5,8 +5,8 @@
@@ -532,7 +532,7 @@ index fde2c92..060682f 100644
  const PING_RATE = 2.0;
  const HIDE_TIMEOUT = 3.0;
  const DROP_TIMEOUT = 10.0;
-@@ -34,6 +41,87 @@ var config string PlayerName;
+@@ -34,6 +41,90 @@ var config string PlayerName;
  var config bool bSessionActive;
  var config bool bWasHost;
  var config bool bShowDebug;
@@ -558,6 +558,9 @@ index fde2c92..060682f 100644
 +var string DownSelfWaitText, DownPartnerWaitText, ReviveReadyText;
 +var string UnstuckButtonText, ToFriendButtonText, UnstuckTipText, ToFriendTipText;
 +var string MsgUnstuckNone, MsgUnstuckBlocked, MsgPartnerUnstuck, MsgPartnerToYou, MsgUnstuckWait, CooldownInfoText;
++// Our own package HP2CoopExt.u (see CoopExt). Transient: never saved, so a
++// save game does not depend on it; it is loaded again after a load.
++var transient CoopExt Ext;
 +var string MsgVersion;   // partner has another version of the mod
 +var bool bVersionWarned;
 +// Host's lobby choice: may the partner revive you with a spell?
@@ -620,7 +623,7 @@ index fde2c92..060682f 100644
  
  var harry Player;
  var CoopLink Link;
-@@ -44,6 +132,9 @@ var bool bIsHost;
+@@ -44,6 +135,9 @@ var bool bIsHost;
  var float LastRecvTime;
  var float SendAccum;
  var float HelloAccum;
@@ -630,7 +633,7 @@ index fde2c92..060682f 100644
  var float PingAccum;
  var float StatsAccum;
  var int RecvCount;
-@@ -65,40 +156,272 @@ var vector RLoc;
+@@ -65,40 +159,291 @@ var vector RLoc;
  var rotator RRot;
  var vector RVel;
  var name RAnim;
@@ -701,10 +704,29 @@ index fde2c92..060682f 100644
 +    CutWaitPartnerText = Text("CutWaitPartnerText");
 +}
 +
++// Loads HP2CoopExt.u by its fixed name. Missing or broken: plain co-op.
++function LoadExt()
++{
++    local class<CoopExt> c;
++
++    if (Ext != None)
++        return;
++    c = class<CoopExt>(DynamicLoadObject("HP2CoopExt.CoopExtMain", class'Class', true));
++    if (c == None)
++    {
++        LogMsg("extension HP2CoopExt not found - plain co-op");
++        return;
++    }
++    Ext = new c;
++    Ext.Init(self);
++    LogMsg("extension loaded: "$Ext.Describe());
++}
++
  function InitCoop(harry p)
  {
      Player = p;
 +    LoadTexts();
++    LoadExt();
      if (PlayerName == "")
          PlayerName = "Harry";
 +    if (HarryMesh == None)
@@ -712,8 +734,8 @@ index fde2c92..060682f 100644
 +    if (RemoteChar == "")
 +        RemoteChar = class'CoopCharacters'.static.Sanitize(RemoteCharacter);
 +    ApplyChapterStart();
-+}
-+
+ }
+ 
 +function int MyHudHealth(bool bMax)
 +{
 +    if (Player == None || Player.managerStatus == None)
@@ -807,8 +829,8 @@ index fde2c92..060682f 100644
 +function string MyChar()
 +{
 +    return class'CoopCharacters'.static.Sanitize(Character);
- }
- 
++}
++
 +// The wand in the hand at the chosen character's size (bigger for grown-
 +// ups); the sword and Goyle keep theirs.
 +function WandSizeTick()
@@ -906,7 +928,7 @@ index fde2c92..060682f 100644
  }
  
  static function int StrSplit(coerce string Text, string delim, out string parts[24])
-@@ -152,6 +475,12 @@ function string CurrentMapFile()
+@@ -152,6 +497,12 @@ function string CurrentMapFile()
  function OnPlayerReady()
  {
      LogMsg("ready on map "$MapName());
@@ -919,7 +941,7 @@ index fde2c92..060682f 100644
      JustTraveledUntil = Level.TimeSeconds + TRAVEL_GUARD;
      if (bSessionActive)
      {
-@@ -163,10 +492,56 @@ function OnPlayerReady()
+@@ -163,10 +514,56 @@ function OnPlayerReady()
      }
      else
      {
@@ -977,7 +999,7 @@ index fde2c92..060682f 100644
  function Host(optional int port)
  {
      if (port == 0)
-@@ -177,6 +552,7 @@ function Host(optional int port)
+@@ -177,6 +574,7 @@ function Host(optional int port)
      Link.Init(Self);
      bIsHost = true;
      bConnected = false;
@@ -985,7 +1007,7 @@ index fde2c92..060682f 100644
      ResetStats();
  
      if (Link.StartHost(port))
-@@ -204,6 +580,7 @@ function ConnectTo(string ip, optional int port)
+@@ -204,6 +602,7 @@ function ConnectTo(string ip, optional int port)
      Link.Init(Self);
      bIsHost = false;
      bConnected = false;
@@ -993,7 +1015,7 @@ index fde2c92..060682f 100644
      HelloAccum = 0.0;
      ResetStats();
  
-@@ -230,7 +607,7 @@ function DisconnectNow()
+@@ -230,7 +629,7 @@ function DisconnectNow()
      bSessionActive = false;
      SaveConfig();
      DisconnectLink();
@@ -1002,7 +1024,7 @@ index fde2c92..060682f 100644
  }
  
  function DisconnectLink()
-@@ -241,6 +618,7 @@ function DisconnectLink()
+@@ -241,6 +640,7 @@ function DisconnectLink()
          Link = None;
      }
      bConnected = false;
@@ -1010,7 +1032,7 @@ index fde2c92..060682f 100644
      HidePuppet();
  }
  
-@@ -259,20 +637,20 @@ function PrintStatus()
+@@ -259,20 +659,20 @@ function PrintStatus()
  {
      if (Link == None)
      {
@@ -1035,7 +1057,7 @@ index fde2c92..060682f 100644
  }
  
  // ---------------------------------------------------------------------------
-@@ -284,6 +662,15 @@ function OnPeerFound(string addr)
+@@ -284,6 +684,15 @@ function OnPeerFound(string addr)
      LogMsg("incoming player from "$addr);
  }
  
@@ -1051,7 +1073,7 @@ index fde2c92..060682f 100644
  function OnPacket(string Text)
  {
      local string parts[24];
-@@ -297,7 +684,15 @@ function OnPacket(string Text)
+@@ -297,7 +706,15 @@ function OnPacket(string Text)
      if (n < 3)
          return;
      if ((parts[0] $ "|" $ parts[1]) != PROTO)
@@ -1067,7 +1089,7 @@ index fde2c92..060682f 100644
  
      LastRecvTime = Level.TimeSeconds;
      RecvCount++;
-@@ -305,22 +700,30 @@ function OnPacket(string Text)
+@@ -305,22 +722,30 @@ function OnPacket(string Text)
      if (parts[2] == "HELLO")
      {
          if (n >= 4)
@@ -1105,7 +1127,7 @@ index fde2c92..060682f 100644
          }
      }
      else if (parts[2] == "PING")
-@@ -353,25 +756,35 @@ function OnPacket(string Text)
+@@ -353,25 +778,35 @@ function OnPacket(string Text)
              LogMsg("player state stream started");
          }
          RemoteMap = parts[3];
@@ -1151,7 +1173,7 @@ index fde2c92..060682f 100644
              bRChanLoop = (int(parts[17]) != 0);
          }
          UpdatePuppet();
-@@ -385,24 +798,24 @@ function OnPacket(string Text)
+@@ -385,24 +820,24 @@ function OnPacket(string Text)
      {
          if (n < 14)
              return;
@@ -1186,7 +1208,7 @@ index fde2c92..060682f 100644
          ApplyRemotePickup(parts[3], parts[4], sloc);
      }
      else if (parts[2] == "LTRIG")
-@@ -410,10 +823,98 @@ function OnPacket(string Text)
+@@ -410,10 +845,98 @@ function OnPacket(string Text)
          if (n >= 4)
              ApplyRemoteLumosTrig(parts[3]);
      }
@@ -1285,7 +1307,7 @@ index fde2c92..060682f 100644
          HidePuppet();
          if (!bIsHost)
              HelloAccum = 0.0;
-@@ -424,9 +925,291 @@ function OnPacket(string Text)
+@@ -424,9 +947,291 @@ function OnPacket(string Text)
  // Map travel sync
  // ---------------------------------------------------------------------------
  
@@ -1578,7 +1600,7 @@ index fde2c92..060682f 100644
          return;
      if (Caps(peerMap) == Caps(CurrentMapFile()))
          return;
-@@ -437,6 +1220,7 @@ function FollowPeerMap(string peerMap)
+@@ -437,6 +1242,7 @@ function FollowPeerMap(string peerMap)
          return;
      }
      LogMsg("following "$RemoteName$" to map "$peerMap);
@@ -1586,7 +1608,7 @@ index fde2c92..060682f 100644
      if (Player != None)
          Player.LoadLevel(peerMap$".unr");
  }
-@@ -482,7 +1266,7 @@ function ApplyRemoteSpell(string clsPath, vector loc, rotator rrot, float charge
+@@ -482,7 +1288,7 @@ function ApplyRemoteSpell(string clsPath, vector loc, rotator rrot, float charge
      local Actor t;
      local Actor own;
  
@@ -1595,7 +1617,7 @@ index fde2c92..060682f 100644
          return;
      c = class<baseSpell>(DynamicLoadObject(clsPath, class'Class'));
      if (c == None)
-@@ -533,7 +1317,9 @@ function ApplyRemotePickup(string aname, string clsPath, vector loc)
+@@ -533,7 +1339,9 @@ function ApplyRemotePickup(string aname, string clsPath, vector loc)
      else
      {
          // fallback: nearest pickup-able prop of the same class at that spot
@@ -1606,7 +1628,7 @@ index fde2c92..060682f 100644
          best = None;
          bestd = 300.0;
          foreach RadiusActors(class'HProp', p, 300.0, loc)
-@@ -575,6 +1361,7 @@ function ApplyRemoteLumosTrig(string trigName)
+@@ -575,6 +1383,7 @@ function ApplyRemoteLumosTrig(string trigName)
      if (t == None || t.bFirstEventSent)
          return;
      LogMsg("lumos secret "$trigName$" activated by peer");
@@ -1614,7 +1636,7 @@ index fde2c92..060682f 100644
      bApplyingRemote = true;
      t.bFirstEventSent = true;
      t.TriggerEvent(t.Event, t, None);
-@@ -603,15 +1390,440 @@ function UpdatePuppet()
+@@ -603,15 +1412,440 @@ function UpdatePuppet()
          if (Player != None)
          {
              Puppet.SetOwner(Player);
@@ -2055,7 +2077,7 @@ index fde2c92..060682f 100644
  }
  
  function HidePuppet()
-@@ -626,16 +1838,58 @@ function HidePuppet()
+@@ -626,16 +1860,58 @@ function HidePuppet()
  
  event Tick(float dt)
  {
@@ -2116,7 +2138,7 @@ index fde2c92..060682f 100644
              DebugLog("sent HELLO");
          }
      }
-@@ -691,7 +1945,9 @@ event Tick(float dt)
+@@ -691,7 +1967,9 @@ event Tick(float dt)
          if (Level.TimeSeconds - LastRecvTime > DROP_TIMEOUT)
          {
              LogMsg("connection to "$RemoteName$" timed out");
@@ -2126,7 +2148,7 @@ index fde2c92..060682f 100644
              HidePuppet();
              if (!bIsHost)
                  HelloAccum = 0.0;
-@@ -739,7 +1995,10 @@ function SendState()
+@@ -739,7 +2017,10 @@ function SendState()
          $"|"$Player.Health
          $"|"$chanAnim
          $"|"$chanRate
@@ -2138,7 +2160,7 @@ index fde2c92..060682f 100644
  
      Link.SendTo(s);
      SentCount++;
-@@ -763,6 +2022,7 @@ event Destroyed()
+@@ -763,6 +2044,7 @@ event Destroyed()
  
  defaultproperties
  {

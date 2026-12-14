@@ -63,6 +63,9 @@ var string DownSelfText, DownPartnerText, ReviveText, MsgRevivedYou, MsgYouReviv
 var string DownSelfWaitText, DownPartnerWaitText, ReviveReadyText;
 var string UnstuckButtonText, ToFriendButtonText, UnstuckTipText, ToFriendTipText;
 var string MsgUnstuckNone, MsgUnstuckBlocked, MsgPartnerUnstuck, MsgPartnerToYou, MsgUnstuckWait, CooldownInfoText;
+// Our own package HP2CoopExt.u (see CoopExt). Transient: never saved, so a
+// save game does not depend on it; it is loaded again after a load.
+var transient CoopExt Ext;
 var string MsgVersion;   // partner has another version of the mod
 var bool bVersionWarned;
 // Host's lobby choice: may the partner revive you with a spell?
@@ -223,10 +226,29 @@ function LoadTexts()
     CutWaitPartnerText = Text("CutWaitPartnerText");
 }
 
+// Loads HP2CoopExt.u by its fixed name. Missing or broken: plain co-op.
+function LoadExt()
+{
+    local class<CoopExt> c;
+
+    if (Ext != None)
+        return;
+    c = class<CoopExt>(DynamicLoadObject("HP2CoopExt.CoopExtMain", class'Class', true));
+    if (c == None)
+    {
+        LogMsg("extension HP2CoopExt not found - plain co-op");
+        return;
+    }
+    Ext = new c;
+    Ext.Init(self);
+    LogMsg("extension loaded: "$Ext.Describe());
+}
+
 function InitCoop(harry p)
 {
     Player = p;
     LoadTexts();
+    LoadExt();
     if (PlayerName == "")
         PlayerName = "Harry";
     if (HarryMesh == None)

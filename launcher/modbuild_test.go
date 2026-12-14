@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"os"
+	"os/exec"
+	"path"
 	"path/filepath"
 	"testing"
 )
@@ -22,10 +24,12 @@ func TestDepsStamp(t *testing.T) {
 	write("Engine.u", "v1")
 	write("HGame.u", "a")
 	write(draconiaPkg+".u", "a")
+	write(extPkg+".u", "a")
 	write("Engine.int", "x")
 	s1 := depsStamp(root)
 	write("HGame.u", "bb")
 	write(draconiaPkg+".u", "bb")
+	write(extPkg+".u", "bb")
 	write("Engine.int", "yy")
 	if depsStamp(root) != s1 {
 		t.Error("stamp changed for our own packages or a non-package file")
@@ -71,6 +75,40 @@ func TestRealCoopSources(t *testing.T) {
 	}
 	dir := t.TempDir()
 	if err := fetchSources(context.Background(), coopSources, dir, root, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// HP2_COOP_DIFF=1 (needs git and the network): rewrites
+// modsrc/coopmod-changes.diff, our changes against the pinned co-op mod.
+// Run it after changing one of our copies of its classes.
+func TestWriteCoopModDiff(t *testing.T) {
+	if os.Getenv("HP2_COOP_DIFF") == "" {
+		t.Skip()
+	}
+	tmp := t.TempDir()
+	if err := fetchSources(context.Background(), coopSources, tmp, tmp, nil); err != nil {
+		t.Fatal(err)
+	}
+	list, _ := sourceList(coopSources)
+	a, b := filepath.Join(tmp, "a"), filepath.Join(tmp, "b")
+	for _, e := range list {
+		n := path.Base(e.path)
+		ours, err := os.ReadFile(filepath.Join("modsrc", "HGame", n))
+		if err != nil {
+			continue // unchanged: taken from the original
+		}
+		orig, _ := os.ReadFile(filepath.Join(tmp, filepath.FromSlash(e.path)))
+		_ = writeFileAll(filepath.Join(a, n), orig)
+		_ = writeFileAll(filepath.Join(b, n), ours)
+	}
+	cmd := exec.Command("git", "-c", "core.autocrlf=false", "diff", "--no-index", "a", "b")
+	cmd.Dir = tmp
+	out, _ := cmd.Output() // exit code 1 = differences
+	if len(out) == 0 {
+		t.Fatal("empty diff")
+	}
+	if err := os.WriteFile(filepath.Join("modsrc", "coopmod-changes.diff"), out, 0o644); err != nil {
 		t.Fatal(err)
 	}
 }

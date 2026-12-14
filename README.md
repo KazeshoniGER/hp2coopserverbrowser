@@ -62,13 +62,14 @@ On first start you choose your player name. The game folder is detected automati
 
 1. It gets the game's script sources (about 28 MB, from [HP2UScriptDecompile](https://github.com/metallicafan212/HP2UScriptDecompile) at a fixed commit, the same the co-op mod uses). Every file is checked against a SHA-256 list built into the launcher; a file that does not match is rejected.
 2. It gets the co-op mod's classes from [hp2-coop-multiplayer](https://github.com/jenyaalexanov/hp2-coop-multiplayer) at a fixed commit (a matching local copy of the installed co-op mod is used first), checked the same way. Our files replace the ones we changed (`launcher/modsrc/coopmod-changes.diff` shows every change against the original) and our own classes are added. Then it compiles `System\HGame.u` with M212's compiler. Your previous `HGame.u` is kept as `HGame.u.bak-hp2coop-launcher`; if compiling fails, the previous file is put back.
-3. It generates the character models (`System\HP2CoopDraconia.u`, about 40 MB) from your own game files:
+3. It compiles our own package `System\HP2CoopExt.u` (`launcher/modsrc/HP2CoopExt`). The mod loads it at runtime through a small docking class (`HGame.CoopExt`); if it is missing, the game plays like the plain co-op mod. Our features move into this package step by step, so updates of the co-op mod or M212 touch as little of our work as possible.
+4. It generates the character models (`System\HP2CoopDraconia.u`, about 40 MB) from your own game files:
    - Draconia Malfoy: our own body on Harry's skeleton, with Draco's head and Hermione's hands.
    - Every other character gets its own skeleton with Harry's movements (`launcher/retarget.go`) and a wand bone, so faces, arm lengths and the wand in the hand fit each model.
 
 Both players need the same launcher version: the mod speaks its own protocol version, and a partner with another version gets a message instead of silent errors.
 
-Start the game once before, so M212 has created its settings (`Documents\<M212 folder>\HP.ini`); the launcher adds `EditPackages=HP2CoopDraconia` there.
+Start the game once before, so M212 has created its settings (`Documents\<M212 folder>\HP.ini`); the launcher adds `EditPackages=HP2CoopDraconia` and `EditPackages=HP2CoopExt` there.
 
 Windows may show a SmartScreen warning on first start because the file has no paid code signature. Check the checksum (see below), then click "More info → Run anyway".
 
@@ -186,7 +187,9 @@ launcher/
   retarget.go gives every character its own skeleton with Harry's movements
   modsrc/     UnrealScript: our changed co-op mod classes + our own classes,
               Draconia import, hash lists of the game and co-op mod sources,
-              coopmod-changes.diff (our changes against the original)
+              coopmod-changes.diff (our changes against the original;
+              refresh: HP2_COOP_DIFF=1 go test -run WriteCoopModDiff),
+              HP2CoopExt/ (our own package)
   characters.json  selectable characters (the mod's list is generated from it)
   web/        interface (index.html, app.js, i18n.js, style.css)
 ```
