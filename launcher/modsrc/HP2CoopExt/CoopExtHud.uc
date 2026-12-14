@@ -186,12 +186,14 @@ function DrawReviveInfo(Canvas Canvas, CoopManager mgr)
     local float xl, yl;
     local Font f;
     local CoopExtRevive rv;
+    local CoopExtCutscene cs;
 
     if (CoopExtMain(mgr.Ext) == None)
         return;
     rv = CoopExtMain(mgr.Ext).Revive;
-    if (mgr.PendingCut != None)
-        s = mgr.CutWaitSelfText;
+    cs = CoopExtMain(mgr.Ext).Cut;
+    if (cs.PendingCut != None)
+        s = cs.CutWaitSelfText;
     else if (mgr.bDowned && mgr.bAllowRevive)
         s = rv.DownSelfText;
     else if (mgr.bDowned)
@@ -204,8 +206,8 @@ function DrawReviveInfo(Canvas Canvas, CoopManager mgr)
         s = rv.DownPartnerText;
     else if (mgr.bRemoteDowned)
         s = rv.DownPartnerWaitText;
-    else if (mgr.PartnerWaiting())
-        s = mgr.CutWaitPartnerText;
+    else if (cs.PartnerWaiting())
+        s = cs.CutWaitPartnerText;
     if (s == "")
         return;
     f = CoopFont(Canvas);

@@ -111,3 +111,23 @@ function bool ShowMessage(string s)
     return false;
 }
 
+// ---- cutscenes and shared saves (the figures' states stay in HGame) ---------
+
+// Called by every cutscene before it plays. True: held (we wait).
+function bool HoldCutscene(CutScene c)
+{
+    return false;
+}
+
+function bool CutsceneHeld()
+{
+    return false;
+}
+
+// A cutscene is about to take our figure while we are unconscious.
+function WakeForCapture();
+
+function OnSoloDeath();
+function OnSaveBookTaken(SavePoint b);
+function OnLocalSave();
+

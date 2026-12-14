@@ -107,7 +107,7 @@ function SafeSpotTick()
     if (Mgr.Level.TimeSeconds < SafePollAt)
         return;
     SafePollAt = Mgr.Level.TimeSeconds + SAFE_EVERY;
-    if (Mgr.bDowned || Mgr.InCutscene() || Mgr.PendingCut != None
+    if (Mgr.bDowned || Mgr.InCutscene() || Mgr.CutsceneHeld()
         || Mgr.Player.Physics != PHYS_Walking || Mgr.Player.Base == None || Mover(Mgr.Player.Base) != None
         || Mgr.Player.Region.Zone == None || Mgr.Player.Region.Zone.bPainZone || Mgr.Player.Region.Zone.bWaterZone
         || Mgr.Level.TimeSeconds - LastHurtAt < SAFE_NO_HURT
@@ -184,7 +184,7 @@ function UnstuckTick()
     }
     if (!Mgr.bConnected)
         why = "not connected";
-    else if (Mgr.InCutscene() || Mgr.PendingCut != None)
+    else if (Mgr.InCutscene() || Mgr.CutsceneHeld())
         why = "cutscene";
     else if (Mgr.bDowned)
         why = "unconscious";

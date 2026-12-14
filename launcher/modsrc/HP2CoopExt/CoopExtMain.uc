@@ -13,6 +13,8 @@ var CoopExtUnstuck Unstuck;
 var CoopExtMenu Menu;
 var CoopExtSkip Skip;
 var CoopExtRevive Revive;
+var CoopExtCutscene Cut;
+var CoopExtSave Save;
 
 function string Describe()
 {
@@ -62,12 +64,18 @@ function Init(CoopManager m)
     Skip.Init(m);
     Revive = new class'CoopExtRevive';
     Revive.Init(m);
+    Cut = new class'CoopExtCutscene';
+    Cut.Init(m);
+    Save = new class'CoopExtSave';
+    Save.Init(m, Cut);
 }
 
 function Tick(float dt)
 {
+    Save.Tick(dt);
     Unstuck.Tick(dt);
     Skip.Tick(dt);
+    Cut.Tick(dt);
 }
 
 function LevelReset()
@@ -75,11 +83,14 @@ function LevelReset()
     Unstuck.LevelReset();
     Skip.LevelReset();
     Revive.LevelReset();
+    Cut.LevelReset();
+    Save.LevelReset();
 }
 
 function bool PeerMessage(out string parts[24], int n)
 {
-    return Unstuck.PeerMessage(parts, n) || Skip.PeerMessage(parts, n) || Revive.PeerMessage(parts, n);
+    return Unstuck.PeerMessage(parts, n) || Skip.PeerMessage(parts, n) || Revive.PeerMessage(parts, n)
+        || Cut.PeerMessage(parts, n) || Save.PeerMessage(parts, n);
 }
 
 function SkipPressed()
@@ -109,7 +120,9 @@ function bool MenuNotify(FEInGamePage P, UWindowDialogControl C, int Kind)
 
 function ReviveTick(float dt)
 {
-    Revive.Tick(dt);
+    // unconscious: waking in cutscenes / both down; else revive the partner
+    if (!Cut.DownedTick(dt))
+        Revive.Tick(dt);
 }
 
 function SpellHitPuppet()
@@ -128,5 +141,35 @@ function bool ShowMessage(string s)
         HudParts = new class'CoopExtHud';
     HudParts.AddMessage(s, Mgr.Level.TimeSeconds);
     return true;
+}
+
+function bool HoldCutscene(CutScene c)
+{
+    return Cut.HoldCutscene(c);
+}
+
+function bool CutsceneHeld()
+{
+    return Cut.PendingCut != None;
+}
+
+function WakeForCapture()
+{
+    Cut.WakeForCapture();
+}
+
+function OnSoloDeath()
+{
+    Save.OnSoloDeath();
+}
+
+function OnSaveBookTaken(SavePoint b)
+{
+    Save.OnSaveBookTaken(b);
+}
+
+function OnLocalSave()
+{
+    Save.OnLocalSave();
 }
 
