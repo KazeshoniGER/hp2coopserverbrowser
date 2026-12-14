@@ -2,6 +2,8 @@
 // CoopExtCutscene - cutscenes in co-op. A cutscene started in one game
 // starts in the other too; a cutscene triggered while the partner is away
 // is held, the triggering player waits (frozen) until the partner walks in.
+// Every cutscene starts in both games at once (a "ready / go" handshake,
+// see StartBarrier), also each one of a chain of cutscenes.
 // Also: waking up in cutscenes while unconscious, and "both unconscious"
 // (the last save is loaded, as in the solo game). The figures' states stay
 // in HGame (CoopHarry); HGame.CoopCutScene asks HoldCutscene.
@@ -30,6 +32,16 @@ var float CutWakeSentAt;
 var float CutWakeAt;          // partner's cutscene started while we are down
 var float RestartAt;          // both unconscious: restart the level at this time
 var string MsgBothDown;
+// Starting together: our cutscene waits here until the partner is ready
+// at the same one; the host gives the go.
+const BARRIER_WAIT = 10.0;    // no answer: play alone
+const BARRIER_WAIT_LOAD = 25.0; // right after a level change (partner loading)
+const BARRIER_WAIT_MAX = 60.0;  // partner busy with another cutscene
+var CutScene BarrierCut;
+var float BarrierSince, BarrierSentAt, BarrierLimit, BarrierGoAt;
+var string PeerReadyCut;      // the partner is ready at this cutscene
+var float PeerReadyAt;
+var float GoSentAt, BusySentAt;
 
 function Init(CoopManager m)
 {
@@ -51,6 +63,11 @@ function LevelReset()
     RestartAt = 0;
     CutWakeAt = 0;
     PendingCut = None;
+    if (BarrierCut != None && Mgr.Player != None)
+        Mgr.Player.CoopFreeze(false);
+    BarrierCut = None;
+    BarrierGoAt = 0;
+    PeerReadyCut = "";
     DeferredCut = None;
     QueuedPeerCut = "";
     PartnerWaitCut = "";
@@ -61,6 +78,7 @@ function LevelReset()
 function Tick(float dt)
 {
     WaitTick();
+    BarrierTick();
     SyncTick();
 }
 
@@ -78,6 +96,26 @@ function bool PeerMessage(out string parts[24], int n)
         {
             PartnerWaitCut = parts[4];
             PartnerWaitAt = Mgr.Level.TimeSeconds;
+        }
+    }
+    else if (parts[2] == "CUTREADY")
+    {
+        if (n >= 5 && class'CoopManager'.static.SafeMapName(parts[4]))
+            PeerReady(parts[3], parts[4]);
+    }
+    else if (parts[2] == "CUTGO")
+    {
+        if (n >= 5 && parts[3] == Mgr.MapName() && class'CoopManager'.static.SafeMapName(parts[4]))
+            PeerGo(parts[4]);
+    }
+    else if (parts[2] == "CUTNO" || parts[2] == "CUTBUSY")
+    {
+        if (n >= 5 && BarrierCut != None && parts[3] == Mgr.MapName() && parts[4] ~= string(BarrierCut.Name))
+        {
+            if (parts[2] == "CUTNO")
+                BarrierCut_PlayAlone("partner cannot play it");
+            else    // still in another cutscene: keep waiting (up to a limit)
+                BarrierLimit = FMin(BarrierLimit + 1.0, BARRIER_WAIT_MAX);
         }
     }
     else if (parts[2] == "CUTWAKE")
@@ -109,7 +147,7 @@ function SyncTick()
         return;
     CutPollAt = Mgr.Level.TimeSeconds + 0.1;
     // our held cutscene that the partner's cutscene interrupted
-    if (DeferredCut != None && QueuedPeerCut == "" && !AnyCutscenePlaying())
+    if (DeferredCut != None && QueuedPeerCut == "" && BarrierCut == None && PendingCut == None && !AnyCutscenePlaying())
     {
         c = DeferredCut;
         DeferredCut = None;
@@ -165,35 +203,251 @@ function PlayCutNow(CutScene c)
     bCutPlayNow = false;
 }
 
-// Called by every cutscene before it plays. True: held (we wait for the
-// partner to walk into the same trigger). Played at once: solo, level
-// start, partner away from the map or unconscious (the cutscene wakes
-// them), partner right beside us (cutscenes started by events, not by a
-// trigger the partner can reach), the partner already waits (they walked
-// in first), or a cutscene the partner started.
+// Called by every cutscene before it plays. True: held. Not held: solo,
+// partner gone, or the go of our own handshake (bCutPlayNow).
+// Partner away from a trigger cutscene: we wait (frozen) until they walk in
+// (PendingCut, WaitTick); then, and for every other cutscene (level start,
+// events, chains), both games get ready at it and start it together
+// (StartBarrier).
 function bool HoldCutscene(CutScene c)
 {
+    local bool bLoading;
+
     if (bCutPlayNow || c.bPlaying || (c.bPlayOnce && c.nPlayedCount > 0))
         return false;
-    if (!Mgr.bConnected || Mgr.Link == None || Mgr.Player == None || Mgr.Puppet == None || Mgr.Puppet.bHidden
-        || Mgr.RemoteMap != Mgr.MapName() || Mgr.bRemoteDowned || Mgr.bDowned)
+    if (!Mgr.bConnected || Mgr.Link == None || Mgr.Player == None)
         return false;
-    if (c.bLevelLoadStarts || Mgr.Level.TimeSeconds < Mgr.JustTraveledUntil)
+    bLoading = c.bLevelLoadStarts || Mgr.Level.TimeSeconds < Mgr.JustTraveledUntil;
+    // the partner is in another level (and not just loading into ours)
+    if (!bLoading && Mgr.RemoteMap != Mgr.MapName())
         return false;
-    if (PartnerNear())
-        return false;
-    // the partner already waits at another cutscene: no waiting for each
-    // other; ours plays now and brings the partner in
-    if (PendingCut == None && PartnerWaiting())
-        return false;
-    if (PendingCut == None)
+    if (c == BarrierCut || c == PendingCut)
+        return true;
+    if (BarrierCut != None)
     {
-        PendingCut = c;
-        PendingCutSentAt = 0;
-        Mgr.Player.CoopFreeze(true);
-        Mgr.LogMsg("cutscene "$string(c.Name)$": waiting for "$Mgr.RemoteName);
+        // busy with another one: this one follows
+        DeferredCut = c;
+        return true;
     }
+    if (!bLoading && Mgr.Puppet != None && !Mgr.Puppet.bHidden && !Mgr.bRemoteDowned && !Mgr.bDowned
+        && !PartnerNear() && !(PendingCut == None && PartnerWaiting()))
+    {
+        if (PendingCut == None)
+        {
+            PendingCut = c;
+            PendingCutSentAt = 0;
+            Mgr.Player.CoopFreeze(true);
+            Mgr.LogMsg("cutscene "$string(c.Name)$": waiting for "$Mgr.RemoteName);
+        }
+        return true;
+    }
+    StartBarrier(c, bLoading);
     return true;
+}
+
+// Get ready at c: hold it, freeze, tell the partner (repeated until the
+// go, see BarrierTick).
+function StartBarrier(CutScene c, optional bool bLoading)
+{
+    BarrierCut = c;
+    BarrierSince = Mgr.Level.TimeSeconds;
+    BarrierSentAt = -100;
+    BarrierGoAt = 0;
+    if (bLoading)
+        BarrierLimit = BARRIER_WAIT_LOAD;
+    else
+        BarrierLimit = BARRIER_WAIT;
+    // (an unconscious figure stays lying; the cutscene wakes it)
+    if (Mgr.Player != None && !Mgr.bDowned)
+        Mgr.Player.CoopFreeze(true);
+    Mgr.LogMsg("cutscene "$string(c.Name)$": ready, waiting for "$Mgr.RemoteName);
+}
+
+// The partner is ready at cutName (map: theirs).
+function PeerReady(string map, string cutName)
+{
+    local CutScene c;
+
+    // another level: we are still loading into theirs, or they into ours
+    // (their handshake waits; ours starts when we arrive)
+    if (map != Mgr.MapName())
+        return;
+    c = FindCut(cutName);
+    if (c == None)
+    {
+        Mgr.SendPeer("CUTNO|"$map$"|"$cutName);
+        return;
+    }
+    PeerReadyCut = cutName;
+    PeerReadyAt = Mgr.Level.TimeSeconds;
+    // our go got lost: it plays here already, give it again
+    if (Mgr.bIsHost && c.bPlaying && Mgr.Level.TimeSeconds - GoSentAt > 0.5)
+    {
+        GoSentAt = Mgr.Level.TimeSeconds;
+        Mgr.SendPeer("CUTGO|"$Mgr.MapName()$"|"$cutName);
+        return;
+    }
+    if (c.bPlaying)
+        return;
+    if (c.bPlayOnce && c.nPlayedCount > 0)
+    {
+        Mgr.SendPeer("CUTNO|"$map$"|"$cutName);
+        PeerReadyCut = "";
+        return;
+    }
+    JoinPeerCut(c);
+}
+
+// Get ready at the partner's cutscene (now, or once ours has ended).
+function JoinPeerCut(CutScene c)
+{
+    if (BarrierCut == c)
+        return;
+    if (BarrierCut != None)
+    {
+        // ready at different ones: the host's goes first
+        if (Mgr.bIsHost)
+            return;
+        DeferredCut = BarrierCut;
+        BarrierCut = None;
+    }
+    if (AnyCutscenePlaying())
+    {
+        // still in another cutscene here: tell the partner to keep waiting
+        if (Mgr.Level.TimeSeconds - BusySentAt > 0.5)
+        {
+            BusySentAt = Mgr.Level.TimeSeconds;
+            Mgr.SendPeer("CUTBUSY|"$Mgr.MapName()$"|"$string(c.Name));
+        }
+        return;
+    }
+    if (PendingCut != None)
+    {
+        if (PendingCut != c)
+            DeferredCut = PendingCut;
+        PendingCut = None;
+    }
+    // the cutscene expects to start where the partner triggered it
+    if (Mgr.Player != None && Mgr.Puppet != None && !Mgr.Puppet.bHidden && Mgr.RemoteMap == Mgr.MapName() && !PartnerNear())
+    {
+        if (!Mgr.Player.SetLocation(Mgr.SpotBeside(Mgr.RLoc, Mgr.RRot)))
+            Mgr.Player.SetLocation(Mgr.RLoc);
+        Mgr.Player.Velocity = vect(0,0,0);
+    }
+    StartBarrier(c);
+}
+
+// The host's go.
+function PeerGo(string cutName)
+{
+    local CutScene c;
+
+    c = FindCut(cutName);
+    if (c == None || c.bPlaying || (c.bPlayOnce && c.nPlayedCount > 0))
+        return;
+    if (BarrierCut != None && BarrierCut != c)
+        DeferredCut = BarrierCut;
+    BarrierCut = c;
+    BarrierPlay("go from "$Mgr.RemoteName);
+}
+
+function BarrierTick()
+{
+    local CutScene c;
+
+    // the partner is ready somewhere we are not (we were busy): join now
+    if (BarrierCut == None)
+    {
+        if (PeerReadyCut != "" && Mgr.Level.TimeSeconds - PeerReadyAt < 1.5 && !AnyCutscenePlaying())
+        {
+            c = FindCut(PeerReadyCut);
+            if (c != None && !c.bPlaying && !(c.bPlayOnce && c.nPlayedCount > 0))
+                JoinPeerCut(c);
+        }
+        return;
+    }
+    c = BarrierCut;
+    if (c.bPlaying || (c.bPlayOnce && c.nPlayedCount > 0))
+    {
+        // started meanwhile (by the game itself)
+        BarrierCut = None;
+        if (Mgr.Player != None)
+            Mgr.Player.CoopFreeze(false);
+        return;
+    }
+    if (!Mgr.bConnected || Mgr.Link == None)
+    {
+        BarrierCut_PlayAlone("partner gone");
+        return;
+    }
+    if (BarrierGoAt > 0)
+    {
+        if (Mgr.Level.TimeSeconds >= BarrierGoAt)
+            BarrierPlay("together");
+        return;
+    }
+    if (Mgr.Level.TimeSeconds - BarrierSentAt > 0.5)
+    {
+        BarrierSentAt = Mgr.Level.TimeSeconds;
+        Mgr.SendPeer("CUTREADY|"$Mgr.MapName()$"|"$string(c.Name));
+    }
+    // both ready: the host gives the go and starts half a ping later, when
+    // the go arrives in the partner's game
+    if (Mgr.bIsHost && PeerReadyCut ~= string(c.Name) && Mgr.Level.TimeSeconds - PeerReadyAt < 1.5)
+    {
+        GoSentAt = Mgr.Level.TimeSeconds;
+        Mgr.SendPeer("CUTGO|"$Mgr.MapName()$"|"$string(c.Name));
+        BarrierGoAt = Mgr.Level.TimeSeconds + FClamp(Mgr.EstPingMs / 2000.0, 0.0, 0.5);
+        if (BarrierGoAt <= Mgr.Level.TimeSeconds)
+            BarrierPlay("together");
+        return;
+    }
+    if (Mgr.Level.TimeSeconds - BarrierSince > BarrierLimit)
+        BarrierCut_PlayAlone("no answer from "$Mgr.RemoteName);
+}
+
+function BarrierPlay(string why)
+{
+    local CutScene c;
+
+    c = BarrierCut;
+    BarrierCut = None;
+    BarrierGoAt = 0;
+    PeerReadyCut = "";
+    if (c == None)
+        return;
+    if (Mgr.Player != None)
+        Mgr.Player.CoopFreeze(false);
+    Mgr.LogMsg("cutscene "$string(c.Name)$": playing ("$why$")");
+    MarkCutAnnounced(c);
+    PlayCutNow(c);
+}
+
+// Without the partner (it is still announced, see SyncTick: the partner
+// plays it when it can).
+function BarrierCut_PlayAlone(string why)
+{
+    local CutScene c;
+
+    c = BarrierCut;
+    BarrierCut = None;
+    BarrierGoAt = 0;
+    if (c == None)
+        return;
+    if (Mgr.Player != None)
+        Mgr.Player.CoopFreeze(false);
+    Mgr.LogMsg("cutscene "$string(c.Name)$": playing alone ("$why$")");
+    PlayCutNow(c);
+}
+
+function CutScene FindCut(string cutName)
+{
+    local CutScene c;
+
+    foreach Mgr.AllActors(class'CutScene', c)
+        if (string(c.Name) ~= cutName)
+            return c;
+    return None;
 }
 
 function WaitTick()
@@ -210,15 +464,21 @@ function WaitTick()
         Mgr.Player.CoopFreeze(false);
         return;
     }
-    if (!Mgr.bConnected || Mgr.Link == None || Mgr.Puppet == None || Mgr.Puppet.bHidden || Mgr.RemoteMap != Mgr.MapName()
-        || Mgr.bRemoteDowned || PartnerNear()
-        || (PartnerWaiting() && PartnerWaitCut ~= string(c.Name))   // the partner walked into it too
-        || (Mgr.bIsHost && PartnerWaiting()))   // held at different ones: the host's plays first
+    if (!Mgr.bConnected || Mgr.Link == None || Mgr.RemoteMap != Mgr.MapName())
     {
         PendingCut = None;
         Mgr.Player.CoopFreeze(false);
-        Mgr.LogMsg("cutscene "$string(c.Name)$": partner is here, playing");
         PlayCutNow(c);
+        return;
+    }
+    if (Mgr.Puppet == None || Mgr.Puppet.bHidden
+        || Mgr.bRemoteDowned || PartnerNear()
+        || (PartnerWaiting() && PartnerWaitCut ~= string(c.Name))   // the partner walked into it too
+        || (Mgr.bIsHost && PartnerWaiting()))   // held at different ones: the host's goes first
+    {
+        PendingCut = None;
+        Mgr.LogMsg("cutscene "$string(c.Name)$": partner is here");
+        StartBarrier(c);
         return;
     }
     if (Mgr.Level.TimeSeconds - PendingCutSentAt > 1.0)

@@ -13,11 +13,14 @@ import (
 
 // Public Nostr relays are used only as a meeting point: the lobby list and
 // the (encrypted) connection handshake. Game traffic never goes through them.
+// Chosen for delivering the ephemeral handshake reliably (measured 12/2026;
+// relay.nostr.band went offline, relay.damus.io rate-limits it).
 var defaultRelays = []string{
-	"wss://relay.damus.io",
 	"wss://nos.lol",
 	"wss://relay.primal.net",
-	"wss://relay.nostr.band",
+	"wss://nostr.mom",
+	"wss://relay.snort.social",
+	"wss://offchain.pub",
 }
 
 const (
@@ -76,24 +79,27 @@ func (c *nostrClient) publish(ev nostr.Event) error {
 	if err := ev.Sign(c.sk); err != nil {
 		return err
 	}
+	// Done as soon as one relay took it; the slower ones finish in the
+	// background (a dead relay would otherwise hold everything for 8 s).
 	ctx, cancel := context.WithTimeout(c.ctx, 8*time.Second)
-	defer cancel()
-	ok := 0
+	results := c.pool.PublishMany(ctx, c.relays, ev)
 	var lastErr error
-	for res := range c.pool.PublishMany(ctx, c.relays, ev) {
+	for res := range results {
 		if res.Error == nil {
-			ok++
-		} else {
-			lastErr = res.Error
+			go func() {
+				for range results {
+				}
+				cancel()
+			}()
+			return nil
 		}
+		lastErr = res.Error
 	}
-	if ok == 0 {
-		if lastErr == nil {
-			lastErr = fmt.Errorf("kein Relay erreichbar")
-		}
-		return lastErr
+	cancel()
+	if lastErr == nil {
+		lastErr = fmt.Errorf("no relay reachable")
 	}
-	return nil
+	return lastErr
 }
 
 func (c *nostrClient) PublishLobby(info LobbyInfo) error {
@@ -178,15 +184,31 @@ func (c *nostrClient) SendSignal(to string, s Signal) error {
 }
 
 // ListenSignals delivers decrypted handshake messages addressed to us until
-// ctx is cancelled. from is the sender's public key.
+// ctx is cancelled. from is the sender's public key. The subscription is
+// renewed every few minutes and whenever it ends: a relay that closed it
+// (rate limit, restart) is otherwise never asked again.
 func (c *nostrClient) ListenSignals(ctx context.Context, handle func(from string, s Signal)) {
-	since := nostr.Now() - 10
+	seen := map[string]bool{}
+	for ctx.Err() == nil {
+		sub, cancel := context.WithTimeout(ctx, 5*time.Minute)
+		c.listenOnce(sub, seen, handle)
+		cancel()
+		select {
+		case <-ctx.Done():
+		case <-time.After(2 * time.Second):
+		}
+	}
+}
+
+func (c *nostrClient) listenOnce(ctx context.Context, seen map[string]bool, handle func(from string, s Signal)) {
+	// a little overlap with the previous subscription; repeats are
+	// filtered by seen
+	since := nostr.Now() - 30
 	filter := nostr.Filter{
 		Kinds: []int{kindSignal},
 		Tags:  nostr.TagMap{"p": []string{c.pk}},
 		Since: &since,
 	}
-	seen := map[string]bool{}
 	for re := range c.pool.SubscribeMany(ctx, c.relays, filter) {
 		ev := re.Event
 		if ev == nil || seen[ev.ID] {
@@ -194,7 +216,8 @@ func (c *nostrClient) ListenSignals(ctx context.Context, handle func(from string
 		}
 		seen[ev.ID] = true
 		if len(seen) > 5000 {
-			seen = map[string]bool{ev.ID: true}
+			clear(seen)
+			seen[ev.ID] = true
 		}
 		if len(ev.Content) > maxSignalSize {
 			continue

@@ -88,7 +88,7 @@ function OnLocalSave()
 // normally: not in a cutscene, not unconscious, not waiting or getting up.
 function Tick(float dt)
 {
-    if (!bSavePending || Mgr.Player == None || Mgr.InCutscene() || Mgr.bDowned || Cut.PendingCut != None
+    if (!bSavePending || Mgr.Player == None || Mgr.InCutscene() || Mgr.bDowned || Cut.PendingCut != None || Cut.BarrierCut != None
         || Mgr.Level.TimeSeconds < Mgr.JustTraveledUntil || Mgr.MyHudHealth(false) <= 0
         || !Mgr.Player.IsInState('PlayerWalking'))
         return;

@@ -180,7 +180,7 @@ function bool HoldCutscene(CutScene c)
 
 function bool CutsceneHeld()
 {
-    return Cut.PendingCut != None;
+    return Cut.PendingCut != None || Cut.BarrierCut != None;
 }
 
 function WakeForCapture()

@@ -24,7 +24,7 @@ class CoopManager extends Actor
 // more messages, so it has its own version. Bump the number whenever a
 // message is added or changed: different versions do not talk to each other
 // and the player sees MsgVersion instead of silent errors.
-const PROTO = "HPCOOP|ext1";
+const PROTO = "HPCOOP|ext2";
 const SEND_RATE = 0.05;
 const HELLO_RATE = 1.0;
 // Partner placement during cutscenes (units beside / behind your character).

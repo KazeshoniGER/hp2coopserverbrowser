@@ -288,7 +288,7 @@ index 838be1d..876a677 100644
      // Always track the latest source address: the peer re-binds its UDP
      // socket on every map travel, so the port from the last session is dead.
 diff --git a/a/CoopManager.uc b/b/CoopManager.uc
-index fde2c92..4b3335a 100644
+index fde2c92..cba115a 100644
 --- a/a/CoopManager.uc
 +++ b/b/CoopManager.uc
 @@ -5,8 +5,8 @@
@@ -311,7 +311,7 @@ index fde2c92..4b3335a 100644
 +// more messages, so it has its own version. Bump the number whenever a
 +// message is added or changed: different versions do not talk to each other
 +// and the player sees MsgVersion instead of silent errors.
-+const PROTO = "HPCOOP|ext1";
++const PROTO = "HPCOOP|ext2";
  const SEND_RATE = 0.05;
  const HELLO_RATE = 1.0;
 +// Partner placement during cutscenes (units beside / behind your character).

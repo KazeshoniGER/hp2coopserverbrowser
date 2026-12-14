@@ -24,8 +24,13 @@ type room struct {
 	password string
 	hostPK   string // for joiners: whom we joined
 
-	peer      *peerLink
-	peerPK    string
+	peer   *peerLink
+	peerPK string
+	// handshake: the host's answer is sent again when the request comes
+	// again (a signal lost on the relays); the joiner takes only the first.
+	offer     string
+	answer    string
+	answered  bool
 	peerName  string
 	peerChar  string
 	connected bool
@@ -289,16 +294,39 @@ func (a *App) Join(hostPK, password string) error {
 			}
 		})
 		a.mu.Unlock()
-		err = a.nc.SendSignal(hostPK, Signal{
+		req := Signal{
 			Type: "join", Name: s.PlayerName, Character: s.Character,
 			Password: password, SDP: offer,
-		})
-		if err != nil {
+		}
+		if err := a.nc.SendSignal(hostPK, req); err != nil {
 			a.failJoin(M("err.sendFailed", "detail", err.Error()))
+			return
+		}
+		// A request can get lost on the relays: ask again until the host
+		// answers (it answers repeats with the same answer).
+		for i := 0; i < joinResends; i++ {
+			select {
+			case <-a.ctx.Done():
+				return
+			case <-time.After(joinResendEvery):
+			}
+			a.mu.Lock()
+			waiting := a.mode == "joining" && a.room == r && !r.answered
+			a.mu.Unlock()
+			if !waiting {
+				return
+			}
+			log.Printf("join: no answer yet, asking again (%d)", i+1)
+			_ = a.nc.SendSignal(hostPK, req)
 		}
 	}()
 	return nil
 }
+
+const (
+	joinResendEvery = 4 * time.Second
+	joinResends     = 5
+)
 
 func (a *App) failJoin(msg *Msg) {
 	a.mu.Lock()
@@ -328,7 +356,10 @@ func (a *App) onSignal(from string, sig Signal) {
 	case "answer", "reject":
 		a.mu.Lock()
 		r := a.room
-		ok := a.mode == "joining" && r != nil && r.hostPK == from
+		ok := a.mode == "joining" && r != nil && r.hostPK == from && !r.answered
+		if ok {
+			r.answered = true // a repeated answer is ignored
+		}
 		a.mu.Unlock()
 		if !ok {
 			return
@@ -377,6 +408,26 @@ func (a *App) handleJoinRequest(from string, sig Signal) {
 		_ = a.nc.SendSignal(from, Signal{Type: "reject", Reason: "kicked"})
 		return
 	}
+	if r.peer != nil && r.peerPK == from && !r.connected {
+		if sig.SDP == r.offer {
+			// the same request again: our answer got lost on the relays
+			answer := r.answer
+			a.mu.Unlock()
+			log.Println("join request repeated: answer sent again")
+			_ = a.nc.SendSignal(from, Signal{Type: "answer", SDP: answer})
+			return
+		}
+		// a new attempt of the same player (the last one timed out on
+		// their side): drop the half-made connection and start over
+		log.Println("join request: new attempt, old handshake dropped")
+		old := r.peer
+		r.peer, r.peerPK, r.offer, r.answer = nil, "", "", ""
+		go old.Close()
+	}
+	if r.peer != nil && r.peerPK == from { // already connected: a late repeat
+		a.mu.Unlock()
+		return
+	}
 	if !a.peerLimit(from) {
 		a.mu.Unlock()
 		return
@@ -386,9 +437,6 @@ func (a *App) handleJoinRequest(from string, sig Signal) {
 		reject = "full"
 	case r.password != "" && subtle.ConstantTimeCompare([]byte(r.password), []byte(sig.Password)) != 1:
 		reject = "badPassword"
-	case r.peer != nil: // duplicate request from the same player
-		a.mu.Unlock()
-		return
 	}
 	a.mu.Unlock()
 	if reject != "" {
@@ -410,6 +458,7 @@ func (a *App) handleJoinRequest(from string, sig Signal) {
 	}
 	r.peer = link
 	r.peerPK = from
+	r.offer, r.answer = sig.SDP, answer
 	r.peerName = cleanName(sig.Name, 20)
 	r.peerChar = sig.Character
 	if !validCharacter(r.peerChar) {
@@ -498,6 +547,7 @@ func (a *App) onDisconnected(r *room) {
 			r.addChat(ChatLine{From: name, System: "chat.left"})
 		}
 		r.peer, r.peerPK, r.peerName, r.peerChar = nil, "", "", ""
+		r.offer, r.answer = "", ""
 		r.connected = false
 		r.peerReady, r.myReady = false, false
 		r.info.Players = 1
