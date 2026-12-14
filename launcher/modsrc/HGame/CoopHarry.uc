@@ -16,18 +16,19 @@ var CoopManager coop;
 var travel bool bCoopDeath;   // died in co-op (both unconscious): 30 % after loading
 var bool bCoopSkipWasDown;
 
-// HP2 Coop Launcher: in a co-op session the skip key votes; the cutscene is
-// skipped on both games at once when both players pressed it.
+// HP2 Coop Launcher: in a co-op session the skip key votes (HP2CoopExt); the
+// cutscene is skipped on both games at once when both players pressed it.
 function PlayerInput(float DeltaTime)
 {
     local bool bDown;
 
-    if (coop != None && coop.bConnected && HPHud(myHUD) != None && HPHud(myHUD).bCutSceneMode)
+    if (coop != None && coop.bConnected && coop.GetExt() != None
+        && HPHud(myHUD) != None && HPHud(myHUD).bCutSceneMode)
     {
         bDown = (bSkipCutScene == 1);
         bSkipCutScene = 0;
         if (bDown && !bCoopSkipWasDown)
-            coop.VoteSkip();
+            coop.GetExt().SkipPressed();
         bCoopSkipWasDown = bDown;
     }
     else

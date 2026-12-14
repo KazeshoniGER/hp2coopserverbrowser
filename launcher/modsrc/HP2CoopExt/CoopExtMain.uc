@@ -11,6 +11,7 @@ const Version = "1";
 var CoopExtHud HudParts;
 var CoopExtUnstuck Unstuck;
 var CoopExtMenu Menu;
+var CoopExtSkip Skip;
 
 function string Describe()
 {
@@ -56,21 +57,30 @@ function Init(CoopManager m)
     Unstuck.Init(m);
     Menu = new class'CoopExtMenu';
     Menu.Init(m, Unstuck);
+    Skip = new class'CoopExtSkip';
+    Skip.Init(m);
 }
 
 function Tick(float dt)
 {
     Unstuck.Tick(dt);
+    Skip.Tick(dt);
 }
 
 function LevelReset()
 {
     Unstuck.LevelReset();
+    Skip.LevelReset();
 }
 
 function bool PeerMessage(out string parts[24], int n)
 {
-    return Unstuck.PeerMessage(parts, n);
+    return Unstuck.PeerMessage(parts, n) || Skip.PeerMessage(parts, n);
+}
+
+function SkipPressed()
+{
+    Skip.VoteSkip();
 }
 
 function MenuTick(FEInGamePage P, float dt)

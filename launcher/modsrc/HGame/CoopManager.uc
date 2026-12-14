@@ -53,8 +53,6 @@ var config string StartSpells;
 var bool bChapterReload;
 // Cutscene skip vote. Texts: from HP2Coop.<lang> (LoadTexts); {name} and
 // {n} are replaced.
-var string SkipVoteText;
-var string SkipHintText;
 // Player-visible messages: the launcher writes them in its own language
 // into HP2Coop.<lang> of this sandbox (HP2Coop.int is the engine fallback).
 var string MsgWaiting, MsgConnected, MsgLost, MsgDisconnected;
@@ -69,9 +67,6 @@ var string MsgVersion;   // partner has another version of the mod
 var bool bVersionWarned;
 // Host's lobby choice: may the partner revive you with a spell?
 var config bool bAllowRevive;
-var bool bSkipLocal, bSkipRemote;
-var float SkipRemoteAt;
-var bool bWasInCutscene;
 // Cutscene sync: cutscenes seen playing here (announced once per run).
 var CutScene CutSeen[64];
 var byte CutWasPlaying[64];
@@ -175,8 +170,6 @@ function string Text(string key)
 
 function LoadTexts()
 {
-    SkipVoteText = Text("SkipVoteText");
-    SkipHintText = Text("SkipHintText");
     MsgWaiting = Text("MsgWaiting");
     MsgConnected = Text("MsgConnected");
     MsgLost = Text("MsgLost");
@@ -253,45 +246,6 @@ function int MyHudHealth(bool bMax)
 function bool InCutscene()
 {
     return Player != None && HPHud(Player.myHUD) != None && HPHud(Player.myHUD).bCutSceneMode;
-}
-
-function VoteSkip()
-{
-    if (bSkipLocal || Link == None)
-        return;
-    bSkipLocal = true;
-    Link.SendTo(PROTO$"|SKIP");
-    SentCount++;
-    CheckSkip();
-}
-
-// The host decides, so both games skip at the same moment.
-function CheckSkip()
-{
-    if (bIsHost && bSkipLocal && bSkipRemote && InCutscene())
-    {
-        Link.SendTo(PROTO$"|SKIPGO");
-        SentCount++;
-        DoSkip();
-    }
-}
-
-function DoSkip()
-{
-    bSkipLocal = false;
-    bSkipRemote = false;
-    if (InCutscene() && Player.Player != None && HPConsole(Player.Player.Console) != None)
-        HPConsole(Player.Player.Console).StartFastForward();
-}
-
-function int SkipVotes()
-{
-    local int n;
-    if (bSkipLocal)
-        n++;
-    if (bSkipRemote)
-        n++;
-    return n;
 }
 
 function ApplyChapterStart()
@@ -564,8 +518,6 @@ function ResetSituation()
     PartnerWaitCut = "";
     PartnerWaitAt = -100;
     bCutPlayNow = false;
-    bSkipLocal = false;
-    bSkipRemote = false;
     bSavePending = false;
     bSaveFromPeer = false;
     if (Ext != None)
@@ -853,12 +805,6 @@ function OnPacket(string Text)
         if (n >= 4)
             ApplyRemoteLumosTrig(parts[3]);
     }
-    else if (parts[2] == "SKIP")
-    {
-        bSkipRemote = true;
-        SkipRemoteAt = Level.TimeSeconds;
-        CheckSkip();
-    }
     else if (parts[2] == "DEATH")
     {
         // the partner died for real (boss fight): load the save as well
@@ -911,11 +857,6 @@ function OnPacket(string Text)
             LogMsg("revived by "$RemoteName$" (health "$MyHudHealth(false)$"/"$MyHudHealth(true)$")");
             ShowMsg(MsgRevivedYou, RemoteName);
         }
-    }
-    else if (parts[2] == "SKIPGO")
-    {
-        if (!bIsHost)
-            DoSkip();
     }
     else if (parts[2] == "BYE")
     {
@@ -1557,7 +1498,10 @@ function ReviveTick(float dt)
 function SendPeer(string body)
 {
     if (bConnected && Link != None)
+    {
         Link.SendTo(PROTO$"|"$body);
+        SentCount++;
+    }
 }
 
 function OnSoloDeath()
@@ -1704,22 +1648,6 @@ event Tick(float dt)
             Puppet.MirrorPose(Player, CutsceneSpot());
         else
             Puppet.MirrorPose(None, vect(0,0,0));
-    }
-
-    // Skip votes belong to one cutscene: cleared when ours ends; a vote from
-    // the partner that arrives before our cutscene starts waits 20 s.
-    if (InCutscene())
-        bWasInCutscene = true;
-    else
-    {
-        if (bWasInCutscene)
-        {
-            bSkipLocal = false;
-            bSkipRemote = false;
-        }
-        bWasInCutscene = false;
-        if (bSkipRemote && Level.TimeSeconds - SkipRemoteAt > 20)
-            bSkipRemote = false;
     }
 
     if (bChapterReload && Player != None && Level.TimeSeconds >= ChapterReloadAt)

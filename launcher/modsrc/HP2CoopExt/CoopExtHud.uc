@@ -135,24 +135,28 @@ function DrawSkipVote(Canvas Canvas, CoopManager mgr)
     local string s, who;
     local float xl, yl;
     local Font f;
+    local CoopExtSkip sk;
 
-    if (mgr.SkipVotes() == 0)
+    if (CoopExtMain(mgr.Ext) == None)
+        return;
+    sk = CoopExtMain(mgr.Ext).Skip;
+    if (sk == None || sk.SkipVotes() == 0)
         return;
     f = CoopFont(Canvas);
     if (f == None)
         return;
-    if (mgr.bSkipRemote)
+    if (sk.bSkipRemote)
         who = mgr.RemoteName;
     else
         who = class'CoopManager'.static.CleanName(mgr.PlayerName);
-    s = mgr.SkipVoteText;
+    s = sk.SkipVoteText;
     if (s == "")
         s = "{name} wants to skip the cutscene ({n}/2)";
     // {n} first: the name is inserted last, so it can never add placeholders.
-    s = class'CoopManager'.static.StrReplace(s, "{n}", mgr.SkipVotes());
+    s = class'CoopManager'.static.StrReplace(s, "{n}", sk.SkipVotes());
     s = class'CoopManager'.static.StrReplace(s, "{name}", who);
-    if (!mgr.bSkipLocal && mgr.SkipHintText != "")
-        s = s $ " - " $ mgr.SkipHintText;
+    if (!sk.bSkipLocal && sk.SkipHintText != "")
+        s = s $ " - " $ sk.SkipHintText;
     Canvas.Font = f;
     Canvas.StrLen(s, xl, yl);
     Canvas.DrawColor.R = 0;

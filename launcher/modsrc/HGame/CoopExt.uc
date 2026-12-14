@@ -87,3 +87,6 @@ function bool MenuNotify(FEInGamePage P, UWindowDialogControl C, int Kind)
     return false;
 }
 
+// The skip key in a co-op cutscene (CoopHarry): only the extension skips.
+function SkipPressed();
+
