@@ -9,14 +9,16 @@ No port forwarding, no IP addresses to share, no router settings.
 - Lobby browser with lobby name, host and player count
 - Optional lobby password
 - Player name is set once (Profile)
-- Character choice in your profile and in the lobby: 24 characters (Harry, Ron, Hermione, Ginny, the Weasley twins, Percy, Oliver, Draco, Draconia, Crabbe, Goyle, Lucius, Dumbledore, McGonagall, Snape, Lockhart, Sprout, Pomfrey and students), with a 3D preview
+- Character choice in your profile and in the lobby: 24 characters (Harry, Ron, Hermione, Ginny, the Weasley twins, Percy, Oliver, Draco, Draconia, Crabbe, Goyle, the Slytherin prefect, Lucius, Dumbledore, McGonagall, Snape, Lockhart, Sprout, Pomfrey and students), with a 3D preview. In the game you play as the chosen character, with Harry's movements on the character's own skeleton and a wand in the right hand; your partner sees it too. A character the partner's game does not know is shown as Harry.
 - Interface in English (default), German, French, Spanish, Italian, Polish, Portuguese and Dutch. The choice is saved locally.
 - The game's text follows the launcher language if your copy of the game has that text (otherwise English, then its installed language). Voices always stay in the language your copy has, so none go missing (e.g. English text with German voices).
 - Harry's shouts (spells, hits, jumps) are pitched to match the character: girl, woman or man (the engine's own pitch, no extra sound files).
 - Solo and the lobby host pick the start with two buttons: Campaign (new game, chapters) or Custom map (extra maps in the game's Maps folder).
-- At 0 health in co-op you lie unconscious instead of loading a save game. The host decides in the lobby whether the partner can revive you by holding a spell on you (you get up with 30 % health); otherwise, and in any case at the next cutscene, you get up with 50 %. Both unconscious: the level restarts. Solo and boss fights work as in the original game.
-
-> **Character choice:** the selection is already shared in the lobby. Showing the chosen character in-game will come with a later mod update.
+- Cutscenes play in both games. If both players are up and one reaches a cutscene, they wait there (frozen, cannot be hurt) until the partner walks into the same spot ("Kaze is waiting for you for the next cutscene"); if the partner is unconscious, the cutscene starts at once and wakes them. The partner's game starts the same cutscene (only a cutscene name is sent; the game plays only cutscenes of its own current map that are still allowed to play).
+- At 0 health in co-op you lie unconscious instead of loading a save game. The host decides in the lobby whether the partner can revive you: hold a spell on you for 4 s, release, and when it hits you get up with 30 % health; otherwise you get up when either player's next cutscene starts, beside the partner (50 % health; 30 % when reviving is on, since you could have been revived anyway). Both unconscious: as in the solo game, the last save is loaded, in both games, and both start with 30 % health. Saves are shared: a save book (or a new level) saves both games. Dying in a boss fight loads the save for both, so the whole fight starts again. In solo everything works as in the original game.
+- **Unstuck** (ESC menu, co-op only): two round buttons on the right. *Unstuck* puts you back where you stood safely a few seconds ago; *To <partner>* puts you beside your partner (same level, not in a boss fight). 10 s cooldown: the buttons turn grey and show the seconds left, also in their tooltip; only positions are sent.
+- Health display: under your own lightning bolt a smaller one shows your partner's health; both show the player names.
+- Skipping a cutscene is a vote: one player starts it ("Kaze wants to skip the cutscene (1/2)"), the cutscene is skipped in both games when the other agrees.
 
 This repository contains **only** the launcher. Game files, the M212 engine and the co-op mod are **not** included. Install them from their original sources as described below.
 
@@ -60,7 +62,9 @@ On first start you choose your player name. The game folder is detected automati
 
 1. It gets the game's script sources (about 28 MB, from [HP2UScriptDecompile](https://github.com/metallicafan212/HP2UScriptDecompile) at a fixed commit, the same the co-op mod uses). Every file is checked against a SHA-256 list built into the launcher; a file that does not match is rejected.
 2. It merges the co-op mod and our additions (character choice) and compiles `System\HGame.u` with M212's compiler. Your previous `HGame.u` is kept as `HGame.u.bak-hp2coop-launcher`; if compiling fails, the previous file is put back.
-3. It generates Draconia Malfoy (`System\HP2CoopDraconia.u`) from your own Harry and Draco models.
+3. It generates the character models (`System\HP2CoopDraconia.u`, about 40 MB) from your own game files:
+   - Draconia Malfoy: our own body on Harry's skeleton, with Draco's head and Hermione's hands.
+   - Every other character gets its own skeleton with Harry's movements (`launcher/retarget.go`) and a wand bone, so faces, arm lengths and the wand in the hand fit each model.
 
 Start the game once before, so M212 has created its settings (`Documents\<M212 folder>\HP.ini`); the launcher adds `EditPackages=HP2CoopDraconia` there.
 
@@ -111,7 +115,7 @@ Goal: playing with strangers must not put anyone at risk.
 - **Reject reasons and messages from other launchers are whitelisted.** A remote player cannot inject text or commands into your interface.
 - **The game is not reachable from the network.** The launcher starts the game with `-MULTIHOME=127.0.0.1`, so the co-op port (UDP 7777) only exists on your own PC; on top of that our mod drops every packet that does not come from `127.0.0.1` (the launcher's encrypted link). Tested: a game started this way listens on `127.0.0.1:7777` only, and packets from the LAN are never seen. If Windows once asked you to allow `game.exe` through the firewall (the plain co-op mod needs that), you can remove that rule again: Windows Security → Firewall → Allow an app.
 - **Names and chat cannot run code.** Player names are cut to 20 characters and stripped of control characters and the protocol separator `|`; the game only ever draws them as text.
-- **Data from the other game is checked in the mod too.** Map names must be plain names (no URL options or addresses), spell and pickup classes must come from the game's own `HGame` package, names are shortened and stripped of control characters, character choices come from a fixed list.
+- **Data from the other game is checked in the mod too.** Map names must be plain names (no URL options or addresses), spell and pickup classes must come from the game's own `HGame` package, names are shortened and stripped of control characters, character choices come from a fixed list, a cutscene from the partner is only played if your own current map has a cutscene of that plain name.
 - **Nothing the other player sends can run code.** In the launcher no program is started with data from others and nothing is inserted as HTML. In the mod, data from the other game is never used as a console command or URL; numbers are range-checked (no NaN/infinity), animation names are limited, so a modified game on the other side cannot crash yours.
 - **Custom maps are never transferred.** The host only names a map; it is loaded from your own `Maps` folder. Be careful where you get maps from: an Unreal map can contain scripts, so only install maps from people you trust.
 - **Lobby chat is plain text.** Control and direction-override characters are removed, messages are limited to 200 characters and 2 per second; the host can kick a player, who then cannot rejoin that lobby.
@@ -176,6 +180,7 @@ launcher/
   modbuild.go builds HGame.u (sources, "injects", UCC) and the Draconia package
   modstate.go runs the build in the background, shown in the UI
   draconia.go generates the Draconia Malfoy model and textures
+  retarget.go gives every character its own skeleton with Harry's movements
   modsrc/     UnrealScript: co-op mod classes + our changes, Draconia import,
               hash list of the game sources
   characters.json  selectable characters (the mod's list is generated from it)
@@ -189,6 +194,6 @@ launcher/
 - **Metallicafan212** for the M212 engine
 - **jenyaalexanov** for [hp2-coop-multiplayer](https://github.com/jenyaalexanov/hp2-coop-multiplayer) (MIT license). The files in `launcher/modsrc/HGame` are its classes, `CoopManager.uc` and `CoopPuppet.uc` modified; its license is in `launcher/modsrc/HGame/LICENSE-hp2-coop-multiplayer`.
 - **Die4Ever** for the [unrealscript-injector](https://github.com/Die4Ever/unrealscript-injector) whose `injects` mechanism `modbuild.go` follows.
-- Draconia Malfoy is generated on your PC by `launcher/draconia.go`; Harry's skeleton and Draco's head come from your own game files.
+- Draconia Malfoy is generated on your PC by `launcher/draconia.go`; Harry's skeleton, Draco's head and Hermione's hands come from your own game files. The other characters' animation sets are made on your PC from Harry's (`launcher/retarget.go`).
 
 Harry Potter is a trademark of Warner Bros. This project is not affiliated with EA or Warner Bros. No game files are distributed.

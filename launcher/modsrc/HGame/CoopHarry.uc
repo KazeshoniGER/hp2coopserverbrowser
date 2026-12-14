@@ -9,7 +9,11 @@
 class CoopHarry injects harry
   Config(User);
 
+const GETUP_START = 0.67;   // share of GetUp before the getting up itself (frame ~205 of 303)
+const GETUP_RATE = 1.25;
+
 var CoopManager coop;
+var travel bool bCoopDeath;   // died in co-op (both unconscious): 30 % after loading
 var bool bCoopSkipWasDown;
 
 // HP2 Coop Launcher: in a co-op session the skip key votes; the cutscene is
@@ -66,7 +70,7 @@ function CoopRebindAnimChannel()
         return;
     }
     HarryAnimChannel.SetOwner(self);
-    harryAnims = Animation(DynamicLoadObject("HPModels.skHarryAnims", class'Animation'));
+    harryAnims = class'CoopCharacters'.static.AnimsFor(Mesh);
     if (Mesh != None && Mesh.Name != 'skharryMesh' && harryAnims != None)
         HarryAnimChannel.LinkSkelAnim(harryAnims);
     log("[HP2Coop] anim channel rebuilt: hasCast="$HarryAnimChannel.HasAnim('Cast')$" hasKnockBack="$HarryAnimChannel.HasAnim('KnockBack'));
@@ -86,13 +90,58 @@ function KillHarry(bool bImmediateDeath)
         return;
     }
     Super.KillHarry(bImmediateDeath);
+    // died for real (e.g. in a boss fight): the partner loads the save too,
+    // so the whole fight starts again for both
+    if (IsInState('stateDead') && coop != None)
+        coop.OnSoloDeath();
+}
+
+// Casting at the unconscious partner: just the spell sound, no incantation.
+function HandleSpellIncantationSound(ESpellType SpellType)
+{
+    if (coop != None && coop.IsReviveCast())
+    {
+        PlaySpellCastSound(SpellType);
+        // released while aiming at the partner, fully charged: revive now
+        // (does not depend on the spell actually touching the figure)
+        coop.SpellHitPuppet();
+        return;
+    }
+    Super.HandleSpellIncantationSound(SpellType);
 }
 
 function CoopRevive(float frac)
 {
     SetHealth(Max(1, int(float(managerStatus.GetHealthPotentialCount()) * frac)));
+    bHarryKilled = false;   // set by the damage that knocked us out
+    GotoState('stateCoopGettingUp');
+}
+
+// Getting up after being revived (the game's own GetUp animation, as after
+// the crash at the Whomping Willow); then normal walking.
+state stateCoopGettingUp
+{
+    ignores TakeDamage, AltFire, Fire, DoJump;
+
+    function PlayerMove(float DeltaTime)
+    {
+        Acceleration = vect(0,0,0);
+        Velocity.X = 0;
+        Velocity.Y = 0;
+    }
+
+Begin:
+    Velocity = vect(0,0,0);
+    Acceleration = vect(0,0,0);
+    if (HasAnim('GetUp'))
+    {
+        // GetUp is 303 frames: lying and looking around until frame ~205,
+        // then the actual getting up; play only that part, a bit faster
+        PlayAnim('GetUp', GETUP_RATE, 0.0);
+        AnimFrame = GETUP_START;
+        FinishAnim();
+    }
     GotoState('PlayerWalking');
-    PlayAnim('GetUp', 1.0, 0.1);
 }
 
 // A cutscene started while unconscious: health back, the cutscene takes
@@ -100,8 +149,55 @@ function CoopRevive(float frac)
 function CoopWakeForCutscene(float frac)
 {
     SetHealth(Max(1, int(float(managerStatus.GetHealthPotentialCount()) * frac)));
+    bHarryKilled = false;
     if (IsInState('stateCoopDowned'))
         GotoState('PlayerWalking');
+}
+
+// Waiting for the partner before a cutscene: no moving, casting or damage.
+function CoopFreeze(bool b)
+{
+    if (b && !IsInState('stateCoopWaiting'))
+        GotoState('stateCoopWaiting');
+    else if (!b && IsInState('stateCoopWaiting'))
+        GotoState('PlayerWalking');
+}
+
+state stateCoopWaiting
+{
+    ignores TakeDamage, AltFire, Fire, DoJump;
+
+    function BeginState()
+    {
+        Velocity = vect(0,0,0);
+        Acceleration = vect(0,0,0);
+        LoopAnim(GetCurrIdleAnimName(), 1.0, 0.2);   // not keep running in place
+    }
+
+    function PlayerMove(float DeltaTime)
+    {
+        Acceleration = vect(0,0,0);
+        Velocity.X = 0;
+        Velocity.Y = 0;
+    }
+
+    // stand still even while a move key is held (every frame, before physics)
+    event Tick(float DeltaTime)
+    {
+        Global.Tick(DeltaTime);
+        Acceleration = vect(0,0,0);
+        Velocity.X = 0;
+        Velocity.Y = 0;
+    }
+}
+
+// A cutscene takes the figure only if it has health; unconscious we have
+// none, so wake up just before (inside the cutscene, seen and able to vote).
+function bool CutCommand(string Command, optional string cue, optional bool bFastFlag)
+{
+    if (Left(Command, 7) ~= "Capture" && IsInState('stateCoopDowned') && coop != None)
+        coop.WakeForCapture();
+    return Super.CutCommand(Command, cue, bFastFlag);
 }
 
 state stateCoopDowned
@@ -130,9 +226,35 @@ event TravelPostAccept()
 
 event PreClientTravel()
 {
+    local bool bWasCoopDeath;
+
+    bWasCoopDeath = bCoopDeath && bHarryKilled;
+    bCoopDeath = false;
     if (coop != None)
         coop.OnPreTravel();
     Super.PreClientTravel();
+    if (bWasCoopDeath)
+        SetHealth(Max(1, int(float(managerStatus.GetHealthPotentialCount()) * 0.3)));   // CoopManager.REVIVE_HEALTH
+}
+
+// Both unconscious: die as in the solo game, which loads the last save
+// (the partner's game does the same; saves are shared, see CoopManager).
+function CoopSoloDeath(bool bCoopHealth)
+{
+    if (IsInState('stateDead'))
+        return;
+    bCoopDeath = bCoopHealth;
+    bHarryKilled = true;
+    bAllowHarryToDie = true;
+    GotoState('stateDead');
+}
+
+// Every save is also made in the partner's game (save books, level start).
+function SaveGame()
+{
+    if (coop != None && !coop.bSaveFromPeer)
+        coop.OnLocalSave();
+    Super.SaveGame();
 }
 
 exec function CoopHost(optional int port)

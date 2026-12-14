@@ -47,7 +47,6 @@ var config bool bLoopbackOnly;   // launcher: accept co-op packets only from 127
 var config string StartGState;
 var config string StartSpells;
 var bool bChapterReload;
-var CoopWandProp WandProp;
 // Cutscene skip vote. Texts come from the launcher (its language);
 // {name} and {n} are replaced.
 var config string SkipVoteText;
@@ -56,21 +55,62 @@ var config string SkipHintText;
 var config string MsgWaiting, MsgConnected, MsgLost, MsgDisconnected;
 var config string MsgFollowing, MsgLumos, MsgPartnerHere, MsgPortFailed, MsgLeft;
 var config string DownSelfText, DownPartnerText, ReviveText, MsgRevivedYou, MsgYouRevived, MsgBothDown;
-var config string DownSelfWaitText, DownPartnerWaitText;
+var config string DownSelfWaitText, DownPartnerWaitText, ReviveReadyText;
+var config string UnstuckButtonText, ToFriendButtonText, UnstuckTipText, ToFriendTipText;
+var config string MsgUnstuckNone, MsgUnstuckBlocked, MsgPartnerUnstuck, MsgPartnerToYou, MsgUnstuckWait, CooldownInfoText;
 // Host's lobby choice: may the partner revive you with a spell?
 var config bool bAllowRevive;
 var bool bSkipLocal, bSkipRemote;
 var float SkipRemoteAt;
 var bool bWasInCutscene;
+// Cutscene sync: cutscenes seen playing here (announced once per run).
+var CutScene CutSeen[64];
+var byte CutWasPlaying[64];
+var int CutSeenCount;
+var float CutPollAt;
+var string QueuedPeerCut;     // partner's cutscene, waits for ours to end
+var float QueuedPeerCutAt;
+var CutScene DeferredCut;     // our held cutscene, plays after the partner's
+// Waiting for the partner before a cutscene (see HoldCutscene).
+const CUT_NEAR = 100.0;      // right beside, in sight (PartnerNear)
+var CutScene PendingCut;      // held here, we wait (frozen)
+var float PendingCutSentAt;
+var bool bCutPlayNow;         // play without holding
+var string PartnerWaitCut;    // the partner waits for us at this cutscene
+var float PartnerWaitAt;
+var config string CutWaitSelfText, CutWaitPartnerText;
 
 // Unconscious / revive (co-op only)
-const REVIVE_TIME = 2.0;      // seconds the partner must hold a spell on you
+const REVIVE_TIME = 4.0;      // seconds the partner must hold a spell on you
 const REVIVE_HEALTH = 0.3;    // share of max health after a revive / restart
-const CUTSCENE_HEALTH = 0.5;  // share of max health when a cutscene wakes you
+const CUTSCENE_HEALTH = 0.5;  // ... when a cutscene wakes you and reviving is off
 var bool bDowned;             // we are unconscious
 var bool bRemoteDowned;       // the partner is unconscious
 var float ReviveCharge;       // how long we have held a spell on the partner
 var float ReviveSeenAt;
+var bool bReviveCharged;      // fully charged: the next spell that hits revives
+var float CutWakeSentAt;
+var float CutWakeAt;          // partner's cutscene started while we are down
+// Shared saves: every save is made in both games (see SaveTick), so that
+// "both unconscious" can load the last save as in the solo game.
+var bool bSaveFromPeer;       // the save we make now is the partner's
+var bool bSavePending;        // make a save as soon as it is safe
+// Unstuck (ESC menu): recent safe spots of ours and the partner's newest.
+const SAFE_SPOTS = 30;
+const SAFE_EVERY = 1.0;       // seconds between two spots
+const SAFE_NO_HURT = 3.0;     // no spot this long after taking damage
+const UNSTUCK_MIN_DIST = 120.0;
+const UNSTUCK_COOLDOWN = 10.0;
+var vector SafeLoc[30];
+var rotator SafeRot[30];
+var int SafeCount, SafeNext, LastHealth;
+var float SafePollAt, LastHurtAt, SafeSentAt;
+var float UnstuckCooldown;    // seconds left; counts on in the (paused) menu too
+var vector PartnerSafeLoc;
+var rotator PartnerSafeRot;
+var string PartnerSafeMap;
+var byte PendingUnstuck;      // 1 = unstuck, 2 = to the partner
+var bool bRelinkLocal;        // new level or loaded save: link the anims again
 var bool bReviveSent;
 var float ReviveSentAt;
 var float RestartAt;          // both unconscious: restart the level at this time
@@ -241,8 +281,9 @@ function ApplyLocalCharacter()
     // Harry's shouts (spells, hits, jumps) are played without an explicit
     // pitch, so the actor's default sound pitch applies (64 = unchanged).
     Player.TransientSoundPitch = 64.0 * class'CoopCharacterList'.static.VoicePitch(MyChar());
-    if (class'CoopCharacters'.static.Apply(Player, MyChar(), HarryMesh))
+    if (class'CoopCharacters'.static.Apply(Player, MyChar(), HarryMesh, bRelinkLocal))
     {
+        bRelinkLocal = false;
         LogMsg("playing as "$MyChar());
         // The upper-body channel (cast, aim, hit, throw, pickup...) was made
         // for the old model: rebuild it on the new one.
@@ -360,7 +401,12 @@ function string CurrentMapFile()
 function OnPlayerReady()
 {
     LogMsg("ready on map "$MapName());
+    ResetSituation();
+    bRelinkLocal = true;
     ApplyLocalCharacter();
+    // a save of this level, so that "both unconscious" never loads an
+    // older one (games started from the launcher have none yet)
+    bSavePending = true;
     JustTraveledUntil = Level.TimeSeconds + TRAVEL_GUARD;
     if (bSessionActive)
     {
@@ -374,6 +420,52 @@ function OnPlayerReady()
     {
         LogMsg("no session (solo)");
     }
+}
+
+// New level or loaded save: this manager may come from the save, with the
+// state of that moment. Forget everything about the situation then
+// (unconscious, cutscene waits, revive, skip votes); the partner sends
+// their state again after connecting.
+function ResetSituation()
+{
+    local CoopPuppet P;
+
+    // A loaded save brings back the partner's figure, but without its
+    // animations: make it new (its wand goes with it).
+    foreach AllActors(class'CoopPuppet', P)
+        P.Destroy();
+    Puppet = None;
+    // Saves from older versions may have the game's own wand without its
+    // model (it was hidden behind a substitute wand then).
+    if (Player != None && Player.Weapon != None && Player.Weapon.ThirdPersonMesh == None
+        && !(baseWand(Player.Weapon) != None && baseWand(Player.Weapon).bUsingSword))
+        Player.Weapon.ThirdPersonMesh = Player.Weapon.Default.ThirdPersonMesh;
+    RemoteMap = "";   // the partner appears when their game sends its position
+
+    bDowned = false;
+    bRemoteDowned = false;
+    RestartAt = 0;
+    ReviveCharge = 0;
+    bReviveCharged = false;
+    bReviveSent = false;
+    CutWakeAt = 0;
+    PendingCut = None;
+    DeferredCut = None;
+    QueuedPeerCut = "";
+    PartnerWaitCut = "";
+    PartnerWaitAt = -100;
+    bCutPlayNow = false;
+    bSkipLocal = false;
+    bSkipRemote = false;
+    bSavePending = false;
+    bSaveFromPeer = false;
+    SafeCount = 0;
+    SafeNext = 0;
+    LastHealth = -1;
+    LastHurtAt = -100;
+    UnstuckCooldown = 0;
+    PartnerSafeMap = "";
+    PendingUnstuck = 0;
 }
 
 function Host(optional int port)
@@ -655,6 +747,70 @@ function OnPacket(string Text)
         SkipRemoteAt = Level.TimeSeconds;
         CheckSkip();
     }
+    else if (parts[2] == "DEATH")
+    {
+        // the partner died for real (boss fight): load the save as well
+        if (n >= 4 && parts[3] == MapName() && Player != None && !InCutscene())
+        {
+            LogMsg(RemoteName$" died: loading the last save");
+            Player.CoopSoloDeath(false);
+        }
+    }
+    else if (parts[2] == "SAFE")
+    {
+        // the partner's newest safe spot (numbers only, this map only)
+        if (n >= 8 && parts[3] == MapName())
+        {
+            PartnerSafeLoc.X = PeerFloat(parts[4], 1000000);
+            PartnerSafeLoc.Y = PeerFloat(parts[5], 1000000);
+            PartnerSafeLoc.Z = PeerFloat(parts[6], 1000000);
+            PartnerSafeRot.Yaw = int(parts[7]) & 65535;
+            PartnerSafeMap = parts[3];
+        }
+    }
+    else if (parts[2] == "UNSTUCK")
+    {
+        if (n >= 5 && parts[4] == MapName())
+        {
+            if (parts[3] == "1")
+                ShowMsg(MsgPartnerToYou, RemoteName);
+            else
+                ShowMsg(MsgPartnerUnstuck, RemoteName);
+        }
+    }
+    else if (parts[2] == "SAVEBOOK")
+    {
+        // only a save book of this map with exactly that plain name
+        if (n >= 5 && parts[3] == MapName() && SafeMapName(parts[4]))
+            TakeSaveBook(parts[4]);
+    }
+    else if (parts[2] == "SAVE")
+    {
+        if (n >= 4 && parts[3] == MapName())
+            bSavePending = true;
+    }
+    else if (parts[2] == "CUTSTART")
+    {
+        if (n >= 5 && parts[3] == MapName())
+            PlayPeerCutscene(parts[4]);
+    }
+    else if (parts[2] == "CUTWAIT")
+    {
+        if (n >= 5 && parts[3] == MapName() && SafeMapName(parts[4]))
+        {
+            PartnerWaitCut = parts[4];
+            PartnerWaitAt = Level.TimeSeconds;
+        }
+    }
+    else if (parts[2] == "CUTWAKE")
+    {
+        // The partner's cutscene started while we are unconscious. Our own
+        // copy of the cutscene (CUTSTART) normally starts too and wakes us
+        // inside it (ReviveTick); only if it does not, get up beside the
+        // partner.
+        if (bDowned && CutWakeAt == 0)
+            CutWakeAt = Level.TimeSeconds;
+    }
     else if (parts[2] == "REVIVE")
     {
         // Only means something while we are unconscious.
@@ -702,6 +858,221 @@ static function bool SafeMapName(string s)
             return false;
     }
     return true;
+}
+
+// ---------------------------------------------------------------------------
+// Cutscene sync: a cutscene started in one game starts in the other too
+// (mid-level cutscenes are triggered only where a player touches them).
+// Only a name goes over the wire; the receiver plays a CutScene actor of
+// its own current map with that name, through the game's own Play(), which
+// refuses disabled cutscenes and play-once cutscenes already played.
+// ---------------------------------------------------------------------------
+
+function CutsceneSyncTick()
+{
+    local CutScene c;
+    local int i;
+
+    if (Level.TimeSeconds < CutPollAt)
+        return;
+    CutPollAt = Level.TimeSeconds + 0.1;
+    // our held cutscene that the partner's cutscene interrupted
+    if (DeferredCut != None && QueuedPeerCut == "" && !AnyCutscenePlaying())
+    {
+        c = DeferredCut;
+        DeferredCut = None;
+        if (!c.bPlaying && !(c.bPlayOnce && c.nPlayedCount > 0))
+            PlayCutNow(c);
+    }
+    // a partner's cutscene that arrived while one of ours was playing
+    if (QueuedPeerCut != "")
+    {
+        if (Level.TimeSeconds - QueuedPeerCutAt > 60.0)
+            QueuedPeerCut = "";
+        else if (!AnyCutscenePlaying())
+            PlayPeerCutscene(QueuedPeerCut);
+    }
+    foreach AllActors(class'CutScene', c)
+    {
+        for (i = 0; i < CutSeenCount; i++)
+            if (CutSeen[i] == c)
+                break;
+        if (i == CutSeenCount)
+        {
+            if (CutSeenCount >= 64)
+                continue;
+            CutSeen[i] = c;
+            CutWasPlaying[i] = 0;
+            CutSeenCount++;
+        }
+        if (c.bPlaying && CutWasPlaying[i] == 0 && bConnected && Link != None)
+        {
+            Link.SendTo(PROTO$"|CUTSTART|"$MapName()$"|"$string(c.Name));
+            LogMsg("cutscene "$string(c.Name)$" started: told "$RemoteName);
+        }
+        CutWasPlaying[i] = byte(c.bPlaying);
+    }
+}
+
+function bool AnyCutscenePlaying()
+{
+    local CutScene c;
+
+    if (InCutscene())
+        return true;
+    foreach AllActors(class'CutScene', c)
+        if (c.bPlaying)
+            return true;
+    return false;
+}
+
+function PlayCutNow(CutScene c)
+{
+    bCutPlayNow = true;
+    c.Play();
+    bCutPlayNow = false;
+}
+
+// Called by every cutscene before it plays. True: held (we wait for the
+// partner to walk into the same trigger). Played at once: solo, level
+// start, partner away from the map or unconscious (the cutscene wakes
+// them), partner right beside us (cutscenes started by events, not by a
+// trigger the partner can reach), the partner already waits (they walked
+// in first), or a cutscene the partner started.
+function bool HoldCutscene(CutScene c)
+{
+    if (bCutPlayNow || c.bPlaying || (c.bPlayOnce && c.nPlayedCount > 0))
+        return false;
+    if (!bConnected || Link == None || Player == None || Puppet == None || Puppet.bHidden
+        || RemoteMap != MapName() || bRemoteDowned || bDowned)
+        return false;
+    if (c.bLevelLoadStarts || Level.TimeSeconds < JustTraveledUntil)
+        return false;
+    if (PartnerNear())
+        return false;
+    // the partner already waits at another cutscene: no waiting for each
+    // other; ours plays now and brings the partner in
+    if (PendingCut == None && PartnerWaiting())
+        return false;
+    if (PendingCut == None)
+    {
+        PendingCut = c;
+        PendingCutSentAt = 0;
+        Player.CoopFreeze(true);
+        LogMsg("cutscene "$string(c.Name)$": waiting for "$RemoteName);
+    }
+    return true;
+}
+
+function CutWaitTick()
+{
+    local CutScene c;
+
+    if (PendingCut == None)
+        return;
+    c = PendingCut;
+    if (c.bPlaying || (c.bPlayOnce && c.nPlayedCount > 0))
+    {
+        // started meanwhile (the partner triggered it too)
+        PendingCut = None;
+        Player.CoopFreeze(false);
+        return;
+    }
+    if (!bConnected || Link == None || Puppet == None || Puppet.bHidden || RemoteMap != MapName()
+        || bRemoteDowned || PartnerNear()
+        || (PartnerWaiting() && PartnerWaitCut ~= string(c.Name))   // the partner walked into it too
+        || (bIsHost && PartnerWaiting()))   // held at different ones: the host's plays first
+    {
+        PendingCut = None;
+        Player.CoopFreeze(false);
+        LogMsg("cutscene "$string(c.Name)$": partner is here, playing");
+        PlayCutNow(c);
+        return;
+    }
+    if (Level.TimeSeconds - PendingCutSentAt > 1.0)
+    {
+        PendingCutSentAt = Level.TimeSeconds;
+        Link.SendTo(PROTO$"|CUTWAIT|"$MapName()$"|"$string(c.Name));
+    }
+}
+
+// Partner close and not behind a wall or door.
+function bool PartnerNear()
+{
+    return Puppet != None && Player != None
+        && VSize(Puppet.Location - Player.Location) < CUT_NEAR
+        && FastTrace(Puppet.Location, Player.Location);
+}
+
+function bool PartnerWaiting()
+{
+    return PartnerWaitCut != "" && Level.TimeSeconds - PartnerWaitAt < 2.5;
+}
+
+function PlayPeerCutscene(string cutName)
+{
+    local CutScene c;
+
+    if (!SafeMapName(cutName))
+        return;
+    // Two cutscenes at once fight over the camera (black screen): ours
+    // ends first, then the partner's plays.
+    if (AnyCutscenePlaying())
+    {
+        if (QueuedPeerCut != cutName)
+        {
+            QueuedPeerCut = cutName;
+            QueuedPeerCutAt = Level.TimeSeconds;
+        }
+        return;
+    }
+    QueuedPeerCut = "";
+    foreach AllActors(class'CutScene', c)
+    {
+        if (string(c.Name) ~= cutName)
+        {
+            if (c.bPlaying || (c.bPlayOnce && c.nPlayedCount > 0))
+                return;
+            LogMsg("playing "$RemoteName$"'s cutscene "$cutName);
+            // the cutscene expects to start where the partner triggered it
+            if (Player != None && Puppet != None && !Puppet.bHidden && RemoteMap == MapName() && !PartnerNear())
+            {
+                if (!Player.SetLocation(SpotBeside(RLoc, RRot)))
+                    Player.SetLocation(RLoc);
+                Player.Velocity = vect(0,0,0);
+            }
+            if (PendingCut != None)
+            {
+                if (PendingCut != c)
+                    DeferredCut = PendingCut;
+                PendingCut = None;
+                Player.CoopFreeze(false);
+            }
+            PlayCutNow(c);
+            MarkCutAnnounced(c);
+            return;
+        }
+    }
+}
+
+// A cutscene the partner started is not announced back (no ping-pong for
+// cutscenes that may play more than once).
+function MarkCutAnnounced(CutScene c)
+{
+    local int i;
+
+    for (i = 0; i < CutSeenCount; i++)
+        if (CutSeen[i] == c)
+        {
+            CutWasPlaying[i] = 1;
+            return;
+        }
+    if (CutSeenCount < 64)
+    {
+        CutSeen[CutSeenCount] = c;
+        CutWasPlaying[CutSeenCount] = 1;
+        CutSeenCount++;
+    }
 }
 
 // Name from the peer: shown in messages and the HUD only; keep it short and
@@ -937,6 +1308,7 @@ function UpdatePuppet()
         if (Player != None)
         {
             Puppet.SetOwner(Player);
+        Puppet.Mgr = self;
             Puppet.PlaceFirstTime(RLoc, RRot, Player.Location, Player.Rotation);
         }
         else
@@ -950,7 +1322,9 @@ function UpdatePuppet()
     if (InCutscene() && Player != None)
     {
         // Cutscenes move both players to the same spot: show the partner
-        // beside your own character, doing exactly what it does.
+        // beside your own character, doing exactly what it does - also when
+        // the partner was unconscious (the cutscene wakes them up).
+        Puppet.SetDowned(false, bAllowRevive);
         Puppet.MirrorPose(Player, CutsceneSpot());
         return;
     }
@@ -982,22 +1356,50 @@ function bool CanGoDown()
 function OnDowned()
 {
     bDowned = true;
-    LogMsg("unconscious, waiting for "$RemoteName);
+    LogMsg("unconscious (health "$MyHudHealth(false)$"/"$MyHudHealth(true)$"), waiting for "$RemoteName);
+}
+
+// A cutscene is about to take our figure while we are unconscious.
+function WakeForCapture()
+{
+    if (!bDowned || RestartAt != 0 || Player == None)
+        return;
+    bDowned = false;
+    CutWakeAt = 0;
+    Player.CoopWakeForCutscene(CutsceneWakeHealth());
+    LogMsg("woke up for the cutscene (health "$MyHudHealth(false)$"/"$MyHudHealth(true)$")");
 }
 
 function ReviveTick(float dt)
 {
-    // A cutscene always wakes you up (50 % health).
-    if (bDowned && InCutscene() && Player != None && RestartAt == 0)
+    // A cutscene runs only in the game of who triggered it: tell an
+    // unconscious partner, who then gets up beside us (CUTWAKE).
+    if (bRemoteDowned && InCutscene() && Link != None && Level.TimeSeconds - CutWakeSentAt > 0.5)
+    {
+        CutWakeSentAt = Level.TimeSeconds;
+        Link.SendTo(PROTO$"|CUTWAKE");
+    }
+    // A cutscene always wakes you up, inside the cutscene (the cutscene
+    // keeps control of the figure; no teleport, no state change).
+    if (bDowned && InCutscene())
+        WakeForCapture();
+    // The partner's cutscene did not start here: get up beside the partner.
+    // (not while a cutscene plays here: it wakes us when it takes the figure)
+    if (bDowned && CutWakeAt > 0 && Level.TimeSeconds - CutWakeAt > 1.5 && QueuedPeerCut == "" && !AnyCutscenePlaying() && Player != None && RestartAt == 0)
     {
         bDowned = false;
-        Player.CoopWakeForCutscene(CUTSCENE_HEALTH);
-        LogMsg("woke up for the cutscene");
+        CutWakeAt = 0;
+        if (RemoteMap == MapName() && !Player.SetLocation(SpotBeside(RLoc, RRot)))
+            Player.SetLocation(RLoc);
+        Player.CoopRevive(CutsceneWakeHealth());
+        LogMsg("woke up for "$RemoteName$"'s cutscene (health "$MyHudHealth(false)$"/"$MyHudHealth(true)$")");
     }
+    if (!bDowned)
+        CutWakeAt = 0;
     if (bDowned)
     {
-        // Both unconscious, or the partner is gone: restart the level
-        // (last checkpoint) instead of loading a save game.
+        // Both unconscious, or the partner is gone: as in the solo game,
+        // the last save is loaded (both games have the same one).
         if (RestartAt == 0 && (bRemoteDowned || !bConnected || RemoteMap != MapName()))
         {
             RestartAt = Level.TimeSeconds + 2.5;
@@ -1006,14 +1408,15 @@ function ReviveTick(float dt)
         if (RestartAt > 0 && Level.TimeSeconds >= RestartAt && Player != None)
         {
             RestartAt = -1;
-            Player.SetHealth(Max(Player.iMinHealthAfterDeath, int(float(MyHudHealth(true)) * REVIVE_HEALTH)));
-            Player.ConsoleCommand("RestartLevel");
+            LogMsg("both unconscious: loading the last save");
+            Player.CoopSoloDeath(true);
         }
         return;
     }
     if (!bRemoteDowned)
     {
         ReviveCharge = 0;
+        bReviveCharged = false;
         bReviveSent = false;
         return;
     }
@@ -1027,23 +1430,282 @@ function ReviveTick(float dt)
         }
         return;
     }
-    // Holding a spell locked on the unconscious partner charges the revive.
+    // Holding a spell locked on the unconscious partner charges the revive;
+    // released when full, the spell flies and revives when it hits
+    // (CoopPuppet.Touch -> SpellHitPuppet).
     if (bAllowRevive && Player != None && Puppet != None && Player.SpellCursor != None
         && Player.SpellCursor.aCurrentTarget == Puppet)
     {
-        ReviveCharge += dt;
+        // aiming again after losing the target: charge from 0 again
+        if (Level.TimeSeconds - ReviveSeenAt > 0.3)
+        {
+            bReviveCharged = false;
+            ReviveCharge = 0;
+        }
+        ReviveCharge = FMin(ReviveCharge + dt, REVIVE_TIME);
         ReviveSeenAt = Level.TimeSeconds;
         if (ReviveCharge >= REVIVE_TIME)
+            bReviveCharged = true;
+    }
+    else if (bReviveCharged)
+    {
+        // released: give the spell time to fly
+        if (Level.TimeSeconds - ReviveSeenAt > 3.0)
         {
-            bReviveSent = true;
-            ReviveSentAt = Level.TimeSeconds;
-            Link.SendTo(PROTO$"|REVIVE");
-            LogMsg("revived "$RemoteName);
-            ShowMsg(MsgYouRevived, RemoteName);
+            bReviveCharged = false;
+            ReviveCharge = 0;
         }
     }
     else if (Level.TimeSeconds - ReviveSeenAt > 0.3)
         ReviveCharge = 0;
+}
+
+// ---------------------------------------------------------------------------
+// Unstuck
+// ---------------------------------------------------------------------------
+
+// Remembers where we stood safely: walking on solid, unmoving ground, not
+// in a pain or water zone, not shortly after taking damage, not in a
+// cutscene or one of our own states. The newest is sent to the partner.
+function SafeSpotTick()
+{
+    local int h;
+
+    if (Player == None)
+        return;
+    h = MyHudHealth(false);
+    if (h >= 0 && LastHealth >= 0 && h < LastHealth)
+        LastHurtAt = Level.TimeSeconds;
+    LastHealth = h;
+    if (Level.TimeSeconds < SafePollAt)
+        return;
+    SafePollAt = Level.TimeSeconds + SAFE_EVERY;
+    if (bDowned || InCutscene() || PendingCut != None
+        || Player.Physics != PHYS_Walking || Player.Base == None || Mover(Player.Base) != None
+        || Player.Region.Zone == None || Player.Region.Zone.bPainZone || Player.Region.Zone.bWaterZone
+        || Level.TimeSeconds - LastHurtAt < SAFE_NO_HURT
+        || !Player.IsInState('PlayerWalking'))
+        return;
+    SafeLoc[SafeNext] = Player.Location;
+    SafeRot[SafeNext] = Player.Rotation;
+    SafeNext = (SafeNext + 1) % SAFE_SPOTS;
+    SafeCount = Min(SafeCount + 1, SAFE_SPOTS);
+    if (bConnected && Link != None && Level.TimeSeconds - SafeSentAt >= 2.0)
+    {
+        SafeSentAt = Level.TimeSeconds;
+        Link.SendTo(PROTO$"|SAFE|"$MapName()$"|"$int(Player.Location.X)$"|"$int(Player.Location.Y)$"|"$int(Player.Location.Z)$"|"$(Player.Rotation.Yaw & 65535));
+    }
+}
+
+function bool MenuShowUnstuck()
+{
+    return bConnected;
+}
+
+function bool MenuShowToFriend()
+{
+    return bConnected && RemoteMap == MapName() && PartnerSafeMap == MapName();
+}
+
+// From the ESC menu; done in the next frame the game runs.
+function MenuRequest(bool bToFriend)
+{
+    if (bToFriend)
+        PendingUnstuck = 2;
+    else
+        PendingUnstuck = 1;
+}
+
+function int UnstuckCooldownLeft()
+{
+    if (UnstuckCooldown <= 0)
+        return 0;
+    return int(UnstuckCooldown + 0.99);
+}
+
+// Game time while the game runs, real time from the menu while paused
+// (CoopInGamePage), never both.
+function CoolDown(float dt)
+{
+    UnstuckCooldown = FMax(0, UnstuckCooldown - dt);
+}
+
+// "Unstuck - ... (cooldown 10 s) - still 7 s"
+function string UnstuckTip(string tip)
+{
+    tip = tip$" ("$StrReplace(CooldownInfoText, "{n}", int(UNSTUCK_COOLDOWN))$")";
+    if (UnstuckCooldownLeft() > 0)
+        tip = tip$" - "$StrReplace(MsgUnstuckWait, "{n}", UnstuckCooldownLeft());
+    return tip;
+}
+
+function UnstuckTick()
+{
+    local bool bToFriend;
+    local string why;
+
+    if (PendingUnstuck == 0)
+        return;
+    bToFriend = (PendingUnstuck == 2);
+    PendingUnstuck = 0;
+    if (Player == None)
+        return;
+    if (UnstuckCooldownLeft() > 0)
+    {
+        ShowMsg(StrReplace(MsgUnstuckWait, "{n}", UnstuckCooldownLeft()));
+        return;
+    }
+    if (!bConnected)
+        why = "not connected";
+    else if (InCutscene() || PendingCut != None)
+        why = "cutscene";
+    else if (bDowned)
+        why = "unconscious";
+    else if (!Player.IsInState('PlayerWalking'))
+        why = "state "$Player.GetStateName();
+    else if (bToFriend && !MenuShowToFriend())
+        why = "partner not on this map";
+    else if (bToFriend && Player.BossTarget != None)
+        why = "boss fight";
+    if (why != "")
+    {
+        LogMsg("unstuck not possible: "$why);
+        ShowMsg(MsgUnstuckBlocked);
+        return;
+    }
+    if (bToFriend)
+        ToPartnerSpot();
+    else
+        ToOwnSafeSpot();
+}
+
+function bool PlaceAt(vector L, rotator R)
+{
+    if (!Player.SetLocation(L))
+        return false;
+    R.Pitch = 0;
+    R.Roll = 0;
+    Player.SetRotation(R);
+    Player.Velocity = vect(0,0,0);
+    Player.Acceleration = vect(0,0,0);
+    UnstuckCooldown = UNSTUCK_COOLDOWN;
+    return true;
+}
+
+// Newest own safe spot a bit away from here (the newest may be the very
+// place we are stuck at); an older one if that place is blocked now.
+function ToOwnSafeSpot()
+{
+    local int i, k;
+
+    for (i = 1; i <= SafeCount; i++)
+    {
+        k = (SafeNext - i + SAFE_SPOTS) % SAFE_SPOTS;
+        if (VSize(SafeLoc[k] - Player.Location) < UNSTUCK_MIN_DIST)
+            continue;
+        if (PlaceAt(SafeLoc[k], SafeRot[k]))
+        {
+            LogMsg("unstuck: back to a safe spot");
+            if (Link != None)
+                Link.SendTo(PROTO$"|UNSTUCK|0|"$MapName());
+            return;
+        }
+    }
+    ShowMsg(MsgUnstuckNone);
+}
+
+function ToPartnerSpot()
+{
+    if (PlaceAt(SpotBeside(PartnerSafeLoc, PartnerSafeRot), PartnerSafeRot) || PlaceAt(PartnerSafeLoc, PartnerSafeRot))
+    {
+        LogMsg("unstuck: to "$RemoteName);
+        if (Link != None)
+            Link.SendTo(PROTO$"|UNSTUCK|1|"$MapName());
+        return;
+    }
+    ShowMsg(MsgUnstuckNone);
+}
+
+function OnSoloDeath()
+{
+    if (bConnected && Link != None)
+        Link.SendTo(PROTO$"|DEATH|"$MapName());
+}
+
+function OnSaveBookTaken(SavePoint b)
+{
+    if (bConnected && Link != None && b != None)
+        Link.SendTo(PROTO$"|SAVEBOOK|"$MapName()$"|"$string(b.Name));
+}
+
+function TakeSaveBook(string bookName)
+{
+    local SavePoint b;
+
+    foreach AllActors(class'SavePoint', b)
+        if (string(b.Name) ~= bookName)
+        {
+            b.TakenByPartner();
+            LogMsg("save book "$bookName$" taken by "$RemoteName);
+            return;
+        }
+}
+
+function OnLocalSave()
+{
+    if (bConnected && Link != None)
+        Link.SendTo(PROTO$"|SAVE|"$MapName());
+}
+
+// A save asked for (partner's save book, level start) waits until we walk
+// normally: not in a cutscene, not unconscious, not waiting or getting up.
+function SaveTick()
+{
+    if (!bSavePending || Player == None || InCutscene() || bDowned || PendingCut != None
+        || Level.TimeSeconds < JustTraveledUntil || MyHudHealth(false) <= 0
+        || !Player.IsInState('PlayerWalking'))
+        return;
+    bSavePending = false;
+    bSaveFromPeer = true;
+    Player.SaveGame();
+    bSaveFromPeer = false;
+    LogMsg("saved (shared save)");
+}
+
+// A spell touched the unconscious partner.
+function SpellHitPuppet()
+{
+    if (!bReviveCharged || bReviveSent || !bRemoteDowned)
+        return;
+    bReviveCharged = false;
+    ReviveCharge = 0;
+    bReviveSent = true;
+    ReviveSentAt = Level.TimeSeconds;
+    Link.SendTo(PROTO$"|REVIVE");
+    LogMsg("revived "$RemoteName);
+    ShowMsg(MsgYouRevived, RemoteName);
+}
+
+// No incantation when casting at the unconscious partner.
+function bool IsReviveCast()
+{
+    return bRemoteDowned && Puppet != None && Player != None && Player.SpellCursor != None
+        && Player.SpellCursor.aCurrentTarget == Puppet;
+}
+
+// Woken by a cutscene: like a revive when reviving is on (the partner could
+// have revived you anyway), more when it is off.
+function float CutsceneWakeHealth()
+{
+    if (bAllowRevive)
+        return REVIVE_HEALTH;
+    return CUTSCENE_HEALTH;
+}
+
+// Still aiming at the unconscious partner (for the HUD).
+function bool IsReviveAiming()
+{
+    return Level.TimeSeconds - ReviveSeenAt < 0.2;
 }
 
 function int RevivePercent()
@@ -1051,29 +1713,35 @@ function int RevivePercent()
     return Clamp(int(ReviveCharge * 100.0 / REVIVE_TIME), 0, 100);
 }
 
-// A free spot next to the local player: right side, else left side, else
-// behind (no wall in between). Same height convention as peer positions
-// (the player's own Location, like the peer sends it).
+// A free spot next to the local player (see SpotBeside).
 function vector CutsceneSpot()
+{
+    return SpotBeside(Player.Location, Player.Rotation);
+}
+
+// A free spot next to a pawn at L facing R: right side, else left side,
+// else behind (no wall in between). Same height convention as pawn
+// Locations (and peer positions).
+function vector SpotBeside(vector L, rotator R)
 {
     local vector X, Y, Z, spot;
     local rotator yawOnly;
     local int i;
 
-    yawOnly.Yaw = Player.Rotation.Yaw;
+    yawOnly.Yaw = R.Yaw;
     GetAxes(yawOnly, X, Y, Z);
     for (i = 0; i < 3; i++)
     {
         if (i == 0)
-            spot = Player.Location + Y * CUT_SIDE - X * CUT_BACK;
+            spot = L + Y * CUT_SIDE - X * CUT_BACK;
         else if (i == 1)
-            spot = Player.Location - Y * CUT_SIDE - X * CUT_BACK;
+            spot = L - Y * CUT_SIDE - X * CUT_BACK;
         else
-            spot = Player.Location - X * CUT_SIDE;
-        if (FastTrace(spot, Player.Location))
+            spot = L - X * CUT_SIDE;
+        if (FastTrace(spot, L))
             return spot;
     }
-    return Player.Location;
+    return L;
 }
 
 function HidePuppet()
@@ -1088,9 +1756,15 @@ function HidePuppet()
 
 event Tick(float dt)
 {
+    SaveTick();
+    if (Level.Pauser == "")
+        CoolDown(dt);
+    SafeSpotTick();
+    UnstuckTick();
+    CutWaitTick();
+    CutsceneSyncTick();
     if (bConnected || bDowned)
         ReviveTick(dt);
-    WandProp = class'CoopCharacters'.static.UpdateWandProp(Player, WandProp, MyChar(), true, InCutscene());
     if (Puppet != None && Puppet.MirrorOf != None)
     {
         if (InCutscene())
@@ -1259,8 +1933,6 @@ function OnPreTravel()
 
 event Destroyed()
 {
-    if (WandProp != None)
-        WandProp.Destroy();
     DisconnectLink();
     Super.Destroyed();
 }

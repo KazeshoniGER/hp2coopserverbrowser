@@ -147,16 +147,22 @@ simulated function DrawReviveInfo(Canvas Canvas, CoopManager mgr)
     local float xl, yl;
     local Font f;
 
-    if (mgr.bDowned && mgr.bAllowRevive)
+    if (mgr.PendingCut != None)
+        s = mgr.CutWaitSelfText;
+    else if (mgr.bDowned && mgr.bAllowRevive)
         s = mgr.DownSelfText;
     else if (mgr.bDowned)
         s = mgr.DownSelfWaitText;
-    else if (mgr.bRemoteDowned && mgr.ReviveCharge > 0)
+    else if (mgr.bRemoteDowned && mgr.bReviveCharged && mgr.IsReviveAiming())
+        s = mgr.ReviveReadyText;
+    else if (mgr.bRemoteDowned && !mgr.bReviveCharged && mgr.ReviveCharge > 0)
         s = class'CoopManager'.static.StrReplace(mgr.ReviveText, "{n}", mgr.RevivePercent());
     else if (mgr.bRemoteDowned && mgr.bAllowRevive)
         s = mgr.DownPartnerText;
     else if (mgr.bRemoteDowned)
         s = mgr.DownPartnerWaitText;
+    else if (mgr.PartnerWaiting())
+        s = mgr.CutWaitPartnerText;
     if (s == "")
         return;
     f = CoopFont(Canvas);

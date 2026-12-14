@@ -3,10 +3,11 @@
 // Part of the HP2 Coop Launcher extension of hp2-coop-multiplayer.
 //
 // Only the visible model changes. Collision, controls and spells stay
-// Harry's, so the game plays exactly the same. Harry's animation set
-// (skHarryAnims) is linked onto the new model, so it moves like Harry.
-// Models taller than Harry are lifted with PrePivot so their feet stay on
-// the floor.
+// Harry's, so the game plays exactly the same. The launcher builds every
+// game character its own copy of the model with a wand bone and its own
+// animation set: Harry's movements on the character's own bone lengths
+// (launcher/retarget.go). Models still moved with Harry's animations are
+// lifted with PrePivot so their feet stay on the floor.
 //
 // The character list comes from launcher/characters.json (generated into
 // CoopCharacterList.uc at build time). Characters with looks take a skin
@@ -69,71 +70,27 @@ static function string Sanitize(string id)
     return "HARRY";
 }
 
-// Visible wand for models without Harry's 'WeaponRight' bone (the engine
-// cannot place the wand on them, and spells would start at the wrong place).
-// Call every tick; returns the prop to keep (None when not needed).
-static function CoopWandProp UpdateWandProp(Pawn P, CoopWandProp prop, string id, bool bShow, optional bool bCutscene)
+// The animation set for a model: a retargeted model (<pkg>.skCoop<x>Mesh)
+// has its own (<pkg>.skCoop<x>Anims), the others are moved with Harry's.
+static function Animation AnimsFor(Mesh M)
 {
-    local vector WX, WY, WZ, RX, RY, RZ, HX, HY, HZ, lift;
+    local string s;
+    local Animation a;
 
-    if (P == None || P.Mesh == None || P.BoneNumber('WeaponRight') >= 0
-        || P.BoneNumber('bip01 R Hand') < 0 || !bShow)
+    s = string(M);
+    if (InStr(s, ".skCoop") > 0 && Right(s, 4) ~= "Mesh")
     {
-        if (prop != None)
-            prop.Destroy();
-        return None;
+        a = Animation(DynamicLoadObject(Left(s, Len(s) - 4) $ "Anims", class'Animation'));
+        if (a != None)
+            return a;
     }
-    if (prop == None || prop.bDeleteMe || prop.Owner != P || prop.CharId != id)
-    {
-        if (prop != None)
-            prop.Destroy();
-        prop = P.Spawn(class'CoopWandProp', P, , P.Location);
-        if (prop == None)
-            return None;
-        // Attached the way M212 attaches accessories, so the renderer draws
-        // it with the pawn. Offset = Harry's weapon bone relative to his hand.
-        if (!P.AttachToBone(prop, 'bip01 R Hand'))
-        {
-            log("[HP2Coop] wand: AttachToBone failed");
-            prop.Destroy();
-            return None;
-        }
-        // Harry's wand pose relative to his right hand, calibrated in game
-        // against the engine's WeaponLoc/WeaponRot (from his WeaponRight bone).
-        // Known limit: the game moves every model's bones with Harry's
-        // lengths but draws the model with its own, so on characters with
-        // much longer arms (Snape, Lucius, Hagrid...) the wand sits a little
-        // off the drawn hand.
-        prop.CharId = id;
-        prop.GripOffset = vect(4.637, 1.518, 0.844);
-        prop.RelativeLocation = prop.GripOffset;
-        prop.RelativeRotation.Pitch = 64975;
-        prop.RelativeRotation.Yaw = 21109;
-        prop.RelativeRotation.Roll = 61587;
-        return prop;
-    }
-    // The model is drawn lifted by PrePivot (taller characters), but the
-    // attachment follows the unlifted bones: shift the wand by the same lift,
-    // converted into the hand's frame. Hand frame = wand frame * RelRot^-1.
-    GetAxes(prop.Rotation, WX, WY, WZ);
-    GetAxes(prop.RelativeRotation, RX, RY, RZ);
-    HX = RX.X * WX + RY.X * WY + RZ.X * WZ;
-    HY = RX.Y * WX + RY.Y * WY + RZ.Y * WZ;
-    HZ = RX.Z * WX + RY.Z * WY + RZ.Z * WZ;
-    lift = P.PrePivot;
-    prop.RelativeLocation = prop.GripOffset + vect(1,0,0) * (lift dot HX)
-        + vect(0,1,0) * (lift dot HY) + vect(0,0,1) * (lift dot HZ);
-
-    // Spells start at the wand we show (its pose is from the last frame).
-    P.WeaponLoc = prop.Location;
-    P.WeaponRot = prop.Rotation;
-    // In cutscenes follow the game's own wand (ShowWeapon/HideWeapon).
-    prop.bHidden = P.bHidden || (bCutscene && (P.Weapon == None || P.Weapon.bHidden));
-    return prop;
+    return Animation(DynamicLoadObject("HPModels.skHarryAnims", class'Animation'));
 }
 
 // Apply a character model to an actor. Returns true if the model changed.
-static function bool Apply(Actor A, string id, Mesh HarryMesh)
+// bForce: link the animations again even if the model is already set (a
+// loaded save restores the model, but not the linked animations).
+static function bool Apply(Actor A, string id, Mesh HarryMesh, optional bool bForce)
 {
     local string meshName, skinBase;
     local float scale, height;
@@ -147,7 +104,7 @@ static function bool Apply(Actor A, string id, Mesh HarryMesh)
     if (!Lookup(id, meshName, scale, height, skinBase))
     {
         // Harry (or unknown): back to the default model.
-        if (HarryMesh != None && A.Mesh != HarryMesh)
+        if (HarryMesh != None && (A.Mesh != HarryMesh || bForce))
         {
             A.Mesh = HarryMesh;
             A.LinkSkelAnim(None);
@@ -168,21 +125,21 @@ static function bool Apply(Actor A, string id, Mesh HarryMesh)
         // Model package not on this PC (e.g. an extra model the partner has
         // and we do not): show Harry instead.
         log("[HP2Coop] model " $ meshName $ " not found, using Harry");
-        return Apply(A, "HARRY", HarryMesh);
+        return Apply(A, "HARRY", HarryMesh, bForce);
     }
     if (skinBase != "")
     {
         T0 = Texture(DynamicLoadObject(skinBase $ "0", class'Texture'));
         T1 = Texture(DynamicLoadObject(skinBase $ "1", class'Texture'));
     }
-    if (A.Mesh == M && A.MultiSkins[0] == T0 && A.MultiSkins[1] == T1)
+    if (A.Mesh == M && A.MultiSkins[0] == T0 && A.MultiSkins[1] == T1 && !bForce)
         return false;
 
     A.MultiSkins[0] = T0;
     A.MultiSkins[1] = T1;
 
     A.Mesh = M;
-    A.LinkSkelAnim(Animation(DynamicLoadObject("HPModels.skHarryAnims", class'Animation')));
+    A.LinkSkelAnim(AnimsFor(M));
     A.DrawScale = scale;
     pivot = A.PrePivot;
     pivot.Z = height - HARRY_HEIGHT;

@@ -140,6 +140,7 @@ type skeleton struct {
 	ch    map[string]pskChunk
 	names []string
 	pos   []v3
+	rot   []quat // world rotation of each bone (bone space -> model space)
 	index map[string]int
 }
 
@@ -148,6 +149,10 @@ func loadSkeleton(path string) (*skeleton, error) {
 	if err != nil {
 		return nil, err
 	}
+	return parseSkeleton(data, path)
+}
+
+func parseSkeleton(data []byte, path string) (*skeleton, error) {
 	s := &skeleton{data: data, ch: readChunks(data), index: map[string]int{}}
 	c, ok := s.ch["REFSKELT"]
 	if !ok || c.size < 120 {
@@ -181,6 +186,7 @@ func loadSkeleton(path string) (*skeleton, error) {
 	}
 	for i, w := range world {
 		s.pos = append(s.pos, w.p)
+		s.rot = append(s.rot, w.q)
 		s.index[strings.ToLower(s.names[i])] = i
 	}
 	return s, nil
@@ -643,6 +649,7 @@ const (
 	mHair
 	mUniform
 	mFace
+	mHand // Hermione's hand texture (her skin texture, from the player's game)
 )
 
 // Head shape (scalp ellipsoid that encloses Draco's scaled head).
@@ -796,9 +803,124 @@ func addDracoHead(m *mesh, skel *skeleton, psk string) error {
 	return nil
 }
 
+// addHermioneHands copies Hermione's hands with their fingers onto
+// Draconia: every triangle touching a hand or finger bone (the wrist ones
+// also reach the forearm). Each point keeps its place relative to its main
+// bone (Hermione's bone -> Harry's same bone) and its weights, so the
+// fingers move with the animations. Her hands are partly single sheets
+// that her material shows from both sides, so every triangle is added
+// with both sides.
+func addHermioneHands(m *mesh, skel *skeleton, psk string) error {
+	hsk, err := loadSkeleton(psk)
+	if err != nil {
+		return err
+	}
+	d, ch := hsk.data, hsk.ch
+	for _, n := range []string{"PNTS0000", "VTXW0000", "FACE0000", "RAWWEIGHTS"} {
+		if _, ok := ch[n]; !ok {
+			return errors.New("skhermioneMesh.psk: missing " + n)
+		}
+	}
+	po, wc, fc, rc := ch["PNTS0000"], ch["VTXW0000"], ch["FACE0000"], ch["RAWWEIGHTS"]
+	le := binary.LittleEndian
+	isHand := func(name string) bool {
+		n := strings.ToLower(name)
+		return strings.HasPrefix(n, "bip01 l hand") || strings.HasPrefix(n, "bip01 r hand") ||
+			strings.HasPrefix(n, "bip01 l finger") || strings.HasPrefix(n, "bip01 r finger")
+	}
+	type infl struct {
+		ws   []bw
+		main int
+		best float64
+	}
+	inf := map[int]*infl{}
+	for i := 0; i < rc.count; i++ {
+		o := rc.off + i*rc.size
+		w := f32(d, o)
+		pi := int(int32(le.Uint32(d[o+4:])))
+		b := int(int32(le.Uint32(d[o+8:])))
+		if b < 0 || b >= len(hsk.names) || pi < 0 || pi >= po.count {
+			return errors.New("skhermioneMesh.psk: bad weight")
+		}
+		x := inf[pi]
+		if x == nil {
+			x = &infl{main: -1}
+			inf[pi] = x
+		}
+		x.ws = append(x.ws, B(hsk.names[b], w))
+		if w > x.best {
+			x.best, x.main = w, b
+		}
+	}
+	onHand := func(pi int) bool {
+		x := inf[pi]
+		return x != nil && x.main >= 0 && isHand(hsk.names[x.main])
+	}
+	type hw struct {
+		p    int
+		u, v float64
+	}
+	W := make([]hw, wc.count)
+	for i := range W {
+		o := wc.off + i*wc.size
+		W[i] = hw{int(le.Uint16(d[o:])), f32(d, o+4), f32(d, o+8)}
+	}
+	remap := map[int]int{}
+	wmap := map[int]int{}
+	for i := 0; i < fc.count; i++ {
+		o := fc.off + i*fc.size
+		ws := [3]int{int(le.Uint16(d[o:])), int(le.Uint16(d[o+2:])), int(le.Uint16(d[o+4:]))}
+		ok := false
+		for _, w := range ws {
+			if w >= len(W) || W[w].p >= po.count || inf[W[w].p] == nil {
+				return errors.New("skhermioneMesh.psk: bad face")
+			}
+			ok = ok || onHand(W[w].p)
+		}
+		if !ok {
+			continue
+		}
+		var ids [3]int
+		for k, w := range ws {
+			pi := W[w].p
+			if _, done := remap[pi]; !done {
+				x := inf[pi]
+				o := po.off + pi*12
+				p := v3{f32(d, o), f32(d, o+4), f32(d, o+8)}
+				hb := x.main
+				sb := skel.bone(hsk.names[hb])
+				hq := hsk.rot[hb]
+				local := qrot(quat{-hq[0], -hq[1], -hq[2], hq[3]}, vsub(p, hsk.pos[hb]))
+				np := vadd(skel.pos[sb], qrot(skel.rot[sb], local))
+				var ws2 []bw
+				for _, y := range x.ws {
+					name := y.bone
+					if _, ok := skel.index[strings.ToLower(name)]; !ok {
+						name = hsk.names[hb]
+					}
+					ws2 = append(ws2, B(name, y.w))
+				}
+				remap[pi] = m.point(np, ws2)
+			}
+			id, seen := wmap[w]
+			if !seen {
+				id = m.wedge(remap[pi], W[w].u, W[w].v, mHand)
+				wmap[w] = id
+			}
+			ids[k] = id
+		}
+		m.faces = append(m.faces, face{ids[0], ids[1], ids[2], mHand, 1}, face{ids[0], ids[2], ids[1], mHand, 1})
+	}
+	if len(wmap) == 0 {
+		return errors.New("skhermioneMesh.psk: no hands found")
+	}
+	return nil
+}
+
 // DraconiaInputs are files exported from the player's own game.
 type DraconiaInputs struct {
 	HarryPSK, DracoPSK, DracoFaceBMP string
+	HermionePSK, HermioneSkinBMP     string // her hands
 }
 
 // BuildDraconia writes <out>/Models/skDraconia2.psk and
@@ -831,6 +953,9 @@ func BuildDraconia(in DraconiaInputs, outDir string) (points, faces int, err err
 	for _, side := range []string{"L", "R"} {
 		buildArm(m, skel, side)
 	}
+	if err := addHermioneHands(m, skel, in.HermionePSK); err != nil {
+		return 0, 0, err
+	}
 	buildRobe(m, skel)
 	buildHair(m)
 
@@ -841,9 +966,16 @@ func BuildDraconia(in DraconiaInputs, outDir string) (points, faces int, err err
 	if err := os.MkdirAll(textures, 0o755); err != nil {
 		return 0, 0, err
 	}
-	mats := []string{"skDraconia2Tex0", "skDraconia2Tex1", "skDraconia2Tex2", "skDraconia2Tex3", "skDraconia2Tex4"}
+	mats := []string{"skDraconia2Tex0", "skDraconia2Tex1", "skDraconia2Tex2", "skDraconia2Tex3", "skDraconia2Tex4", "skDraconia2Tex5"}
 	tex := func(i int) string { return filepath.Join(textures, fmt.Sprintf("skDraconia2Tex%d.bmp", i)) }
 	if err := paintFace(in.DracoFaceBMP, tex(4)); err != nil {
+		return 0, 0, err
+	}
+	skin, err := os.ReadFile(in.HermioneSkinBMP)
+	if err != nil {
+		return 0, 0, err
+	}
+	if err := os.WriteFile(tex(5), skin, 0o644); err != nil {
 		return 0, 0, err
 	}
 	if err := m.write(filepath.Join(models, "skDraconia2.psk"), mats); err != nil {
@@ -1168,63 +1300,7 @@ func buildArm(m *mesh, skel *skeleton, side string) {
 	}
 	m.grid(m.inset(P, outFnArm), UVi, mRobe, func(c v3) *v3 { return out(vmul(*outFnArm(c), -1)) }, true, 1) // lining
 
-	// Hand: a flattened tube from inside the sleeve to the fingertips.
-	_, s, tt := ringBasis(dEnd)
-	tip := vadd(hand, vmul(dEnd, 7.4))
-	hkeys := [][3]float64{{-1.4, 1.15, 0.85}, {0.0, 1.3, 0.95}, {1.5, 1.6, 1.0}, {3.2, 1.7, 0.92},
-		{4.6, 1.55, 0.7}, {6.0, 1.3, 0.55}, {7.0, 1.0, 0.45}, {7.4, 0.55, 0.3}}
-	handB, finger1, finger0 := "bip01 "+side+" Hand", "bip01 "+side+" Finger1", "bip01 "+side+" Finger0"
-	P, UV, centers = nil, nil, nil
-	for r, k := range hkeys {
-		d, wid, thk := k[0], k[1], k[2]
-		c := vadd(hand, vmul(dEnd, d))
-		w := []bw{B(handB, 1-0.5*smooth(3.0, 6.0, d)), B(finger1, 0.5*smooth(3.0, 6.0, d))}
-		var row []int
-		var uvr []uv
-		for kk := 0; kk < 11; kk++ {
-			th := 2 * math.Pi * float64(kk) / 10
-			if kk < 10 {
-				row = append(row, m.point(vadd(c, vadd(vmul(s, wid*math.Cos(th)), vmul(tt, thk*math.Sin(th)))), w))
-			}
-			uvr = append(uvr, uv{(8 + 112*float64(kk)/10) / 256, (196 + 50*float64(r)/float64(len(hkeys)-1)) / 256})
-		}
-		P = append(P, row)
-		UV = append(UV, uvr)
-		centers = append(centers, c)
-	}
-	m.grid(P, UV, mBody, nearest(centers), true, 1)
-	ci := m.point(vadd(tip, vmul(dEnd, 0.15)), []bw{B(finger1, 0.5), B(handB, 0.5)})
-	cw := m.wedge(ci, 64.0/256, 248.0/256, mBody)
-	last := P[len(P)-1]
-	for k := 0; k < 10; k++ {
-		a1 := m.wedge(last[k], 60.0/256, 246.0/256, mBody)
-		b1 := m.wedge(last[(k+1)%10], 68.0/256, 246.0/256, mBody)
-		m.tri(cw, a1, b1, mBody, out(dEnd), 1)
-	}
-
-	// Thumb, on the front side of the hand.
-	base := vadd(vadd(hand, vmul(dEnd, 1.2)), vmul(s, 1.0))
-	tdir := vnorm(vadd(vmul(dEnd, 0.75), vmul(s, 0.65)))
-	_, ts, tt2 := ringBasis(tdir)
-	P, UV, centers = nil, nil, nil
-	for r, k := range [][2]float64{{0.0, 0.62}, {1.4, 0.55}, {2.6, 0.45}, {3.2, 0.2}} {
-		d, radius := k[0], k[1]
-		c := vadd(base, vmul(tdir, d))
-		w := []bw{B(handB, 1-smooth(0.5, 2.0, d)), B(finger0, smooth(0.5, 2.0, d))}
-		var row []int
-		var uvr []uv
-		for kk := 0; kk < 9; kk++ {
-			th := 2 * math.Pi * float64(kk) / 8
-			if kk < 8 {
-				row = append(row, m.point(vadd(c, vadd(vmul(ts, radius*math.Cos(th)), vmul(tt2, radius*math.Sin(th)))), w))
-			}
-			uvr = append(uvr, uv{(10 + 40*float64(kk)/8) / 256, (200 + 12*float64(r)) / 256})
-		}
-		P = append(P, row)
-		UV = append(UV, uvr)
-		centers = append(centers, c)
-	}
-	m.grid(P, UV, mBody, nearest(centers), true, 1)
+	// The hand itself is Hermione's (addHermioneHands).
 }
 
 var robeKeys = [][]float64{ // z, cx, rx front, rx back, ry, half gap (deg)

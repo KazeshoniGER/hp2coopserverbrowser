@@ -10,7 +10,7 @@ class CoopPuppet extends Pawn;
 const SIDE_OFFSET = 80.0;
 const Z_CORRECT = 42.0;
 
-var CoopWandProp WandProp;
+var CoopPuppetWand PuppetWand;   // drawn by the engine on models with a wand bone
 var string CharId;
 var vector TargetLoc;
 var vector TargetVel;
@@ -26,6 +26,10 @@ var AnimChannel SpineChan;
 var bool bDidFirstPlace;
 // Partner is unconscious: lie down and be a spell target (revive).
 var bool bDowned;
+var vector DownShift;  // collision moved onto the lying body (model kept in place)
+var vector DownPivot;  // the matching PrePivot change (PrePivot turns with the figure)
+var float DownAt;      // when the figure fell
+var CoopManager Mgr;
 
 // Cutscene: copy the local player's pose every frame (see MirrorPose).
 var Pawn MirrorOf;
@@ -51,6 +55,7 @@ function SetDowned(bool b, bool bTargetable)
     if (b == bDowned)
         return;
     bDowned = b;
+    DownAt = Level.TimeSeconds;
     if (b && !bTargetable)
         PlayAnim('faint', 1.0, 0.2);
     else if (b)
@@ -65,11 +70,23 @@ function SetDowned(bool b, bool bTargetable)
     else
     {
         eVulnerableToSpell = SPELL_None;
+        CenterOnBody(false);
         SetCollisionSize(default.CollisionRadius, default.CollisionHeight);
         DisableCollision();
         if (HasAnim('GetUp'))
-            PlayAnim('GetUp', 1.0, 0.1);
+        {
+            // as CoopHarry.stateCoopGettingUp (GETUP_START, GETUP_RATE): only the getting up itself
+            PlayAnim('GetUp', 1.25, 0.0);
+            AnimFrame = 0.67;
+        }
     }
+}
+
+// A spell flying into the unconscious partner (see CoopManager.SpellHitPuppet).
+event Touch(Actor Other)
+{
+    if (bDowned && Mgr != None && baseSpell(Other) != None)
+        Mgr.SpellHitPuppet();
 }
 
 // Spells and hits do nothing to the partner's figure.
@@ -172,7 +189,7 @@ function ClearSpineChan()
     {
         SpineChan.SetOwner(Self);
         if (Mesh != None && Mesh.Name != 'skharryMesh')
-            SpineChan.LinkSkelAnim(Animation(DynamicLoadObject("HPModels.skHarryAnims", class'Animation')));
+            SpineChan.LinkSkelAnim(class'CoopCharacters'.static.AnimsFor(Mesh));
     }
 }
 
@@ -248,7 +265,7 @@ simulated event Tick(float dt)
     if (!bDowned && (bCollideActors || bBlockActors || bBlockPlayers))
         DisableCollision();
 
-    WandProp = class'CoopCharacters'.static.UpdateWandProp(self, WandProp, CharId, !bHidden);
+    UpdatePuppetWand();
 
     if (MirrorOf != None)
     {
@@ -262,6 +279,7 @@ simulated event Tick(float dt)
         desired = TargetLoc + TargetVel * LastPacketAge;
     else
         desired = TargetLoc;
+    desired += DownShift;   // lying: collision kept on the body
 
     blend = FClamp(dt * 14.0, 0.0, 1.0);
 
@@ -283,6 +301,9 @@ simulated event Tick(float dt)
     if (bDowned)
     {
         // stay lying (the peer's faint has ended; do not replay it)
+        // once the fall is over (the faint animation may not report its end)
+        if (DownShift == vect(0,0,0) && eVulnerableToSpell != SPELL_None && Level.TimeSeconds - DownAt > 1.5)
+            CenterOnBody(true);
     }
     else if (TargetAnim != '' && !HasAnim(TargetAnim))
     {
@@ -324,10 +345,69 @@ simulated event Tick(float dt)
     }
 }
 
+// The spell cursor marks a target at its collision: once the figure lies,
+// move the collision onto the body (and the model back by the same amount,
+// so it stays where it lies).
+function CenterOnBody(bool bOn)
+{
+    local vector d;
+    local rotator r;
+
+    if (!bOn)
+    {
+        if (DownShift == vect(0,0,0))
+            return;
+        PrePivot -= DownPivot;   // undo: model back to where the figure stands
+        SetLocation(Location - DownShift);
+        DownShift = vect(0,0,0);
+        return;
+    }
+    // Where the belly lies at the end of the faint animation (Harry's
+    // animation, every model uses it): about 55 model units behind where
+    // the figure stood (measured in the game). The height (+30) puts the
+    // spell target on the body, also checked in the game.
+    r = Rotation;
+    r.Pitch = 0;
+    r.Roll = 0;
+    d = -vector(r) * (55.0 * DrawScale);
+    d.Z = 30;
+    if (SetLocation(Location + d))
+    {
+        DownShift = d;
+        // The engine draws the model at Location + PrePivot turned by the
+        // figure's rotation: keep the model where it lies.
+        DownPivot = (-d) << Rotation;
+        PrePivot += DownPivot;
+    }
+    log("[HP2Coop] partner lying: target moved by "$d$" ok="$(DownShift != vect(0,0,0)));
+}
+
+// Models with their own wand bone get a weapon the engine draws there, like
+// the player's own wand; in cutscenes it follows the mirrored player's wand.
+function UpdatePuppetWand()
+{
+    if (Mesh == None || BoneNumber('WeaponRight') < 0)
+    {
+        if (PuppetWand != None)
+            PuppetWand.Destroy();
+        PuppetWand = None;
+        Weapon = None;
+        return;
+    }
+    if (PuppetWand == None || PuppetWand.bDeleteMe)
+    {
+        PuppetWand = Spawn(class'CoopPuppetWand', self, , Location);
+        if (PuppetWand == None)
+            return;
+    }
+    Weapon = PuppetWand;
+    PuppetWand.bHidden = bHidden || (MirrorOf != None && (MirrorOf.Weapon == None || MirrorOf.Weapon.bHidden));
+}
+
 simulated event Destroyed()
 {
-    if (WandProp != None)
-        WandProp.Destroy();
+    if (PuppetWand != None)
+        PuppetWand.Destroy();
     Super.Destroyed();
 }
 
