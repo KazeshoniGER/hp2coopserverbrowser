@@ -22,6 +22,9 @@ type charDef struct {
 	Scale   float64  `json:"scale"`
 	Looks   []string `json:"looks"`
 	Package string   `json:"package"` // default HPModels
+	// Voice: how Harry's shouts (spells, hits, jumps) are pitched for this
+	// character: boy (default, unchanged), girl, woman or man.
+	Voice string `json:"voice"`
 }
 
 // Character is what the UI gets.

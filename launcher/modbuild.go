@@ -412,11 +412,32 @@ func writeHGameSources(gameRoot, src string, extra map[string][]byte) error {
 // characterListUC generates CoopCharacterList.uc from characters.json. The
 // mod only accepts characters from this list, so a peer can never make the
 // game load anything else.
+// Pitch per voice type, applied to Harry's own voice (a boy). Boys other
+// than Harry get a small fixed shift of their own (boyShifts, picked by id),
+// so they do not sound exactly like him.
+var voicePitch = map[string]float64{"": 1, "boy": 1, "girl": 1.22, "woman": 1.17, "man": 0.78}
+
+var boyShifts = []float64{0.93, 0.96, 1.04, 1.07}
+
+func boyPitch(id string) float64 {
+	if id == "harry" {
+		return 1
+	}
+	h := 0
+	for _, c := range id {
+		h = h*31 + int(c)
+	}
+	if h < 0 {
+		h = -h
+	}
+	return boyShifts[h%len(boyShifts)]
+}
+
 func characterListUC() ([]byte, error) {
 	idRE := regexp.MustCompile(`^[a-z0-9]{1,24}$`)
 	nameRE := regexp.MustCompile(`^sk[A-Za-z0-9_]{1,60}$`)
 	pkgRE := regexp.MustCompile(`^[A-Za-z0-9_]{1,40}$`)
-	var find, looks []string
+	var find, looks, voices []string
 	seen := map[string]bool{}
 	for _, c := range charDefs {
 		height, scale, pkg := c.Height, c.Scale, c.Package
@@ -440,6 +461,16 @@ func characterListUC() ([]byte, error) {
 			return nil, fmt.Errorf("bad looks for %s", c.ID)
 		case height < 5 || height > 120 || scale < 0.2 || scale > 3:
 			return nil, fmt.Errorf("bad height/scale for %s", c.ID)
+		}
+		pitch, okVoice := voicePitch[c.Voice]
+		if !okVoice {
+			return nil, fmt.Errorf("bad voice for %s", c.ID)
+		}
+		if c.Voice == "" || c.Voice == "boy" {
+			pitch = boyPitch(c.ID)
+		}
+		if pitch != 1 {
+			voices = append(voices, fmt.Sprintf(`        case "%s": return %.2f;`, strings.ToUpper(c.ID), pitch))
 		}
 		for _, l := range c.Looks {
 			if !nameRE.MatchString(l) {
@@ -467,6 +498,19 @@ static function bool Find(string id, out string meshName, out float height, out 
 ` + strings.Join(find, "\n") + `
     }
     return false;
+}
+
+// Pitch factor for Harry's shouts (1 = Harry's own voice). id may carry a
+// look suffix (STUDENT1_3).
+static function float VoicePitch(string id)
+{
+    if (InStr(id, "_") >= 0)
+        id = Left(id, InStr(id, "_"));
+    switch (Caps(id))
+    {
+` + strings.Join(voices, "\n") + `
+    }
+    return 1.0;
 }
 
 // Texture name (without Tex0/Tex1) of look n of character id, or "".

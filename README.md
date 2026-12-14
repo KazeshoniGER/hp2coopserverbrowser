@@ -11,7 +11,9 @@ No port forwarding, no IP addresses to share, no router settings.
 - Player name is set once (Profile)
 - Character choice in your profile and in the lobby: 24 characters (Harry, Ron, Hermione, Ginny, the Weasley twins, Percy, Oliver, Draco, Draconia, Crabbe, Goyle, Lucius, Dumbledore, McGonagall, Snape, Lockhart, Sprout, Pomfrey and students), with a 3D preview
 - Interface in English (default), German, French, Spanish, Italian, Polish, Portuguese and Dutch. The choice is saved locally.
-- The game's language (text and speech) follows the launcher language if your copy of the game includes both for that language. Otherwise the game keeps its installed language, so no voices go missing.
+- The game's text follows the launcher language if your copy of the game has that text (otherwise English, then its installed language). Voices always stay in the language your copy has, so none go missing (e.g. English text with German voices).
+- Harry's shouts (spells, hits, jumps) are pitched to match the character: girl, woman or man (the engine's own pitch, no extra sound files).
+- Solo can start a new game, at a chapter, or on a custom map from the game's Maps folder.
 
 > **Character choice:** the selection is already shared in the lobby. Showing the chosen character in-game will come with a later mod update.
 
@@ -155,7 +157,7 @@ This starts two launchers with separate profiles (`host` and `client`). Host a l
 
 ### Adding a language
 
-Copy the `en` block in `launcher/web/i18n.js`, translate the values, and add the language code to `LANGUAGES` (same file) and to `languages` in `launcher/i18n.go`. For the in-game language, add the game's localization file extension to `gameLangExt` in `launcher/game.go`. The launcher only switches the game to a language if both its text (`System\HPMenu.<ext>`) and speech (`Sounds\AllDialog.<EXT>_uax`, English: `AllDialog.uax`) exist, because the game's language setting also selects the speech file.
+Copy the `en` block in `launcher/web/i18n.js`, translate the values, and add the language code to `LANGUAGES` (same file) and to `languages` in `launcher/i18n.go`. The game's own language is chosen separately (see `gameLanguage` in `launcher/game.go`): a language counts only if both its text (`System\HPMenu.<ext>`) and speech (`Sounds\AllDialog.<EXT>_uax`, English: `AllDialog.uax`) exist, because the game's language setting also selects the speech file.
 
 ### Layout
 

@@ -774,7 +774,7 @@ func (a *App) launchGame(r *room) error {
 }
 
 // StartSolo launches the normal single-player game (no co-op session).
-func (a *App) StartSolo() error {
+func (a *App) StartSolo(start string) error {
 	s := a.settings.Get()
 	if mods.Busy() {
 		return E("err.modBuilding")
@@ -788,7 +788,24 @@ func (a *App) StartSolo() error {
 		return E("err.leaveLobbyFirst")
 	}
 	a.mu.Unlock()
+	if start == "" {
+		start = "new"
+	}
+	valid := false
+	for _, o := range startOptions(s.GamePath) {
+		if o.ID == start {
+			valid = true
+		}
+	}
+	if !valid {
+		return E("err.badStartPoint")
+	}
 	ini := coopIni{Host: "0.0.0.0", Port: hostGamePort, PlayerName: s.PlayerName, Character: s.Character, Solo: true, Lang: s.Language}
+	var ok bool
+	ini.Map, ini.StartGState, ini.StartSpells, ok = resolveStart(s.GamePath, start)
+	if !ok {
+		return E("err.badStartPoint")
+	}
 	err := a.game.Start(s.GamePath, "P1", ini, func() {
 		a.mu.Lock()
 		a.status = M("status.gameEnded")
@@ -848,6 +865,7 @@ type UIState struct {
 	GameRunning bool          `json:"gameRunning"`
 	Version     string        `json:"version"`
 	ModBuild    ModBuildState `json:"modBuild"`
+	Starts      []StartOption `json:"starts"` // start points for solo
 }
 
 type UIRoom struct {
@@ -877,7 +895,7 @@ func (a *App) State() UIState {
 		Settings: s, GameFound: isGameRoot(s.GamePath), Mode: a.mode,
 		Status: a.status, Error: a.errMsg, Lobbies: a.lobbies,
 		Refreshing: a.refreshing, Characters: characters, GameRunning: a.game.Running(),
-		Version: version,
+		Version: version, Starts: startOptions(s.GamePath),
 	}
 	if !a.lastScan.IsZero() {
 		st.LastScan = a.lastScan.Unix()

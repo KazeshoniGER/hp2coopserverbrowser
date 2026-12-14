@@ -23,6 +23,9 @@ class CoopManager extends Actor
 const PROTO = "HPCOOP|1";
 const SEND_RATE = 0.05;
 const HELLO_RATE = 1.0;
+// Partner placement during cutscenes (units beside / behind your character).
+const CUT_SIDE = 55.0;
+const CUT_BACK = 12.0;
 const PING_RATE = 2.0;
 const HIDE_TIMEOUT = 3.0;
 const DROP_TIMEOUT = 10.0;
@@ -49,6 +52,9 @@ var CoopWandProp WandProp;
 // {name} and {n} are replaced.
 var config string SkipVoteText;
 var config string SkipHintText;
+// Player-visible messages in the launcher language (written by the launcher).
+var config string MsgWaiting, MsgConnected, MsgLost, MsgDisconnected;
+var config string MsgFollowing, MsgLumos, MsgPartnerHere, MsgPortFailed, MsgLeft;
 var bool bSkipLocal, bSkipRemote;
 var float SkipRemoteAt;
 var bool bWasInCutscene;
@@ -63,6 +69,9 @@ var bool bIsHost;
 var float LastRecvTime;
 var float SendAccum;
 var float HelloAccum;
+// The name exchange (HELLO/HELLOACK) is done. The position stream can start
+// before it, so the guest keeps sending HELLO until the host answered.
+var bool bHelloDone;
 var float PingAccum;
 var float StatsAccum;
 var int RecvCount;
@@ -213,6 +222,9 @@ function ApplyLocalCharacter()
 {
     if (Player == None || Player.bIsGoyle)
         return;
+    // Harry's shouts (spells, hits, jumps) are played without an explicit
+    // pitch, so the actor's default sound pitch applies (64 = unchanged).
+    Player.TransientSoundPitch = 64.0 * class'CoopCharacterList'.static.VoicePitch(MyChar());
     if (class'CoopCharacters'.static.Apply(Player, MyChar(), HarryMesh))
     {
         LogMsg("playing as "$MyChar());
@@ -230,11 +242,31 @@ function ApplyRemoteCharacter()
         Puppet.ClearSpineChan();
 }
 
+// Technical messages: log only.
 function LogMsg(coerce string msg)
 {
     log("[HP2Coop] "$msg);
+}
+
+// Answers to the developer console commands (CoopStatus, CoopDebug...).
+function ConsoleMsg(coerce string msg)
+{
+    LogMsg(msg);
     if (Player != None)
         Player.ClientMessage("[HP2Coop] "$msg);
+}
+
+// Player-visible message from a localized template. The map is inserted
+// before the name, so a name can never add placeholders.
+function ShowMsg(string tmpl, optional string nm, optional string mp)
+{
+    if (tmpl == "")
+        return;
+    tmpl = StrReplace(tmpl, "{map}", mp);
+    tmpl = StrReplace(tmpl, "{name}", nm);
+    LogMsg(tmpl);
+    if (Player != None)
+        Player.ClientMessage(tmpl);
 }
 
 function DebugLog(coerce string msg)
@@ -314,7 +346,7 @@ function OnPlayerReady()
     }
     else
     {
-        LogMsg("no session. CoopHost / CoopConnect <ip> [port]");
+        LogMsg("no session (solo)");
     }
 }
 
@@ -328,6 +360,7 @@ function Host(optional int port)
     Link.Init(Self);
     bIsHost = true;
     bConnected = false;
+    bHelloDone = false;
     ResetStats();
 
     if (Link.StartHost(port))
@@ -355,6 +388,7 @@ function ConnectTo(string ip, optional int port)
     Link.Init(Self);
     bIsHost = false;
     bConnected = false;
+    bHelloDone = false;
     HelloAccum = 0.0;
     ResetStats();
 
@@ -381,7 +415,7 @@ function DisconnectNow()
     bSessionActive = false;
     SaveConfig();
     DisconnectLink();
-    LogMsg("disconnected");
+    ShowMsg(MsgDisconnected);
 }
 
 function DisconnectLink()
@@ -392,6 +426,7 @@ function DisconnectLink()
         Link = None;
     }
     bConnected = false;
+    bHelloDone = false;
     HidePuppet();
 }
 
@@ -410,20 +445,20 @@ function PrintStatus()
 {
     if (Link == None)
     {
-        LogMsg("no session. Use CoopHost [port] or CoopConnect <ip> [port]");
+        ConsoleMsg("no session. Use CoopHost [port] or CoopConnect <ip> [port]");
         return;
     }
     if (bIsHost)
-        LogMsg("role=host, connected="$bConnected$", peer="$RemoteName$", peerMap="$RemoteMap$", sent="$SentCount$", recv="$RecvCount$", ping="$EstPingMs$"ms, loss~"$EstLossPct$"%");
+        ConsoleMsg("role=host, connected="$bConnected$", peer="$RemoteName$", peerMap="$RemoteMap$", sent="$SentCount$", recv="$RecvCount$", ping="$EstPingMs$"ms, loss~"$EstLossPct$"%");
     else
-        LogMsg("role=client, connected="$bConnected$", peer="$RemoteName$", peerMap="$RemoteMap$", sent="$SentCount$", recv="$RecvCount$", ping="$EstPingMs$"ms, loss~"$EstLossPct$"%");
+        ConsoleMsg("role=client, connected="$bConnected$", peer="$RemoteName$", peerMap="$RemoteMap$", sent="$SentCount$", recv="$RecvCount$", ping="$EstPingMs$"ms, loss~"$EstLossPct$"%");
 }
 
 function ToggleDebug()
 {
     bShowDebug = !bShowDebug;
     SaveConfig();
-    LogMsg("debug HUD="$bShowDebug);
+    ConsoleMsg("debug HUD="$bShowDebug);
 }
 
 // ---------------------------------------------------------------------------
@@ -468,10 +503,12 @@ function OnPacket(string Text)
             RemoteName = CleanName(parts[3]);
         if (n >= 5)
             SetRemoteChar(parts[4]);
-        if (!bConnected)
+        bConnected = true;
+        if (!bHelloDone)
         {
-            bConnected = true;
+            bHelloDone = true;
             LogMsg(RemoteName$" joined the game");
+            ShowMsg(MsgConnected, RemoteName);
         }
         Link.SendTo(PROTO$"|HELLOACK|"$PlayerName$"|"$MyChar());
     }
@@ -481,10 +518,12 @@ function OnPacket(string Text)
             RemoteName = CleanName(parts[3]);
         if (n >= 5)
             SetRemoteChar(parts[4]);
-        if (!bConnected)
+        bConnected = true;
+        if (!bHelloDone)
         {
-            bConnected = true;
+            bHelloDone = true;
             LogMsg("connected to "$RemoteName$"'s game");
+            ShowMsg(MsgConnected, RemoteName);
         }
     }
     else if (parts[2] == "PING")
@@ -595,7 +634,9 @@ function OnPacket(string Text)
     else if (parts[2] == "BYE")
     {
         LogMsg(RemoteName$" left the game");
+        ShowMsg(MsgLeft, RemoteName);
         bConnected = false;
+        bHelloDone = false;
         HidePuppet();
         if (!bIsHost)
             HelloAccum = 0.0;
@@ -686,6 +727,7 @@ function FollowPeerMap(string peerMap)
         return;
     }
     LogMsg("following "$RemoteName$" to map "$peerMap);
+    ShowMsg(MsgFollowing, RemoteName, peerMap);
     if (Player != None)
         Player.LoadLevel(peerMap$".unr");
 }
@@ -826,6 +868,7 @@ function ApplyRemoteLumosTrig(string trigName)
     if (t == None || t.bFirstEventSent)
         return;
     LogMsg("lumos secret "$trigName$" activated by peer");
+    ShowMsg(MsgLumos, RemoteName);
     bApplyingRemote = true;
     t.bFirstEventSent = true;
     t.TriggerEvent(t.Event, t, None);
@@ -860,10 +903,46 @@ function UpdatePuppet()
             Puppet.PlaceFirstTime(RLoc, RRot, RLoc, RRot);
         ApplyRemoteCharacter();
         LogMsg("remote player is on your map (side of local player)");
+        if (RemoteName != "")
+            ShowMsg(MsgPartnerHere, RemoteName);
     }
     Puppet.bHidden = false;
+    if (InCutscene() && Player != None)
+    {
+        // Cutscenes move both players to the same spot: show the partner
+        // beside your own character, doing exactly what it does.
+        Puppet.MirrorPose(Player, CutsceneSpot());
+        return;
+    }
+    if (Puppet.MirrorOf != None)
+        Puppet.MirrorPose(None, vect(0,0,0));
     Puppet.SetTarget(RLoc, RVel, RRot, RAnim, RAnimRate,
                      RChanAnim, RChanRate, bRChanLoop, RemoteName);
+}
+
+// A free spot next to the local player: right side, else left side, else
+// behind (no wall in between). Same height convention as peer positions
+// (the player's own Location, like the peer sends it).
+function vector CutsceneSpot()
+{
+    local vector X, Y, Z, spot;
+    local rotator yawOnly;
+    local int i;
+
+    yawOnly.Yaw = Player.Rotation.Yaw;
+    GetAxes(yawOnly, X, Y, Z);
+    for (i = 0; i < 3; i++)
+    {
+        if (i == 0)
+            spot = Player.Location + Y * CUT_SIDE - X * CUT_BACK;
+        else if (i == 1)
+            spot = Player.Location - Y * CUT_SIDE - X * CUT_BACK;
+        else
+            spot = Player.Location - X * CUT_SIDE;
+        if (FastTrace(spot, Player.Location))
+            return spot;
+    }
+    return Player.Location;
 }
 
 function HidePuppet()
@@ -879,6 +958,13 @@ function HidePuppet()
 event Tick(float dt)
 {
     WandProp = class'CoopCharacters'.static.UpdateWandProp(Player, WandProp, MyChar(), true, InCutscene());
+    if (Puppet != None && Puppet.MirrorOf != None)
+    {
+        if (InCutscene())
+            Puppet.MirrorPose(Player, CutsceneSpot());
+        else
+            Puppet.MirrorPose(None, vect(0,0,0));
+    }
 
     // Skip votes belong to one cutscene: cleared when ours ends; a vote from
     // the partner that arrives before our cutscene starts waits 20 s.
@@ -907,7 +993,7 @@ event Tick(float dt)
     if (Link == None || Player == None)
         return;
 
-    if (!bIsHost && !bConnected)
+    if (!bIsHost && !bHelloDone)
     {
         HelloAccum += dt;
         if (HelloAccum >= HELLO_RATE)
@@ -969,7 +1055,9 @@ event Tick(float dt)
         if (Level.TimeSeconds - LastRecvTime > DROP_TIMEOUT)
         {
             LogMsg("connection to "$RemoteName$" timed out");
+            ShowMsg(MsgLost, RemoteName);
             bConnected = false;
+            bHelloDone = false;
             HidePuppet();
             if (!bIsHost)
                 HelloAccum = 0.0;

@@ -120,6 +120,25 @@ function render() {
   if (v === "room") renderRoom();
   if (v === "profile") renderProfile();
   if (v === "options") renderOptions();
+  if (v === "solo") renderSolo();
+}
+
+let soloKey = "";
+function renderSolo() {
+  const sel = $("soloStart");
+  const key = (state.starts || []).map((o) => o.id).join("|") + "|" + currentLang;
+  if (key === soloKey) return;
+  soloKey = key;
+  const keep = sel.value || "new";
+  sel.textContent = "";
+  for (const o of state.starts || []) {
+    const opt = document.createElement("option");
+    opt.value = o.id;
+    opt.textContent = startLabel(o.id);
+    sel.append(opt);
+  }
+  sel.value = keep;
+  if (!sel.value) sel.value = "new";
 }
 
 // renderChars draws the character picker: names on the left (grouped),
@@ -472,7 +491,8 @@ const actions = {
       localError = t("err.notGameFolder");
     }
   },
-  solo: () => api("solo"),
+  showSolo: () => { view = "solo"; },
+  solo: () => api("solo", { start: $("soloStart").value || "new" }),
   showProfile: () => { profileDirty = false; view = "profile"; },
   saveProfile: async () => {
     const ok = await api("settings", { playerName: $("profileName").value });

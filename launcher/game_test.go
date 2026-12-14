@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-const sampleGameIni = "[URL]\r\nMap=Index.unr\r\n[Engine.Engine]\r\n;\tAudioDevice=ALAudio.ALAudioSubsystem\r\n;\tLanguage=ger\r\nGameEngine=Engine.GameEngine\r\n[FrontEnd]\r\nFoo=1\r\n"
+const sampleGameIni = "[URL]\r\nMap=Index.unr\r\n[Engine.Engine]\r\n;\tAudioDevice=ALAudio.ALAudioSubsystem\r\n;\tLanguage=ger\r\nGameEngine=Engine.GameEngine\r\n[Core.System]\r\nPaths=../Sounds/*.uax\r\nPaths=*.u\r\n[FrontEnd]\r\nFoo=1\r\n"
 
 func countLang(t *testing.T, s string) (active []string) {
 	t.Helper()
@@ -31,11 +31,17 @@ func TestSetGameLanguage(t *testing.T) {
 	if err := os.WriteFile(path, []byte(sampleGameIni), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	for _, ext := range []string{"ger", "int", "int"} {
-		if err := setGameLanguage(dir, ext); err != nil {
+	for _, ext := range []string{"ger", "int", "int", "ger"} {
+		if err := setGameLanguage(dir, ext, "ger"); err != nil {
 			t.Fatal(err)
 		}
 		b, _ := os.ReadFile(path)
+		// English text with German speech adds the speech path exactly once,
+		// German text removes it again.
+		n := strings.Count(string(b), "Paths=../Sounds/*.GER_uax")
+		if (ext == "int" && n != 1) || (ext == "ger" && n != 0) {
+			t.Fatalf("after %s: %d speech path lines\n%s", ext, n, b)
+		}
 		got := countLang(t, string(b))
 		if len(got) != 1 || got[0] != "[Engine.Engine] Language="+ext {
 			t.Fatalf("after %s: active Language lines = %v\n%s", ext, got, b)
@@ -63,30 +69,31 @@ func fakeGame(t *testing.T, texts []string, speech []string) string {
 }
 
 func TestGameLanguage(t *testing.T) {
-	// German retail copy: German + English text, only German speech
-	// (like the copy this was developed with). English must NOT be chosen,
-	// otherwise all characters are silent.
+	// German retail copy: German + English text, only German speech.
 	ger := fakeGame(t, []string{"int", "ger"}, []string{"AllDialog.GER_uax"})
-	for lang, want := range map[string]string{"en": "ger", "de": "ger", "fr": "ger", "xx": "ger"} {
+	for lang, want := range map[string]string{"en": "int", "de": "ger", "fr": "int", "xx": "int"} {
 		if got := gameLanguage(ger, lang); got != want {
 			t.Errorf("german copy: gameLanguage(%q) = %q, want %q", lang, got, want)
 		}
 	}
-	// English copy: English text + speech.
+	// English text there keeps the German speech.
+	if got := speechFor(ger, "int"); got != "ger" {
+		t.Errorf("german copy: speechFor(int) = %q, want ger", got)
+	}
 	eng := fakeGame(t, []string{"int"}, []string{"AllDialog.uax"})
 	for lang, want := range map[string]string{"en": "int", "de": "int", "pl": "int"} {
 		if got := gameLanguage(eng, lang); got != want {
 			t.Errorf("english copy: gameLanguage(%q) = %q, want %q", lang, got, want)
 		}
 	}
-	// Copy with German and English speech: both selectable.
-	both := fakeGame(t, []string{"int", "ger"}, []string{"AllDialog.uax", "AllDialog.GER_uax"})
-	for lang, want := range map[string]string{"en": "int", "de": "ger", "fr": "int"} {
-		if got := gameLanguage(both, lang); got != want {
-			t.Errorf("both: gameLanguage(%q) = %q, want %q", lang, got, want)
-		}
+	if got := speechFor(eng, "int"); got != "int" {
+		t.Errorf("english copy: speechFor(int) = %q", got)
 	}
-	// Unknown layout: leave the setting alone.
+	// No English text: the installed language.
+	gerOnly := fakeGame(t, []string{"ger"}, []string{"AllDialog.GER_uax"})
+	if got := gameLanguage(gerOnly, "fr"); got != "ger" {
+		t.Errorf("german-only copy: gameLanguage(fr) = %q, want ger", got)
+	}
 	if got := gameLanguage(fakeGame(t, nil, nil), "en"); got != "" {
 		t.Errorf("empty copy: got %q, want empty", got)
 	}

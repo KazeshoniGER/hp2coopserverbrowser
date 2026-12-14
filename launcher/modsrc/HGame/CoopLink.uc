@@ -25,9 +25,11 @@ function bool StartHost(int port)
     if (bound == 0)
     {
         mgr.LogMsg("failed to bind UDP port "$port);
+        mgr.ShowMsg(mgr.MsgPortFailed);
         return false;
     }
     mgr.LogMsg("hosting on UDP port "$bound$", waiting for a player...");
+    mgr.ShowMsg(mgr.MsgWaiting);
     return true;
 }
 
@@ -47,6 +49,7 @@ function bool StartClient(string ip, int port)
     if (bound == 0)
     {
         mgr.LogMsg("failed to bind a local UDP port");
+        mgr.ShowMsg(mgr.MsgPortFailed);
         return false;
     }
     mgr.LogMsg("connecting to "$ip$":"$port$" (local port "$bound$")...");

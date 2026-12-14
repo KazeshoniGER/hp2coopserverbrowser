@@ -24,6 +24,9 @@ var string PlayerName;
 var float LastPacketAge;
 var AnimChannel SpineChan;
 var bool bDidFirstPlace;
+// Cutscene: copy the local player's pose every frame (see MirrorPose).
+var Pawn MirrorOf;
+var vector MirrorSpot;
 
 event PostBeginPlay()
 {
@@ -139,6 +142,65 @@ function ClearSpineChan()
     }
 }
 
+// Cutscene mode: stand at spot (beside P) and do exactly what P does,
+// frame for frame, base and upper-body animation. None ends it.
+function MirrorPose(Pawn P, vector spot)
+{
+    if (P == None && MirrorOf != None && SpineChan != None)
+        ClearSpineChan();
+    MirrorOf = P;
+    MirrorSpot = PeerToLocal(spot);
+}
+
+function MirrorTick(float dt)
+{
+    local vector d;
+    local rotator R;
+    local AnimChannel src;
+
+    d = MirrorSpot - Location;
+    if (VSize(d) > 300.0)
+        SetLocation(MirrorSpot);
+    else if (VSize(d) > 0.5)
+        SetLocation(Location + d * FClamp(dt * 14.0, 0.0, 1.0));
+    R = MirrorOf.Rotation;
+    R.Roll = 0;
+    SetRotation(R);
+
+    if (MirrorOf.AnimSequence != '' && HasAnim(MirrorOf.AnimSequence))
+    {
+        if (AnimSequence != MirrorOf.AnimSequence)
+        {
+            if (MirrorOf.bAnimLoop)
+                LoopAnim(MirrorOf.AnimSequence, MirrorOf.AnimRate, 0.15);
+            else
+                PlayAnim(MirrorOf.AnimSequence, MirrorOf.AnimRate, 0.15);
+        }
+        AnimFrame = MirrorOf.AnimFrame;
+        AnimRate = MirrorOf.AnimRate;
+    }
+
+    // Upper body (harry's channel: cast, hit, gestures)
+    src = None;
+    if (harry(MirrorOf) != None)
+        src = harry(MirrorOf).HarryAnimChannel;
+    if (SpineChan != None)
+    {
+        if (src == None || src.AnimSequence == '' || src.AnimSequence == 'None' || !SpineChan.HasAnim(src.AnimSequence))
+        {
+            if (SpineChan.AnimSequence != '' && SpineChan.AnimSequence != 'None')
+                ClearSpineChan();
+        }
+        else
+        {
+            if (SpineChan.AnimSequence != src.AnimSequence)
+                SpineChan.PlayAnim(src.AnimSequence, src.AnimRate, 0.1);
+            SpineChan.AnimFrame = src.AnimFrame;
+            SpineChan.AnimRate = src.AnimRate;
+        }
+    }
+}
+
 simulated event Tick(float dt)
 {
     local vector desired;
@@ -153,6 +215,12 @@ simulated event Tick(float dt)
         DisableCollision();
 
     WandProp = class'CoopCharacters'.static.UpdateWandProp(self, WandProp, CharId, !bHidden);
+
+    if (MirrorOf != None)
+    {
+        MirrorTick(dt);
+        return;
+    }
 
     LastPacketAge += dt;
 

@@ -49,7 +49,7 @@
   <!-- main menu -->
   <section id="v-menu" class="view" hidden>
     <nav class="menu">
-      <button class="menu-item" data-action="solo">
+      <button class="menu-item" data-action="showSolo">
         <span class="big-title" data-i18n="menu.solo"></span>
         <span class="big-sub" data-i18n="menu.solo.sub"></span>
       </button>
@@ -88,6 +88,19 @@
     <div class="row">
       <button class="secondary" data-action="showMenu" data-i18n="btn.back"></button>
       <button data-action="saveProfile" data-i18n="btn.save"></button>
+    </div>
+  </section>
+
+  <!-- solo: choose where to start -->
+  <section id="v-solo" class="view card" hidden>
+    <h2 data-i18n="menu.solo"></h2>
+    <label><span data-i18n="room.startPoint"></span>
+      <select id="soloStart"></select>
+    </label>
+    <p class="hint" data-i18n="solo.hint"></p>
+    <div class="row">
+      <button class="secondary" data-action="showMenu" data-i18n="btn.back"></button>
+      <button data-action="solo" data-i18n="btn.startGame"></button>
     </div>
   </section>
 

@@ -101,9 +101,9 @@ func writeCoopIni(path string, c coopIni) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	content := fmt.Sprintf("[HGame.CoopManager]\r\nLastHost=%s\r\nLastPort=%d\r\nPlayerName=%s\r\nbSessionActive=%s\r\nbWasHost=%s\r\nbShowDebug=False\r\nCharacter=%s\r\nRemoteCharacter=%s\r\nStartGState=%s\r\nStartSpells=%s\r\nbLoopbackOnly=True\r\nSkipVoteText=%s\r\nSkipHintText=%s\r\n",
-		c.Host, c.Port, c.PlayerName, boolStr(!c.Solo), boolStr(c.WasHost), c.Character, c.PeerCharacter, c.StartGState, c.StartSpells,
-		skipTexts(c.Lang, 0), skipTexts(c.Lang, 1))
+	content := fmt.Sprintf("[HGame.CoopManager]\r\nLastHost=%s\r\nLastPort=%d\r\nPlayerName=%s\r\nbSessionActive=%s\r\nbWasHost=%s\r\nbShowDebug=False\r\nCharacter=%s\r\nRemoteCharacter=%s\r\nStartGState=%s\r\nStartSpells=%s\r\nbLoopbackOnly=True\r\n",
+		c.Host, c.Port, c.PlayerName, boolStr(!c.Solo), boolStr(c.WasHost), c.Character, c.PeerCharacter, c.StartGState, c.StartSpells) +
+		gameTextIni(c.Lang)
 	// The game reads INI files as Windows-1252 (umlauts in names).
 	// Characters the codepage lacks become "?" instead of failing the whole file.
 	enc, err := encoding.ReplaceUnsupported(charmap.Windows1252.NewEncoder()).String(content)
@@ -113,8 +113,8 @@ func writeCoopIni(path string, c coopIni) error {
 	return os.WriteFile(path, []byte(enc), 0o644)
 }
 
-// Unreal localization file extensions per launcher language, most likely
-// first. "int" is the engine's English.
+// Unreal localization file extensions per language, most likely first.
+// "int" is the engine's English.
 var gameLangExt = map[string][]string{
 	"en": {"int"},
 	"de": {"ger", "det"},
@@ -126,10 +126,11 @@ var gameLangExt = map[string][]string{
 	"nl": {"dut", "nld"},
 }
 
-// The game's language setting switches text AND speech: speech comes from
-// Sounds\AllDialog.<EXT>_uax (English: AllDialog.uax). Switching to a
-// language without its speech file leaves all characters silent, so a
-// language is only used if both text and speech exist.
+// The game's language setting selects the text (System\HPMenu.<ext> etc.)
+// and the speech file Sounds\AllDialog.<EXT>_uax (English: AllDialog.uax).
+// Text and speech are chosen separately: when the text language has no
+// speech, the installed speech is added as an extra search path, so no voices
+// go missing.
 func hasText(sysDir, ext string) bool {
 	_, err := os.Stat(filepath.Join(sysDir, "HPMenu."+ext))
 	return err == nil
@@ -173,53 +174,85 @@ func installedLanguage(sysDir string) string {
 	return ""
 }
 
-// gameLanguage picks the in-game language for the launcher language: that
-// language if the game has text and speech for it, otherwise English if
-// complete, otherwise the installed language. "" = leave the setting alone.
+// gameLanguage picks the in-game text language: the launcher language if
+// the game has its text, otherwise English, otherwise the installed
+// language, otherwise any language with text. "" = leave the setting alone.
 func gameLanguage(sysDir, lang string) string {
 	try := append([]string{}, gameLangExt[lang]...)
 	try = append(try, "int")
+	if inst := installedLanguage(sysDir); inst != "" {
+		try = append(try, inst)
+	}
+	for _, l := range []string{"de", "fr", "es", "it", "pl", "pt", "nl"} {
+		try = append(try, gameLangExt[l]...)
+	}
 	for _, ext := range try {
-		if hasText(sysDir, ext) && hasSpeech(sysDir, ext) {
+		if hasText(sysDir, ext) {
 			return ext
 		}
-	}
-	if inst := installedLanguage(sysDir); inst != "" && hasText(sysDir, inst) {
-		return inst
 	}
 	return ""
 }
 
-// setGameLanguage writes Language=<ext> into the [Engine.Engine] section of
-// the sandbox's Default.ini (only text; speech stays as installed).
+// speechFor is the speech to use with text language ext: its own if the
+// game has it, otherwise the installed speech.
+func speechFor(sysDir, ext string) string {
+	if hasSpeech(sysDir, ext) {
+		return ext
+	}
+	if inst := installedLanguage(sysDir); inst != "" {
+		return inst
+	}
+	return ext
+}
+
+// setGameLanguage writes Language=<ext> into [Engine.Engine] of the
+// sandbox's Default.ini and, when the speech is in another language, a
+// search path for that speech file into [Core.System].
 // M212 regenerates Game.ini on every start and drops overrides there, so the
-// effective value is the one in Default.ini of this sandbox copy.
-func setGameLanguage(sysDir, ext string) error {
+// effective values are the ones in Default.ini of this sandbox copy.
+func setGameLanguage(sysDir, ext, speech string) error {
 	path := filepath.Join(sysDir, "Default.ini")
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return err
 	}
+	extraPath := ""
+	if speech != ext && speech != "int" {
+		extraPath = "Paths=../Sounds/*." + strings.ToUpper(speech) + "_uax"
+	}
 	lines := strings.Split(strings.ReplaceAll(string(b), "\r\n", "\n"), "\n")
-	inEngine, done := false, false
-	out := make([]string, 0, len(lines)+1)
+	section, done := "", false
+	out := make([]string, 0, len(lines)+2)
 	for _, ln := range lines {
 		t := strings.TrimSpace(ln)
+		low := strings.ToLower(t)
 		if strings.HasPrefix(t, "[") {
-			if inEngine && !done {
+			if strings.EqualFold(section, "[Engine.Engine]") && !done {
 				out = append(out, "Language="+ext)
 				done = true
 			}
-			inEngine = strings.EqualFold(t, "[Engine.Engine]")
+			section = t
 			out = append(out, ln)
-			if inEngine && !done {
+			if strings.EqualFold(section, "[Engine.Engine]") && !done {
 				out = append(out, "Language="+ext)
 				done = true
 			}
 			continue
 		}
-		if inEngine && strings.HasPrefix(strings.ToLower(t), "language=") {
+		if strings.EqualFold(section, "[Engine.Engine]") && strings.HasPrefix(low, "language=") {
 			continue // replaced by the line written after the header
+		}
+		if strings.EqualFold(section, "[Core.System]") {
+			// our own speech path from an earlier start
+			if strings.HasPrefix(low, "paths=../sounds/*.") && strings.HasSuffix(low, "_uax") {
+				continue
+			}
+			out = append(out, ln)
+			if low == "paths=../sounds/*.uax" && extraPath != "" {
+				out = append(out, extraPath)
+			}
+			continue
 		}
 		out = append(out, ln)
 	}
@@ -258,7 +291,7 @@ func (g *gameRunner) Start(gameRoot, player string, ini coopIni, onExit func()) 
 		return err
 	}
 	if ext := gameLanguage(sysDir, ini.Lang); ext != "" {
-		if err := setGameLanguage(sysDir, ext); err != nil {
+		if err := setGameLanguage(sysDir, ext, speechFor(sysDir, ext)); err != nil {
 			log.Println("could not set game language:", err)
 		}
 	}
