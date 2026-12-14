@@ -24,6 +24,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -487,7 +488,8 @@ func characterListUC() ([]byte, error) {
 	idRE := regexp.MustCompile(`^[a-z0-9]{1,24}$`)
 	nameRE := regexp.MustCompile(`^sk[A-Za-z0-9_]{1,60}$`)
 	pkgRE := regexp.MustCompile(`^[A-Za-z0-9_]{1,40}$`)
-	var find, looks, voices, wands []string
+	var find, looks, voices, wands, cams []string
+	harryH, _ := bodyHeight(filepath.Join(previewDir(), "mesh", "skHarryMesh.psk"))
 	seen := map[string]bool{}
 	for _, c := range charDefs {
 		height, scale, pkg := c.Height, c.Scale, c.Package
@@ -532,6 +534,9 @@ func characterListUC() ([]byte, error) {
 		if pitch != 1 {
 			voices = append(voices, fmt.Sprintf(`        case "%s": return %.2f;`, strings.ToUpper(c.ID), pitch))
 		}
+		if cs := camScale(c, harryH); cs != 1 {
+			cams = append(cams, fmt.Sprintf(`        case "%s": return %.2f;`, strings.ToUpper(c.ID), cs))
+		}
 		if ws := wandScale(c.Voice); ws != 1 {
 			wands = append(wands, fmt.Sprintf(`        case "%s": return %.2f;`, strings.ToUpper(c.ID), ws))
 		}
@@ -572,6 +577,19 @@ static function float WandScale(string id)
     switch (Caps(id))
     {
 ` + strings.Join(wands, "\n") + `
+    }
+    return 1.0;
+}
+
+// Size of the character against Harry's, for the camera distance and height
+// (1 = Harry). id may carry a look suffix (STUDENT1_3).
+static function float CamScale(string id)
+{
+    if (InStr(id, "_") >= 0)
+        id = Left(id, InStr(id, "_"));
+    switch (Caps(id))
+    {
+` + strings.Join(cams, "\n") + `
     }
     return 1.0;
 }
@@ -952,4 +970,43 @@ func BuildMod(ctx context.Context, gameRoot string, progress func(step string, d
 		}
 	}
 	return os.WriteFile(stampFile(gameRoot), []byte(builtStamp(gameRoot)), 0o644)
+}
+
+// bodyHeight: head over foot of a model's skeleton (0, false when the
+// model or one of the bones is missing).
+func bodyHeight(psk string) (h float64, ok bool) {
+	defer func() {
+		if recover() != nil {
+			h, ok = 0, false
+		}
+	}()
+	raw, err := os.ReadFile(psk)
+	if err != nil {
+		return 0, false
+	}
+	s, err := parseSkeleton(uniqueBoneNames(raw), psk)
+	if err != nil {
+		return 0, false
+	}
+	h = s.at("bip01 Head")[2] - s.at("bip01 R Foot")[2]
+	return h, h > 1
+}
+
+// camScale: how much bigger the character stands than Harry (its own
+// height times its draw scale), so the camera can keep the same framing;
+// 1 when it cannot be measured or is about Harry's size.
+func camScale(c charDef, harryH float64) float64 {
+	h, ok := bodyHeight(filepath.Join(previewDir(), "mesh", c.Mesh+".psk"))
+	if !ok || harryH <= 1 {
+		return 1
+	}
+	s := h / harryH
+	if c.Scale != 0 {
+		s *= c.Scale
+	}
+	s = math.Max(0.75, math.Min(1.8, s))
+	if math.Abs(s-1) < 0.06 {
+		return 1
+	}
+	return math.Round(s*100) / 100
 }

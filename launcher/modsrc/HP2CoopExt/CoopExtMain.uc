@@ -35,7 +35,37 @@ function string SanitizeChar(string id)
 
 function bool ApplyChar(Actor A, string id, Mesh HarryMesh, optional bool bForce)
 {
+    if (harry(A) != None)
+        FitCamera(harry(A).Cam, class'CoopCharacterList'.static.CamScale(id));
     return class'CoopCharacters'.static.Apply(A, id, HarryMesh, bForce);
+}
+
+// The standard camera at the chosen character's size: further back and
+// higher for tall ones (Hagrid), closer for small ones (Dobby). Always
+// from the game's defaults, so a save made with another character does
+// not add up.
+function FitCamera(BaseCam C, float s)
+{
+    local float dist;
+    local vector off;
+
+    if (C == None || s <= 0)
+        return;
+    dist = class'BaseCam'.default.CamSetStandard.fLookAtDistance * s;
+    off = class'BaseCam'.default.CamSetStandard.vLookAtOffset * s;
+    if (C.CamSetStandard.fLookAtDistance == dist && C.CamSetStandard.vLookAtOffset == off)
+        return;
+    C.CamSetStandard.fLookAtDistance = dist;
+    C.CamSetStandard.vLookAtOffset = off;
+    // already following the player (not in a cutscene, duel or boss
+    // fight): switch over now
+    if (int(C.CameraMode) == 3)
+    {
+        C.CurrentSet.fLookAtDistance = dist;
+        C.CurrentSet.vLookAtOffset = off;
+        if (C.CamTarget != None)
+            C.CamTarget.SetOffset(off);
+    }
 }
 
 function Animation AnimsFor(Mesh M)
