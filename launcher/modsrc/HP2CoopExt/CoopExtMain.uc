@@ -21,3 +21,29 @@ function DrawHud(Canvas Canvas, HPHud Hud)
         HudParts = new class'CoopExtHud';
     HudParts.Draw(Canvas, Hud, Mgr);
 }
+
+function string SanitizeChar(string id)
+{
+    return class'CoopCharacters'.static.Sanitize(id);
+}
+
+function bool ApplyChar(Actor A, string id, Mesh HarryMesh, optional bool bForce)
+{
+    return class'CoopCharacters'.static.Apply(A, id, HarryMesh, bForce);
+}
+
+function Animation AnimsFor(Mesh M)
+{
+    return class'CoopCharacters'.static.AnimsFor(M);
+}
+
+function float WandScale(string id)
+{
+    return class'CoopCharacterList'.static.WandScale(id);
+}
+
+function float VoicePitch(string id)
+{
+    return class'CoopCharacterList'.static.VoicePitch(id);
+}
+

@@ -41,7 +41,7 @@ var config string PlayerName;
 var config bool bSessionActive;
 var config bool bWasHost;
 var config bool bShowDebug;
-// HP2 Coop Launcher: character ids, see CoopCharacters.
+// HP2 Coop Launcher: character ids, see HP2CoopExt.CoopCharacters.
 var config string Character;
 var config string RemoteCharacter;
 // HP2 Coop Launcher: chapter start. Applied once (then cleared): set the
@@ -264,7 +264,7 @@ function InitCoop(harry p)
     if (HarryMesh == None)
         HarryMesh = Mesh(DynamicLoadObject("HPModels.skharryMesh", class'Mesh'));
     if (RemoteChar == "")
-        RemoteChar = class'CoopCharacters'.static.Sanitize(RemoteCharacter);
+        RemoteChar = SanitizeChar(RemoteCharacter);
     ApplyChapterStart();
 }
 
@@ -360,7 +360,36 @@ function ApplyChapterStart()
 
 function string MyChar()
 {
-    return class'CoopCharacters'.static.Sanitize(Character);
+    return SanitizeChar(Character);
+}
+
+// Characters come from HP2CoopExt.u; without it everyone plays Harry.
+function string SanitizeChar(string id)
+{
+    if (GetExt() == None)
+        return "HARRY";
+    return Ext.SanitizeChar(id);
+}
+
+function Animation AnimsFor(Mesh M)
+{
+    if (GetExt() == None)
+        return Animation(DynamicLoadObject("HPModels.skHarryAnims", class'Animation'));
+    return Ext.AnimsFor(M);
+}
+
+function float WandScale(string id)
+{
+    if (GetExt() == None)
+        return 1.0;
+    return Ext.WandScale(id);
+}
+
+function bool ApplyChar(Actor A, string id, optional bool bForce)
+{
+    if (GetExt() == None)
+        return false;
+    return Ext.ApplyChar(A, id, HarryMesh, bForce);
 }
 
 // The wand in the hand at the chosen character's size (bigger for grown-
@@ -377,7 +406,7 @@ function WandSizeTick()
     if (w.bUsingSword || Player.bIsGoyle)
         w.ThirdPersonScale = w.Default.ThirdPersonScale;
     else
-        w.ThirdPersonScale = w.Default.ThirdPersonScale * class'CoopCharacterList'.static.WandScale(MyChar());
+        w.ThirdPersonScale = w.Default.ThirdPersonScale * WandScale(MyChar());
 }
 
 function ApplyLocalCharacter()
@@ -386,14 +415,15 @@ function ApplyLocalCharacter()
         return;
     // Harry's shouts (spells, hits, jumps) are played without an explicit
     // pitch, so the actor's default sound pitch applies (64 = unchanged).
-    Player.TransientSoundPitch = 64.0 * class'CoopCharacterList'.static.VoicePitch(MyChar());
-    if (class'CoopCharacters'.static.Apply(Player, MyChar(), HarryMesh, bRelinkLocal))
+    if (GetExt() != None)
+        Player.TransientSoundPitch = 64.0 * Ext.VoicePitch(MyChar());
+    if (ApplyChar(Player, MyChar(), bRelinkLocal))
     {
         bRelinkLocal = false;
         LogMsg("playing as "$MyChar());
         // The upper-body channel (cast, aim, hit, throw, pickup...) was made
         // for the old model: rebuild it on the new one.
-        Player.CoopRebindAnimChannel();
+        Player.CoopRebindAnimChannel(AnimsFor(Player.Mesh));
     }
 }
 
@@ -401,7 +431,7 @@ function ApplyRemoteCharacter()
 {
     if (Puppet != None)
         Puppet.CharId = RemoteChar;
-    if (Puppet != None && class'CoopCharacters'.static.Apply(Puppet, RemoteChar, HarryMesh))
+    if (Puppet != None && ApplyChar(Puppet, RemoteChar))
         Puppet.ClearSpineChan();
 }
 
@@ -696,7 +726,7 @@ function OnPeerFound(string addr)
 
 function SetRemoteChar(string id)
 {
-    id = class'CoopCharacters'.static.Sanitize(id);
+    id = SanitizeChar(id);
     if (id == RemoteChar)
         return;
     RemoteChar = id;
@@ -1419,10 +1449,10 @@ function UpdatePuppet()
             LogMsg("failed to spawn puppet!");
             return;
         }
+        Puppet.Mgr = self;
         if (Player != None)
         {
             Puppet.SetOwner(Player);
-        Puppet.Mgr = self;
             Puppet.PlaceFirstTime(RLoc, RRot, Player.Location, Player.Rotation);
         }
         else

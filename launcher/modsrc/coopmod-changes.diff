@@ -1,5 +1,5 @@
 diff --git a/a/CoopHarry.uc b/b/CoopHarry.uc
-index 497d859..ff0d03b 100644
+index 497d859..2d755e6 100644
 --- a/a/CoopHarry.uc
 +++ b/b/CoopHarry.uc
 @@ -9,7 +9,31 @@
@@ -34,16 +34,14 @@ index 497d859..ff0d03b 100644
  
  function CoopManager GetCoop()
  {
-@@ -31,6 +55,168 @@ function CoopManager GetCoop()
+@@ -31,6 +55,165 @@ function CoopManager GetCoop()
      return coop;
  }
  
 +// HP2 Coop Launcher: re-create the upper-body anim channel after a model
 +// swap, so the new model also plays Harry's cast/aim/hit/throw animations.
-+function CoopRebindAnimChannel()
++function CoopRebindAnimChannel(Animation harryAnims)
 +{
-+    local Animation harryAnims;
-+
 +    if (HarryAnimChannel != None)
 +        HarryAnimChannel.Destroy();
 +    HarryAnimChannel = cHarryAnimChannel(CreateAnimChannel(class'cHarryAnimChannel', AT_Replace, 'bip01 Spine1'));
@@ -53,7 +51,6 @@ index 497d859..ff0d03b 100644
 +        return;
 +    }
 +    HarryAnimChannel.SetOwner(self);
-+    harryAnims = class'CoopCharacters'.static.AnimsFor(Mesh);
 +    if (Mesh != None && Mesh.Name != 'skharryMesh' && harryAnims != None)
 +        HarryAnimChannel.LinkSkelAnim(harryAnims);
 +    log("[HP2Coop] anim channel rebuilt: hasCast="$HarryAnimChannel.HasAnim('Cast')$" hasKnockBack="$HarryAnimChannel.HasAnim('KnockBack'));
@@ -203,7 +200,7 @@ index 497d859..ff0d03b 100644
  event TravelPostAccept()
  {
      Super.TravelPostAccept();
-@@ -40,9 +226,35 @@ event TravelPostAccept()
+@@ -40,9 +223,35 @@ event TravelPostAccept()
  
  event PreClientTravel()
  {
@@ -290,7 +287,7 @@ index 838be1d..876a677 100644
      // Always track the latest source address: the peer re-binds its UDP
      // socket on every map travel, so the port from the last session is dead.
 diff --git a/a/CoopManager.uc b/b/CoopManager.uc
-index fde2c92..1810b31 100644
+index fde2c92..e60949c 100644
 --- a/a/CoopManager.uc
 +++ b/b/CoopManager.uc
 @@ -5,8 +5,8 @@
@@ -326,7 +323,7 @@ index fde2c92..1810b31 100644
  var config bool bSessionActive;
  var config bool bWasHost;
  var config bool bShowDebug;
-+// HP2 Coop Launcher: character ids, see CoopCharacters.
++// HP2 Coop Launcher: character ids, see HP2CoopExt.CoopCharacters.
 +var config string Character;
 +var config string RemoteCharacter;
 +// HP2 Coop Launcher: chapter start. Applied once (then cleared): set the
@@ -424,7 +421,7 @@ index fde2c92..1810b31 100644
  var float PingAccum;
  var float StatsAccum;
  var int RecvCount;
-@@ -65,40 +160,300 @@ var vector RLoc;
+@@ -65,40 +160,330 @@ var vector RLoc;
  var rotator RRot;
  var vector RVel;
  var name RAnim;
@@ -532,7 +529,7 @@ index fde2c92..1810b31 100644
 +    if (HarryMesh == None)
 +        HarryMesh = Mesh(DynamicLoadObject("HPModels.skharryMesh", class'Mesh'));
 +    if (RemoteChar == "")
-+        RemoteChar = class'CoopCharacters'.static.Sanitize(RemoteCharacter);
++        RemoteChar = SanitizeChar(RemoteCharacter);
 +    ApplyChapterStart();
 +}
 +
@@ -543,8 +540,8 @@ index fde2c92..1810b31 100644
 +    if (bMax)
 +        return Player.managerStatus.GetHealthPotentialCount();
 +    return Player.managerStatus.GetHealthCount();
-+}
-+
+ }
+ 
 +function bool InCutscene()
 +{
 +    return Player != None && HPHud(Player.myHUD) != None && HPHud(Player.myHUD).bCutSceneMode;
@@ -628,7 +625,36 @@ index fde2c92..1810b31 100644
 +
 +function string MyChar()
 +{
-+    return class'CoopCharacters'.static.Sanitize(Character);
++    return SanitizeChar(Character);
++}
++
++// Characters come from HP2CoopExt.u; without it everyone plays Harry.
++function string SanitizeChar(string id)
++{
++    if (GetExt() == None)
++        return "HARRY";
++    return Ext.SanitizeChar(id);
++}
++
++function Animation AnimsFor(Mesh M)
++{
++    if (GetExt() == None)
++        return Animation(DynamicLoadObject("HPModels.skHarryAnims", class'Animation'));
++    return Ext.AnimsFor(M);
++}
++
++function float WandScale(string id)
++{
++    if (GetExt() == None)
++        return 1.0;
++    return Ext.WandScale(id);
++}
++
++function bool ApplyChar(Actor A, string id, optional bool bForce)
++{
++    if (GetExt() == None)
++        return false;
++    return Ext.ApplyChar(A, id, HarryMesh, bForce);
 +}
 +
 +// The wand in the hand at the chosen character's size (bigger for grown-
@@ -645,7 +671,7 @@ index fde2c92..1810b31 100644
 +    if (w.bUsingSword || Player.bIsGoyle)
 +        w.ThirdPersonScale = w.Default.ThirdPersonScale;
 +    else
-+        w.ThirdPersonScale = w.Default.ThirdPersonScale * class'CoopCharacterList'.static.WandScale(MyChar());
++        w.ThirdPersonScale = w.Default.ThirdPersonScale * WandScale(MyChar());
 +}
 +
 +function ApplyLocalCharacter()
@@ -654,14 +680,15 @@ index fde2c92..1810b31 100644
 +        return;
 +    // Harry's shouts (spells, hits, jumps) are played without an explicit
 +    // pitch, so the actor's default sound pitch applies (64 = unchanged).
-+    Player.TransientSoundPitch = 64.0 * class'CoopCharacterList'.static.VoicePitch(MyChar());
-+    if (class'CoopCharacters'.static.Apply(Player, MyChar(), HarryMesh, bRelinkLocal))
++    if (GetExt() != None)
++        Player.TransientSoundPitch = 64.0 * Ext.VoicePitch(MyChar());
++    if (ApplyChar(Player, MyChar(), bRelinkLocal))
 +    {
 +        bRelinkLocal = false;
 +        LogMsg("playing as "$MyChar());
 +        // The upper-body channel (cast, aim, hit, throw, pickup...) was made
 +        // for the old model: rebuild it on the new one.
-+        Player.CoopRebindAnimChannel();
++        Player.CoopRebindAnimChannel(AnimsFor(Player.Mesh));
 +    }
 +}
 +
@@ -669,10 +696,10 @@ index fde2c92..1810b31 100644
 +{
 +    if (Puppet != None)
 +        Puppet.CharId = RemoteChar;
-+    if (Puppet != None && class'CoopCharacters'.static.Apply(Puppet, RemoteChar, HarryMesh))
++    if (Puppet != None && ApplyChar(Puppet, RemoteChar))
 +        Puppet.ClearSpineChan();
- }
- 
++}
++
 +// Technical messages: log only.
  function LogMsg(coerce string msg)
  {
@@ -728,7 +755,7 @@ index fde2c92..1810b31 100644
  }
  
  static function int StrSplit(coerce string Text, string delim, out string parts[24])
-@@ -152,6 +507,12 @@ function string CurrentMapFile()
+@@ -152,6 +537,12 @@ function string CurrentMapFile()
  function OnPlayerReady()
  {
      LogMsg("ready on map "$MapName());
@@ -741,7 +768,7 @@ index fde2c92..1810b31 100644
      JustTraveledUntil = Level.TimeSeconds + TRAVEL_GUARD;
      if (bSessionActive)
      {
-@@ -163,10 +524,56 @@ function OnPlayerReady()
+@@ -163,10 +554,56 @@ function OnPlayerReady()
      }
      else
      {
@@ -799,7 +826,7 @@ index fde2c92..1810b31 100644
  function Host(optional int port)
  {
      if (port == 0)
-@@ -177,6 +584,7 @@ function Host(optional int port)
+@@ -177,6 +614,7 @@ function Host(optional int port)
      Link.Init(Self);
      bIsHost = true;
      bConnected = false;
@@ -807,7 +834,7 @@ index fde2c92..1810b31 100644
      ResetStats();
  
      if (Link.StartHost(port))
-@@ -204,6 +612,7 @@ function ConnectTo(string ip, optional int port)
+@@ -204,6 +642,7 @@ function ConnectTo(string ip, optional int port)
      Link.Init(Self);
      bIsHost = false;
      bConnected = false;
@@ -815,7 +842,7 @@ index fde2c92..1810b31 100644
      HelloAccum = 0.0;
      ResetStats();
  
-@@ -230,7 +639,7 @@ function DisconnectNow()
+@@ -230,7 +669,7 @@ function DisconnectNow()
      bSessionActive = false;
      SaveConfig();
      DisconnectLink();
@@ -824,7 +851,7 @@ index fde2c92..1810b31 100644
  }
  
  function DisconnectLink()
-@@ -241,6 +650,7 @@ function DisconnectLink()
+@@ -241,6 +680,7 @@ function DisconnectLink()
          Link = None;
      }
      bConnected = false;
@@ -832,7 +859,7 @@ index fde2c92..1810b31 100644
      HidePuppet();
  }
  
-@@ -259,20 +669,20 @@ function PrintStatus()
+@@ -259,20 +699,20 @@ function PrintStatus()
  {
      if (Link == None)
      {
@@ -857,13 +884,13 @@ index fde2c92..1810b31 100644
  }
  
  // ---------------------------------------------------------------------------
-@@ -284,6 +694,15 @@ function OnPeerFound(string addr)
+@@ -284,6 +724,15 @@ function OnPeerFound(string addr)
      LogMsg("incoming player from "$addr);
  }
  
 +function SetRemoteChar(string id)
 +{
-+    id = class'CoopCharacters'.static.Sanitize(id);
++    id = SanitizeChar(id);
 +    if (id == RemoteChar)
 +        return;
 +    RemoteChar = id;
@@ -873,7 +900,7 @@ index fde2c92..1810b31 100644
  function OnPacket(string Text)
  {
      local string parts[24];
-@@ -297,7 +716,15 @@ function OnPacket(string Text)
+@@ -297,7 +746,15 @@ function OnPacket(string Text)
      if (n < 3)
          return;
      if ((parts[0] $ "|" $ parts[1]) != PROTO)
@@ -889,7 +916,7 @@ index fde2c92..1810b31 100644
  
      LastRecvTime = Level.TimeSeconds;
      RecvCount++;
-@@ -305,22 +732,30 @@ function OnPacket(string Text)
+@@ -305,22 +762,30 @@ function OnPacket(string Text)
      if (parts[2] == "HELLO")
      {
          if (n >= 4)
@@ -927,7 +954,7 @@ index fde2c92..1810b31 100644
          }
      }
      else if (parts[2] == "PING")
-@@ -353,25 +788,35 @@ function OnPacket(string Text)
+@@ -353,25 +818,35 @@ function OnPacket(string Text)
              LogMsg("player state stream started");
          }
          RemoteMap = parts[3];
@@ -973,7 +1000,7 @@ index fde2c92..1810b31 100644
              bRChanLoop = (int(parts[17]) != 0);
          }
          UpdatePuppet();
-@@ -385,24 +830,24 @@ function OnPacket(string Text)
+@@ -385,24 +860,24 @@ function OnPacket(string Text)
      {
          if (n < 14)
              return;
@@ -1008,7 +1035,7 @@ index fde2c92..1810b31 100644
          ApplyRemotePickup(parts[3], parts[4], sloc);
      }
      else if (parts[2] == "LTRIG")
-@@ -410,10 +855,98 @@ function OnPacket(string Text)
+@@ -410,10 +885,98 @@ function OnPacket(string Text)
          if (n >= 4)
              ApplyRemoteLumosTrig(parts[3]);
      }
@@ -1107,7 +1134,7 @@ index fde2c92..1810b31 100644
          HidePuppet();
          if (!bIsHost)
              HelloAccum = 0.0;
-@@ -424,9 +957,291 @@ function OnPacket(string Text)
+@@ -424,9 +987,291 @@ function OnPacket(string Text)
  // Map travel sync
  // ---------------------------------------------------------------------------
  
@@ -1400,7 +1427,7 @@ index fde2c92..1810b31 100644
          return;
      if (Caps(peerMap) == Caps(CurrentMapFile()))
          return;
-@@ -437,6 +1252,7 @@ function FollowPeerMap(string peerMap)
+@@ -437,6 +1282,7 @@ function FollowPeerMap(string peerMap)
          return;
      }
      LogMsg("following "$RemoteName$" to map "$peerMap);
@@ -1408,7 +1435,7 @@ index fde2c92..1810b31 100644
      if (Player != None)
          Player.LoadLevel(peerMap$".unr");
  }
-@@ -482,7 +1298,7 @@ function ApplyRemoteSpell(string clsPath, vector loc, rotator rrot, float charge
+@@ -482,7 +1328,7 @@ function ApplyRemoteSpell(string clsPath, vector loc, rotator rrot, float charge
      local Actor t;
      local Actor own;
  
@@ -1417,7 +1444,7 @@ index fde2c92..1810b31 100644
          return;
      c = class<baseSpell>(DynamicLoadObject(clsPath, class'Class'));
      if (c == None)
-@@ -533,7 +1349,9 @@ function ApplyRemotePickup(string aname, string clsPath, vector loc)
+@@ -533,7 +1379,9 @@ function ApplyRemotePickup(string aname, string clsPath, vector loc)
      else
      {
          // fallback: nearest pickup-able prop of the same class at that spot
@@ -1428,7 +1455,7 @@ index fde2c92..1810b31 100644
          best = None;
          bestd = 300.0;
          foreach RadiusActors(class'HProp', p, 300.0, loc)
-@@ -575,6 +1393,7 @@ function ApplyRemoteLumosTrig(string trigName)
+@@ -575,6 +1423,7 @@ function ApplyRemoteLumosTrig(string trigName)
      if (t == None || t.bFirstEventSent)
          return;
      LogMsg("lumos secret "$trigName$" activated by peer");
@@ -1436,12 +1463,15 @@ index fde2c92..1810b31 100644
      bApplyingRemote = true;
      t.bFirstEventSent = true;
      t.TriggerEvent(t.Event, t, None);
-@@ -603,15 +1422,440 @@ function UpdatePuppet()
+@@ -600,6 +1449,7 @@ function UpdatePuppet()
+             LogMsg("failed to spawn puppet!");
+             return;
+         }
++        Puppet.Mgr = self;
          if (Player != None)
          {
              Puppet.SetOwner(Player);
-+        Puppet.Mgr = self;
-             Puppet.PlaceFirstTime(RLoc, RRot, Player.Location, Player.Rotation);
+@@ -607,11 +1457,435 @@ function UpdatePuppet()
          }
          else
              Puppet.PlaceFirstTime(RLoc, RRot, RLoc, RRot);
@@ -1877,7 +1907,7 @@ index fde2c92..1810b31 100644
  }
  
  function HidePuppet()
-@@ -626,16 +1870,58 @@ function HidePuppet()
+@@ -626,16 +1900,58 @@ function HidePuppet()
  
  event Tick(float dt)
  {
@@ -1938,7 +1968,7 @@ index fde2c92..1810b31 100644
              DebugLog("sent HELLO");
          }
      }
-@@ -691,7 +1977,9 @@ event Tick(float dt)
+@@ -691,7 +2007,9 @@ event Tick(float dt)
          if (Level.TimeSeconds - LastRecvTime > DROP_TIMEOUT)
          {
              LogMsg("connection to "$RemoteName$" timed out");
@@ -1948,7 +1978,7 @@ index fde2c92..1810b31 100644
              HidePuppet();
              if (!bIsHost)
                  HelloAccum = 0.0;
-@@ -739,7 +2027,10 @@ function SendState()
+@@ -739,7 +2057,10 @@ function SendState()
          $"|"$Player.Health
          $"|"$chanAnim
          $"|"$chanRate
@@ -1960,7 +1990,7 @@ index fde2c92..1810b31 100644
  
      Link.SendTo(s);
      SentCount++;
-@@ -763,6 +2054,7 @@ event Destroyed()
+@@ -763,6 +2084,7 @@ event Destroyed()
  
  defaultproperties
  {
@@ -1969,7 +1999,7 @@ index fde2c92..1810b31 100644
      bStasis=False
      bTickIgnoredWhenPaused=False
 diff --git a/a/CoopPuppet.uc b/b/CoopPuppet.uc
-index 41b429d..487847d 100644
+index 41b429d..a20df6b 100644
 --- a/a/CoopPuppet.uc
 +++ b/b/CoopPuppet.uc
 @@ -10,6 +10,8 @@ class CoopPuppet extends Pawn;
@@ -2055,8 +2085,8 @@ index 41b429d..487847d 100644
      if (SpineChan != None)
 +    {
          SpineChan.SetOwner(Self);
-+        if (Mesh != None && Mesh.Name != 'skharryMesh')
-+            SpineChan.LinkSkelAnim(class'CoopCharacters'.static.AnimsFor(Mesh));
++        if (Mesh != None && Mesh.Name != 'skharryMesh' && Mgr != None)
++            SpineChan.LinkSkelAnim(Mgr.AnimsFor(Mesh));
 +    }
 +}
 +
@@ -2166,7 +2196,7 @@ index 41b429d..487847d 100644
          PlayAnim(TargetAnim, TargetAnimRate, 0.15);
      else if (bAnimFinished && TargetAnim != '' && TargetAnimRate > 0)
          PlayAnim(TargetAnim, TargetAnimRate, 0.0);
-@@ -206,6 +345,73 @@ simulated event Tick(float dt)
+@@ -206,6 +345,74 @@ simulated event Tick(float dt)
      }
  }
  
@@ -2227,7 +2257,8 @@ index 41b429d..487847d 100644
 +    }
 +    Weapon = PuppetWand;
 +    PuppetWand.bHidden = bHidden || (MirrorOf != None && (MirrorOf.Weapon == None || MirrorOf.Weapon.bHidden));
-+    PuppetWand.ThirdPersonScale = PuppetWand.Default.ThirdPersonScale * class'CoopCharacterList'.static.WandScale(CharId);
++    if (Mgr != None)
++        PuppetWand.ThirdPersonScale = PuppetWand.Default.ThirdPersonScale * Mgr.WandScale(CharId);
 +}
 +
 +simulated event Destroyed()

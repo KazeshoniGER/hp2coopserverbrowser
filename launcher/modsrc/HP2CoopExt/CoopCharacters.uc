@@ -1,6 +1,6 @@
 //================================================================================
 // CoopCharacters - character models for the HP2 Coop Launcher.
-// Part of the HP2 Coop Launcher extension of hp2-coop-multiplayer.
+// Part of HP2CoopExt.u; HGame reaches it through the CoopExt hooks.
 //
 // Only the visible model changes. Collision, controls and spells stay
 // Harry's, so the game plays exactly the same. The launcher builds every

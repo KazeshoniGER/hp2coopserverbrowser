@@ -814,8 +814,9 @@ func isOurPackage(n string) bool {
 	return false
 }
 
-// writeExtSources puts our own package's classes into <game>/HP2CoopExt.
-func writeExtSources(gameRoot string) error {
+// writeExtSources puts our own package's classes (and generated ones) into
+// <game>/HP2CoopExt.
+func writeExtSources(gameRoot string, extra map[string][]byte) error {
 	pkg := filepath.Join(gameRoot, extPkg)
 	if err := os.RemoveAll(pkg); err != nil {
 		return err
@@ -830,6 +831,11 @@ func writeExtSources(gameRoot string) error {
 			return err
 		}
 		if err := writeFileAll(filepath.Join(pkg, "Classes", e.Name()), b); err != nil {
+			return err
+		}
+	}
+	for n, b := range extra {
+		if err := writeFileAll(filepath.Join(pkg, "Classes", n), b); err != nil {
 			return err
 		}
 	}
@@ -879,10 +885,10 @@ func BuildMod(ctx context.Context, gameRoot string, progress func(step string, d
 		return err
 	}
 	progress("prepare", 0, 0)
-	if err := writeHGameSources(gameRoot, src, coopSrc, map[string][]byte{"CoopCharacterList.uc": list}); err != nil {
+	if err := writeHGameSources(gameRoot, src, coopSrc, nil); err != nil {
 		return err
 	}
-	if err := writeExtSources(gameRoot); err != nil {
+	if err := writeExtSources(gameRoot, map[string][]byte{"CoopCharacterList.uc": list}); err != nil {
 		return err
 	}
 	// After HGame (the extension extends HGame.CoopExt).

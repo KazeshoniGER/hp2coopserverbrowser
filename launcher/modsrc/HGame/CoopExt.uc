@@ -25,3 +25,37 @@ function string Describe()
 
 // HUD hook (CoopHud.PostRender, after the game's own HUD).
 function DrawHud(Canvas Canvas, HPHud Hud);
+
+// ---- characters (HP2CoopExt.CoopCharacters) ---------------------------------
+// Without the extension everyone plays Harry.
+
+// A character id from the launcher or the partner, made safe ("HARRY" if
+// unknown).
+function string SanitizeChar(string id)
+{
+    return "HARRY";
+}
+
+// Put the character's model on A. True if the model changed.
+function bool ApplyChar(Actor A, string id, Mesh HarryMesh, optional bool bForce)
+{
+    return false;
+}
+
+// The animation set for a model.
+function Animation AnimsFor(Mesh M)
+{
+    return Animation(DynamicLoadObject("HPModels.skHarryAnims", class'Animation'));
+}
+
+// Wand size and voice pitch for a character (1 = Harry's).
+function float WandScale(string id)
+{
+    return 1.0;
+}
+
+function float VoicePitch(string id)
+{
+    return 1.0;
+}
+

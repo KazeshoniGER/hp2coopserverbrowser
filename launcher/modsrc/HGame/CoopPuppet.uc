@@ -188,8 +188,8 @@ function ClearSpineChan()
     if (SpineChan != None)
     {
         SpineChan.SetOwner(Self);
-        if (Mesh != None && Mesh.Name != 'skharryMesh')
-            SpineChan.LinkSkelAnim(class'CoopCharacters'.static.AnimsFor(Mesh));
+        if (Mesh != None && Mesh.Name != 'skharryMesh' && Mgr != None)
+            SpineChan.LinkSkelAnim(Mgr.AnimsFor(Mesh));
     }
 }
 
@@ -402,7 +402,8 @@ function UpdatePuppetWand()
     }
     Weapon = PuppetWand;
     PuppetWand.bHidden = bHidden || (MirrorOf != None && (MirrorOf.Weapon == None || MirrorOf.Weapon.bHidden));
-    PuppetWand.ThirdPersonScale = PuppetWand.Default.ThirdPersonScale * class'CoopCharacterList'.static.WandScale(CharId);
+    if (Mgr != None)
+        PuppetWand.ThirdPersonScale = PuppetWand.Default.ThirdPersonScale * Mgr.WandScale(CharId);
 }
 
 simulated event Destroyed()

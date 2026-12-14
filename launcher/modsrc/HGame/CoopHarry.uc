@@ -57,10 +57,8 @@ function CoopManager GetCoop()
 
 // HP2 Coop Launcher: re-create the upper-body anim channel after a model
 // swap, so the new model also plays Harry's cast/aim/hit/throw animations.
-function CoopRebindAnimChannel()
+function CoopRebindAnimChannel(Animation harryAnims)
 {
-    local Animation harryAnims;
-
     if (HarryAnimChannel != None)
         HarryAnimChannel.Destroy();
     HarryAnimChannel = cHarryAnimChannel(CreateAnimChannel(class'cHarryAnimChannel', AT_Replace, 'bip01 Spine1'));
@@ -70,7 +68,6 @@ function CoopRebindAnimChannel()
         return;
     }
     HarryAnimChannel.SetOwner(self);
-    harryAnims = class'CoopCharacters'.static.AnimsFor(Mesh);
     if (Mesh != None && Mesh.Name != 'skharryMesh' && harryAnims != None)
         HarryAnimChannel.LinkSkelAnim(harryAnims);
     log("[HP2Coop] anim channel rebuilt: hasCast="$HarryAnimChannel.HasAnim('Cast')$" hasKnockBack="$HarryAnimChannel.HasAnim('KnockBack'));
