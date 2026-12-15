@@ -1,7 +1,8 @@
 //================================================================================
 // CoopExtMenu - our round buttons on the right of the ESC menu in a co-op
 // session: "Unstuck" and "To <partner>" (CoopExtUnstuck), "Back to the last
-// save" (CoopExtLoadVote), and for a host
+// save" (CoopExtLoadVote), "I play" / "<partner> plays" at the start of
+// a duel or Quidditch match (CoopExtMatch), and for a host
 // whose partner dropped out "Play on alone" (CoopExtRejoin). Their names show
 // at the bottom like the other buttons'; grey with the seconds left while
 // on cooldown. The buttons are kept by the page (HGame.CoopInGamePage).
@@ -26,12 +27,15 @@ const BTN_UNSTUCK = 0;
 const BTN_FRIEND = 1;
 const BTN_ALONE = 2;
 const BTN_LOAD = 3;
+const BTN_ME = 4;
+const BTN_PARTNER = 5;
 
 var CoopManager Mgr;
 var CoopExtUnstuck Unstuck;
 var CoopExtRejoin Rejoin;
 var CoopExtLoadVote LoadVote;
-var Texture IconOn[4], IconOff[4], IconOver[4];
+var CoopExtMatch Match;
+var Texture IconOn[6], IconOff[6], IconOver[6];
 
 function Init(CoopManager m, CoopExtUnstuck u)
 {
@@ -49,6 +53,13 @@ function Init(CoopManager m, CoopExtUnstuck u)
     IconOver[1] = Texture(DynamicLoadObject("HP2CoopExt.Icons.CoopIconFriendOver", class'Texture'));
     IconOver[2] = Texture(DynamicLoadObject("HP2CoopExt.Icons.CoopIconAloneOver", class'Texture'));
     IconOver[3] = Texture(DynamicLoadObject("HP2CoopExt.Icons.CoopIconLoadOver", class'Texture'));
+    // who plays: one figure (me), the partner's figure
+    IconOn[4] = IconOn[2];
+    IconOff[4] = IconOn[2];
+    IconOver[4] = IconOver[2];
+    IconOn[5] = IconOn[1];
+    IconOff[5] = IconOn[1];
+    IconOver[5] = IconOver[1];
 }
 
 // The page lives as long as the menu book; the buttons are made once.
@@ -69,11 +80,14 @@ function HGameButton Button(FEInGamePage P, int i)
 
 // In the page's 640x480 units, in a column on the right: Unstuck, To
 // partner, Last save (above the icons at the bottom). "Play on alone"
-// shows only while the others are hidden: first place.
+// and the two "who plays" buttons show only while Unstuck and To partner
+// are hidden: their places.
 function float Top(int i)
 {
-    if (i == BTN_ALONE)
+    if (i == BTN_ALONE || i == BTN_ME)
         return 120.0;
+    if (i == BTN_PARTNER)
+        return 120.0 + 78.0;
     if (i == BTN_LOAD)
         return 120.0 + 78.0 * 2;
     return 120.0 + 78.0 * i;
@@ -110,12 +124,36 @@ function Tick(FEInGamePage P, float dt)
 function BeforePaint(FEInGamePage P)
 {
     local HGameButton b;
-    local bool bCool, bWait;
+    local bool bCool, bWait, bChoose, bAway;
 
     bCool = Unstuck.UnstuckCooldownLeft() > 0;
     // waiting for a partner who dropped out: the game is paused, and their
-    // place is from before they left - only "Play on alone"
-    bWait = Rejoin != None && Rejoin.Waiting();
+    // place is from before they left - only "Play on alone"; the same while
+    // a duel or Quidditch match holds the game (choosing, watching)
+    bAway = Rejoin != None && Rejoin.Waiting();
+    bWait = bAway || (Match != None && Match.Holds());
+    bChoose = Match != None && Match.Choosing() && !bAway;
+    b = Button(P, BTN_ME);
+    if (b != None && bChoose)
+    {
+        SetButton(P, b, BTN_ME, false, Match.MatchMeText);
+        if (Match.MyPick == 1)
+            b.UpTexture = IconOver[BTN_ME];   // our choice stays lit
+        b.ShowWindow();
+    }
+    else if (b != None)
+        b.HideWindow();
+    b = Button(P, BTN_PARTNER);
+    if (b != None && bChoose)
+    {
+        // the name is inserted last, so it can never add placeholders
+        SetButton(P, b, BTN_PARTNER, false, Mgr.StrReplace(Match.MatchPartnerText, "{name}", Mgr.RemoteName));
+        if (Match.MyPick == 2)
+            b.UpTexture = IconOver[BTN_PARTNER];
+        b.ShowWindow();
+    }
+    else if (b != None)
+        b.HideWindow();
     b = Button(P, BTN_UNSTUCK);
     if (b != None && !bWait && Unstuck.MenuShowUnstuck())
     {
@@ -134,7 +172,7 @@ function BeforePaint(FEInGamePage P)
     else if (b != None)
         b.HideWindow();
     b = Button(P, BTN_LOAD);
-    if (b != None && !bWait && LoadVote != None && LoadVote.MenuShow())
+    if (b != None && !bAway && LoadVote != None && LoadVote.MenuShow())
     {
         SetButton(P, b, 3, LoadVote.Greyed(), LoadVote.Tip());
         b.ShowWindow();
@@ -181,19 +219,39 @@ function PaintCount(FEInGamePage P, Canvas Canvas, float fScaleFactor)
             if (P.CoopButton[i] != None && P.CoopButton[i].bWindowVisible)
                 P.DrawCount(Canvas, fScaleFactor, P.CoopButton[i].WinLeft, P.CoopButton[i].WinTop, string(n)$"s");
     // the vote's seconds left, else its cooldown
-    if (LoadVote == None || P.CoopButton[BTN_LOAD] == None || !P.CoopButton[BTN_LOAD].bWindowVisible)
-        return;
-    n = LoadVote.VoteLeft();
-    if (n <= 0)
-        n = LoadVote.CooldownLeft();
+    n = 0;
+    if (LoadVote != None && P.CoopButton[BTN_LOAD] != None && P.CoopButton[BTN_LOAD].bWindowVisible)
+    {
+        n = LoadVote.VoteLeft();
+        if (n <= 0)
+            n = LoadVote.CooldownLeft();
+    }
     if (n > 0)
         P.DrawCount(Canvas, fScaleFactor, P.CoopButton[BTN_LOAD].WinLeft, P.CoopButton[BTN_LOAD].WinTop, string(n)$"s");
+    // the time left to choose who plays
+    n = 0;
+    if (Match != None)
+        n = Match.ChooseLeft();
+    if (n > 0)
+        for (i = BTN_ME; i <= BTN_PARTNER; i++)
+            if (P.CoopButton[i] != None && P.CoopButton[i].bWindowVisible)
+                P.DrawCount(Canvas, fScaleFactor, P.CoopButton[i].WinLeft, P.CoopButton[i].WinTop, string(n)$"s");
 }
 
 function bool Notify(FEInGamePage P, UWindowDialogControl C, int Kind)
 {
-    if (C == None || (C != P.CoopButton[BTN_UNSTUCK] && C != P.CoopButton[BTN_FRIEND] && C != P.CoopButton[BTN_ALONE] && C != P.CoopButton[BTN_LOAD]))
+    if (C == None || (C != P.CoopButton[BTN_UNSTUCK] && C != P.CoopButton[BTN_FRIEND] && C != P.CoopButton[BTN_ALONE] && C != P.CoopButton[BTN_LOAD]
+        && C != P.CoopButton[BTN_ME] && C != P.CoopButton[BTN_PARTNER]))
         return false;
+    if (Kind == 1 && (C == P.CoopButton[BTN_ME] || C == P.CoopButton[BTN_PARTNER]))
+    {
+        if (Match != None && C == P.CoopButton[BTN_ME])
+            Match.Pick(1);
+        else if (Match != None)
+            Match.Pick(2);
+        FEBook(P.book).CloseBook();
+        return true;
+    }
     if (Kind == 1 && C == P.CoopButton[BTN_LOAD])
     {
         if (LoadVote == None || LoadVote.Greyed() || (Rejoin != None && Rejoin.Waiting()))

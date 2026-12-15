@@ -17,6 +17,7 @@ var CoopExtCutscene Cut;
 var CoopExtSave Save;
 var CoopExtRejoin Rejoin;
 var CoopExtLoadVote LoadVote;
+var CoopExtMatch Match;
 
 function string Describe()
 {
@@ -106,6 +107,10 @@ function Init(CoopManager m)
     LoadVote = new class'CoopExtLoadVote';
     LoadVote.Init(m);
     Menu.LoadVote = LoadVote;
+    Match = new class'CoopExtMatch';
+    Match.Init(m);
+    Menu.Match = Match;
+    Rejoin.Match = Match;
 }
 
 function Tick(float dt)
@@ -116,10 +121,12 @@ function Tick(float dt)
     Cut.Tick(dt);
     Rejoin.Tick(dt);
     LoadVote.Tick(dt);
+    Match.Tick(dt);
 }
 
 function PausedTick(float dt)
 {
+    Match.Tick(dt);   // choosing and watching happen while paused
     Rejoin.Tick(dt);
 }
 
@@ -132,12 +139,59 @@ function LevelReset()
     Save.LevelReset();
     Rejoin.LevelReset();
     LoadVote.LevelReset();
+    Match.LevelReset();
 }
 
 function bool PeerMessage(out string parts[24], int n)
 {
     return Rejoin.PeerMessage(parts, n) || Unstuck.PeerMessage(parts, n) || Skip.PeerMessage(parts, n) || Revive.PeerMessage(parts, n)
-        || Cut.PeerMessage(parts, n) || Save.PeerMessage(parts, n) || LoadVote.PeerMessage(parts, n);
+        || Cut.PeerMessage(parts, n) || Save.PeerMessage(parts, n) || LoadVote.PeerMessage(parts, n)
+        || Match.PeerMessage(parts, n);
+}
+
+function bool BlockSpells()
+{
+    return Match.Watching();
+}
+
+function bool AllowPeerSpell()
+{
+    return !Match.Playing();
+}
+
+function OtherSpell(baseSpell s, Actor by)
+{
+    Match.OtherSpell(s, by);
+}
+
+function SpellReflected(baseSpell s, Actor by)
+{
+    Match.SpellReflected(s, by);
+}
+
+function SpellHit(baseSpell s, Actor hit, vector loc)
+{
+    Match.SpellHit(s, hit, loc);
+}
+
+function bool ShowOnlySpell(baseSpell s)
+{
+    return Match.ShowOnlySpell(s);
+}
+
+function SpellAimed(baseSpell s)
+{
+    Match.SpellAimed(s);
+}
+
+function bool HidePartner()
+{
+    return Match.HidePartner();
+}
+
+function baseWand RemoteSpellWand()
+{
+    return Match.RemoteSpellWand();
 }
 
 function SkipPressed()
@@ -221,6 +275,9 @@ function WakeForCapture()
 
 function OnSoloDeath()
 {
+    // a fall in Quidditch ends only that match (CoopExtMatch)
+    if (Match.Playing())
+        return;
     Save.OnSoloDeath();
 }
 

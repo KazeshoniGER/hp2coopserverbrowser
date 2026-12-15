@@ -987,6 +987,9 @@ function ApplyRemoteSpell(string clsPath, vector loc, rotator rrot, float charge
 
     if (Player == None || !SafeClassPath(clsPath) || RemoteMap != MapName())
         return;
+    // not while we play a duel alone (the partner only watches)
+    if (GetExt() != None && !GetExt().AllowPeerSpell())
+        return;
     // at most SPELL_RATE a second (a flood would bring our game down)
     SpellTokens = FMin(SPELL_BURST, SpellTokens + (Level.TimeSeconds - SpellTokensAt) * SPELL_RATE);
     SpellTokensAt = Level.TimeSeconds;
@@ -1013,7 +1016,10 @@ function ApplyRemoteSpell(string clsPath, vector loc, rotator rrot, float charge
     if (s != None)
     {
         s.Instigator = Pawn(own);
-        s.InitSpell(own, t, off, charge);
+        if (GetExt() != None)
+            s.InitSpell(own, t, off, charge, GetExt().RemoteSpellWand());
+        else
+            s.InitSpell(own, t, off, charge);
     }
     bApplyingRemote = false;
 }
@@ -1104,7 +1110,7 @@ function ApplyRemoteLumosTrig(string trigName)
 
 function UpdatePuppet()
 {
-    if (RemoteMap != MapName())
+    if (RemoteMap != MapName() || (GetExt() != None && GetExt().HidePartner()))
     {
         HidePuppet();
         return;

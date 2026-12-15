@@ -429,6 +429,7 @@ defaultproperties
     CollisionHeight=1.0
     Physics=PHYS_None
     bStasis=False
+    bAlwaysTick=True   // also moves while the game is paused (watching a duel, HP2CoopExt)
     Health=100
     RemoteRole=ROLE_None
 }

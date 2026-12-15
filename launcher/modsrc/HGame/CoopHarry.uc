@@ -76,12 +76,13 @@ function CoopRebindAnimChannel(Animation harryAnims)
 
 // HP2 Coop Launcher: in co-op (partner on the same map) Harry does not
 // die and reload a save game: he lies unconscious until the partner revives
-// him with a spell. Solo, without a partner or in boss fights: as before.
+// him with a spell. Solo, without a partner, in boss fights and in
+// Quidditch (one player plays it, HP2CoopExt): as before.
 function KillHarry(bool bImmediateDeath)
 {
     if (IsInState('stateCoopDowned'))
         return;
-    if (baseBoss(BossTarget) == None && GetCoop().CanGoDown())
+    if (baseBoss(BossTarget) == None && Director == None && GetCoop().CanGoDown())
     {
         coop.OnDowned();
         GotoState('stateCoopDowned');
@@ -260,10 +261,16 @@ function SaveGame()
 }
 
 // HP2 Coop Launcher: the game is paused while waiting for a partner who
-// dropped out (Level.Pauser "HP2Coop", HP2CoopExt): no spells meanwhile.
+// dropped out (Level.Pauser "HP2Coop", HP2CoopExt), or we watch the
+// partner's duel: no spells meanwhile.
 exec function AltFire(optional float f)
 {
+    local CoopManager coop;
+
     if (Level.Pauser == "HP2Coop")
+        return;
+    coop = GetCoop();
+    if (coop != None && coop.GetExt() != None && coop.GetExt().BlockSpells())
         return;
     Super.AltFire(f);
 }

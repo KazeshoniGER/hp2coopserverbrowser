@@ -65,6 +65,7 @@ var bool bAwaitPlaced;    // host: the partner is back, paused until they stand 
 var float BackFor;
 var float PlaceWait;      // joiner: paused waiting to be placed (real time)
 var bool bPausedByUs;
+var CoopExtMatch Match;   // also holds the game: choosing who plays, watching
 var string SavedPausedMessage;
 const PAUSER = "HP2Coop";
 
@@ -399,13 +400,13 @@ function PlaceBesidePartner(string sx, string sy, string sz, string syaw)
 // pause again after it, and only take back our own pause.
 function PauseTick()
 {
-    if (Waiting())
+    if (Waiting() || (Match != None && Match.Pauses()))
     {
         if (Mgr.Level.Pauser == "")
         {
             Mgr.Level.Pauser = PAUSER;
             if (!bPausedByUs)
-                Mgr.LogMsg("rejoin: game paused while waiting");
+                Mgr.LogMsg("game paused (partner away, or a duel / Quidditch)");
             bPausedByUs = true;
         }
         // our hint replaces the engine's "PRESS ESC TO EXIT"
@@ -423,7 +424,7 @@ function PauseTick()
             Mgr.Level.Pauser = "";
         if (Console() != None && SavedPausedMessage != "")
             Console().PausedMessage = SavedPausedMessage;
-        Mgr.LogMsg("rejoin: game goes on");
+        Mgr.LogMsg("game goes on");
     }
 }
 

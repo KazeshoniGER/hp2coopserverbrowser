@@ -132,6 +132,51 @@ function bool CutsceneHeld()
 function WakeForCapture();
 
 function OnSoloDeath();
+
+// ---- duels watched by the partner (HP2CoopExt) -------------------------------
+
+// No spells of our own (we watch the partner's duel).
+function bool BlockSpells()
+{
+    return false;
+}
+
+// Spells from the partner's figure may come into our world.
+function bool AllowPeerSpell()
+{
+    return true;
+}
+
+// A spell cast by someone else than our own figure (the duel opponent).
+function OtherSpell(baseSpell s, Actor by);
+
+// A spell bounced off by's shield.
+function SpellReflected(baseSpell s, Actor by);
+
+// A spell got its flight direction.
+function SpellAimed(baseSpell s);
+
+// A spell hit hit (its hit effects were just shown).
+function SpellHit(baseSpell s, Actor hit, vector loc);
+
+// True: this spell only shows what happens in the partner's game, it
+// touches nothing itself.
+function bool ShowOnlySpell(baseSpell s)
+{
+    return false;
+}
+
+// True: the partner's figure is not shown (it waits outside our duel).
+function bool HidePartner()
+{
+    return false;
+}
+
+// The wand a partner's spell is cast from (sets its size), or None.
+function baseWand RemoteSpellWand()
+{
+    return None;
+}
 function OnSaveBookTaken(SavePoint b);
 function OnLocalSave();
 
