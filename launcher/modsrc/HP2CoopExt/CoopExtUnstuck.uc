@@ -15,11 +15,13 @@ const UNSTUCK_MIN_DIST = 120.0;
 const UNSTUCK_COOLDOWN = 10.0;
 var vector SafeLoc[30];
 var rotator SafeRot[30];
+var string SafeHide[30];        // what the map's hide triggers showed there (see HideState)
 var int SafeCount, SafeNext, LastHealth;
 var float SafePollAt, LastHurtAt, SafeSentAt;
 var float UnstuckCooldown;    // seconds left; counts on in the (paused) menu too
 var vector PartnerSafeLoc;
 var rotator PartnerSafeRot;
+var string PartnerSafeHide;
 var string PartnerSafeMap;
 var byte PendingUnstuck;      // 1 = unstuck, 2 = to the partner
 var string UnstuckButtonText, ToFriendButtonText, UnstuckTipText, ToFriendTipText;
@@ -72,6 +74,9 @@ function bool PeerMessage(out string parts[24], int n)
             PartnerSafeLoc.Y = class'CoopManager'.static.PeerFloat(parts[5], 1000000);
             PartnerSafeLoc.Z = class'CoopManager'.static.PeerFloat(parts[6], 1000000);
             PartnerSafeRot.Yaw = int(parts[7]) & 65535;
+            PartnerSafeHide = "";
+            if (n >= 9 && ValidHideState(parts[8]))
+                PartnerSafeHide = parts[8];
             PartnerSafeMap = parts[3];
         }
     }
@@ -115,13 +120,82 @@ function SafeSpotTick()
         return;
     SafeLoc[SafeNext] = Mgr.Player.Location;
     SafeRot[SafeNext] = Mgr.Player.Rotation;
+    SafeHide[SafeNext] = HideState();
     SafeNext = (SafeNext + 1) % SAFE_SPOTS;
     SafeCount = Min(SafeCount + 1, SAFE_SPOTS);
     if (Mgr.bConnected && Mgr.Level.TimeSeconds - SafeSentAt >= 2.0)
     {
         SafeSentAt = Mgr.Level.TimeSeconds;
-        Mgr.SendPeer("SAFE|"$Mgr.MapName()$"|"$int(Mgr.Player.Location.X)$"|"$int(Mgr.Player.Location.Y)$"|"$int(Mgr.Player.Location.Z)$"|"$(Mgr.Player.Rotation.Yaw & 65535));
+        Mgr.SendPeer("SAFE|"$Mgr.MapName()$"|"$int(Mgr.Player.Location.X)$"|"$int(Mgr.Player.Location.Y)$"|"$int(Mgr.Player.Location.Z)$"|"$(Mgr.Player.Rotation.Yaw & 65535)$"|"$HideState());
     }
+}
+
+// The map's hide triggers show and hide parts of the level as one walks
+// through them (the Whomping Willow seen from the tunnel). A teleport
+// walks through none: the place we go to gets the state it had there.
+// One letter per hide trigger group (Event), in the level's actor order,
+// the same in both games: "1" hidden, "0" shown.
+function string HideState()
+{
+    local hideTrigger h;
+    local Actor a;
+    local string s, seen;
+
+    foreach Mgr.AllActors(class'hideTrigger', h)
+    {
+        if (h.Event == '' || InStr(seen, "|"$h.Event$"|") >= 0 || Len(s) >= 32)
+            continue;
+        seen = seen$"|"$h.Event$"|";
+        s = s$"0";
+        foreach Mgr.AllActors(class'Actor', a, h.Event)
+        {
+            if (a.bHidden)
+                s = Left(s, Len(s) - 1)$"1";
+            break;
+        }
+    }
+    return s;
+}
+
+function ApplyHideState(string s)
+{
+    local hideTrigger h;
+    local Actor a;
+    local string seen;
+    local int i;
+    local bool bHide;
+
+    if (s == "")
+        return;
+    foreach Mgr.AllActors(class'hideTrigger', h)
+    {
+        if (h.Event == '' || InStr(seen, "|"$h.Event$"|") >= 0)
+            continue;
+        seen = seen$"|"$h.Event$"|";
+        if (i >= Len(s))
+            return;
+        bHide = Mid(s, i, 1) == "1";
+        i++;
+        // as hideTrigger does it
+        foreach Mgr.AllActors(class'Actor', a, h.Event)
+        {
+            a.bHidden = bHide;
+            a.SetCollision(,, !bHide);
+        }
+    }
+}
+
+// From the partner: only "0" and "1", only as many groups as a map can have.
+static function bool ValidHideState(string s)
+{
+    local int i;
+
+    if (Len(s) > 32)
+        return false;
+    for (i = 0; i < Len(s); i++)
+        if (Mid(s, i, 1) != "0" && Mid(s, i, 1) != "1")
+            return false;
+    return true;
 }
 
 function bool MenuShowUnstuck()
@@ -232,6 +306,7 @@ function ToOwnSafeSpot()
             continue;
         if (PlaceAt(SafeLoc[k], SafeRot[k]))
         {
+            ApplyHideState(SafeHide[k]);
             Mgr.LogMsg("unstuck: back to a safe spot");
             Mgr.SendPeer("UNSTUCK|0|"$Mgr.MapName());
             return;
@@ -242,8 +317,15 @@ function ToOwnSafeSpot()
 
 function ToPartnerSpot()
 {
+    // their safe spot must be near their figure, else straight to the figure
+    if (VSize(PartnerSafeLoc - Mgr.RLoc) > 1500)
+    {
+        PartnerSafeLoc = Mgr.RLoc;
+        PartnerSafeRot = Mgr.RRot;
+    }
     if (PlaceAt(Mgr.SpotBeside(PartnerSafeLoc, PartnerSafeRot), PartnerSafeRot) || PlaceAt(PartnerSafeLoc, PartnerSafeRot))
     {
+        ApplyHideState(PartnerSafeHide);
         Mgr.LogMsg("unstuck: to "$Mgr.RemoteName);
         Mgr.SendPeer("UNSTUCK|1|"$Mgr.MapName());
         return;

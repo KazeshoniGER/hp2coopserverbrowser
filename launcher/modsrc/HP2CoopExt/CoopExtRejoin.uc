@@ -49,6 +49,8 @@ var config bool bAlone;          // host: plays on alone
 var config string LastName;      // the partner's name
 var config string RejoinId;      // joiner: this start from the shared save (the host loads it once)
 var config string LastReloadId;  // host: the joiner's start we loaded the shared save for
+var config int LastReloadAt;     // host: wall clock of that load
+const RELOAD_EVERY = 120;        // a partner cannot make us load again and again
 
 var float Away;           // seconds without data from the partner (real time)
 var int LastRecv;         // the manager's receive counter when we last looked
@@ -333,6 +335,14 @@ function ReloadForJoiner(string id)
     }
     if (!bAwaitPlaced)
         return;
+    // the last one was a moment ago: no load, they stand beside us as we are
+    if (default.LastReloadAt != 0 && !Mgr.WallPassed(default.LastReloadAt, RELOAD_EVERY))
+    {
+        Mgr.LogMsg("rejoin: "$Mgr.RemoteName$" came back again too soon: no load this time");
+        Mgr.SendPeer("RJRELOADED");
+        return;
+    }
+    default.LastReloadAt = Mgr.WallSeconds();
     default.LastReloadId = id;
     Keep();
     Mgr.LogMsg("rejoin: "$Mgr.RemoteName$" came back from the shared save: loading it here too");
@@ -518,6 +528,7 @@ function Keep()
     LastName = default.LastName;
     RejoinId = default.RejoinId;
     LastReloadId = default.LastReloadId;
+    LastReloadAt = default.LastReloadAt;
     SaveConfig();
 }
 

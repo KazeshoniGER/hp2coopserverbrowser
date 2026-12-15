@@ -313,7 +313,7 @@ index 838be1d..72e764a 100644
 +    bAlwaysTick=True
 +}
 diff --git a/a/CoopManager.uc b/b/CoopManager.uc
-index fde2c92..fd1992d 100644
+index fde2c92..96a76f2 100644
 --- a/a/CoopManager.uc
 +++ b/b/CoopManager.uc
 @@ -5,8 +5,8 @@
@@ -345,7 +345,7 @@ index fde2c92..fd1992d 100644
  const PING_RATE = 2.0;
  const HIDE_TIMEOUT = 3.0;
  const DROP_TIMEOUT = 10.0;
-@@ -34,6 +41,43 @@ var config string PlayerName;
+@@ -34,6 +41,44 @@ var config string PlayerName;
  var config bool bSessionActive;
  var config bool bWasHost;
  var config bool bShowDebug;
@@ -355,6 +355,7 @@ index fde2c92..fd1992d 100644
 +// HP2 Coop Launcher: chapter start. Applied once (then cleared): set the
 +// game state and spells, then reload the map so the level is screened for
 +// that state (CurrentGameState and the spell book are travel variables).
++var config string FollowMaps;     // launcher: the maps of our own Maps folder a partner may take us to
 +var config bool bLoopbackOnly;   // launcher: accept co-op packets only from 127.0.0.1
 +var config string StartGState;
 +var config string StartSpells;
@@ -389,7 +390,7 @@ index fde2c92..fd1992d 100644
  
  var harry Player;
  var CoopLink Link;
-@@ -44,6 +88,9 @@ var bool bIsHost;
+@@ -44,6 +89,9 @@ var bool bIsHost;
  var float LastRecvTime;
  var float SendAccum;
  var float HelloAccum;
@@ -399,7 +400,22 @@ index fde2c92..fd1992d 100644
  var float PingAccum;
  var float StatsAccum;
  var int RecvCount;
-@@ -65,40 +112,283 @@ var vector RLoc;
+@@ -57,6 +105,14 @@ var int DroppedEst;
+ 
+ var string LastAnnouncedMap;
+ var float JustTraveledUntil;
++var string PendingFollowMap;
++var float ReadyAt;             // level time when this map (or save) was ready   // a partner's map change, followed once the guard has passed
++var float SpellTokens;         // partner spells we still accept (refilled over time)
++var float SpellTokensAt;
++const FOLLOW_GUARD = 20.0;     // seconds on a map before a partner can take us on
++const SPELL_RATE = 8.0;
++const SPELL_BURST = 16.0;
++const SPELL_REACH = 1500.0;    // a partner's spell starts near their figure
+ var bool bApplyingRemote;
+ 
+ var string RemoteName;
+@@ -65,40 +121,283 @@ var vector RLoc;
  var rotator RRot;
  var vector RVel;
  var name RAnim;
@@ -576,8 +592,8 @@ index fde2c92..fd1992d 100644
 +    if (GetExt() == None)
 +        return 1.0;
 +    return Ext.WandScale(id);
- }
- 
++}
++
 +function bool ApplyChar(Actor A, string id, optional bool bForce)
 +{
 +    if (GetExt() == None)
@@ -626,8 +642,8 @@ index fde2c92..fd1992d 100644
 +        Puppet.CharId = RemoteChar;
 +    if (Puppet != None && ApplyChar(Puppet, RemoteChar))
 +        Puppet.ClearSpineChan();
-+}
-+
+ }
+ 
 +// Technical messages: log only.
  function LogMsg(coerce string msg)
  {
@@ -686,7 +702,7 @@ index fde2c92..fd1992d 100644
  }
  
  static function int StrSplit(coerce string Text, string delim, out string parts[24])
-@@ -140,7 +430,8 @@ function string CurrentMapFile()
+@@ -140,7 +439,8 @@ function string CurrentMapFile()
  {
      local string s;
      s = Caps(Level.GetURLMap());
@@ -696,10 +712,11 @@ index fde2c92..fd1992d 100644
          s = MapName();
      return StrReplace(s, ".UNR", "");
  }
-@@ -152,6 +443,10 @@ function string CurrentMapFile()
+@@ -152,6 +452,11 @@ function string CurrentMapFile()
  function OnPlayerReady()
  {
      LogMsg("ready on map "$MapName());
++    ReadyAt = Level.TimeSeconds;
 +    ResetSituation();
 +    bRelinkLocal = true;
 +    ApplyLocalCharacter();
@@ -707,7 +724,7 @@ index fde2c92..fd1992d 100644
      JustTraveledUntil = Level.TimeSeconds + TRAVEL_GUARD;
      if (bSessionActive)
      {
-@@ -163,10 +458,37 @@ function OnPlayerReady()
+@@ -163,10 +468,37 @@ function OnPlayerReady()
      }
      else
      {
@@ -746,7 +763,7 @@ index fde2c92..fd1992d 100644
  function Host(optional int port)
  {
      if (port == 0)
-@@ -177,6 +499,7 @@ function Host(optional int port)
+@@ -177,6 +509,7 @@ function Host(optional int port)
      Link.Init(Self);
      bIsHost = true;
      bConnected = false;
@@ -754,7 +771,7 @@ index fde2c92..fd1992d 100644
      ResetStats();
  
      if (Link.StartHost(port))
-@@ -204,6 +527,7 @@ function ConnectTo(string ip, optional int port)
+@@ -204,6 +537,7 @@ function ConnectTo(string ip, optional int port)
      Link.Init(Self);
      bIsHost = false;
      bConnected = false;
@@ -762,7 +779,7 @@ index fde2c92..fd1992d 100644
      HelloAccum = 0.0;
      ResetStats();
  
-@@ -230,7 +554,7 @@ function DisconnectNow()
+@@ -230,7 +564,7 @@ function DisconnectNow()
      bSessionActive = false;
      SaveConfig();
      DisconnectLink();
@@ -771,7 +788,7 @@ index fde2c92..fd1992d 100644
  }
  
  function DisconnectLink()
-@@ -241,6 +565,7 @@ function DisconnectLink()
+@@ -241,6 +575,7 @@ function DisconnectLink()
          Link = None;
      }
      bConnected = false;
@@ -779,7 +796,7 @@ index fde2c92..fd1992d 100644
      HidePuppet();
  }
  
-@@ -259,20 +584,20 @@ function PrintStatus()
+@@ -259,20 +594,20 @@ function PrintStatus()
  {
      if (Link == None)
      {
@@ -804,7 +821,7 @@ index fde2c92..fd1992d 100644
  }
  
  // ---------------------------------------------------------------------------
-@@ -284,6 +609,15 @@ function OnPeerFound(string addr)
+@@ -284,6 +619,15 @@ function OnPeerFound(string addr)
      LogMsg("incoming player from "$addr);
  }
  
@@ -820,7 +837,7 @@ index fde2c92..fd1992d 100644
  function OnPacket(string Text)
  {
      local string parts[24];
-@@ -297,7 +631,24 @@ function OnPacket(string Text)
+@@ -297,7 +641,24 @@ function OnPacket(string Text)
      if (n < 3)
          return;
      if ((parts[0] $ "|" $ parts[1]) != PROTO)
@@ -845,7 +862,7 @@ index fde2c92..fd1992d 100644
  
      LastRecvTime = Level.TimeSeconds;
      RecvCount++;
-@@ -305,22 +656,30 @@ function OnPacket(string Text)
+@@ -305,22 +666,30 @@ function OnPacket(string Text)
      if (parts[2] == "HELLO")
      {
          if (n >= 4)
@@ -883,7 +900,7 @@ index fde2c92..fd1992d 100644
          }
      }
      else if (parts[2] == "PING")
-@@ -353,25 +712,35 @@ function OnPacket(string Text)
+@@ -353,25 +722,35 @@ function OnPacket(string Text)
              LogMsg("player state stream started");
          }
          RemoteMap = parts[3];
@@ -929,7 +946,7 @@ index fde2c92..fd1992d 100644
              bRChanLoop = (int(parts[17]) != 0);
          }
          UpdatePuppet();
-@@ -385,24 +754,24 @@ function OnPacket(string Text)
+@@ -385,24 +764,24 @@ function OnPacket(string Text)
      {
          if (n < 14)
              return;
@@ -964,7 +981,7 @@ index fde2c92..fd1992d 100644
          ApplyRemotePickup(parts[3], parts[4], sloc);
      }
      else if (parts[2] == "LTRIG")
-@@ -413,20 +782,104 @@ function OnPacket(string Text)
+@@ -413,34 +792,158 @@ function OnPacket(string Text)
      else if (parts[2] == "BYE")
      {
          LogMsg(RemoteName$" left the game");
@@ -1032,6 +1049,21 @@ index fde2c92..fd1992d 100644
 +}
 +
 +// Numbers from the peer: no NaN/infinity, limited range.
++// Wall-clock seconds (local time; survives loading a level or save).
++function int WallSeconds()
++{
++    return ((Level.Day * 24 + Level.Hour) * 60 + Level.Minute) * 60 + Level.Second;
++}
++
++// At least secs since then (a clock going back counts as passed).
++function bool WallPassed(int since, int secs)
++{
++    local int d;
++
++    d = WallSeconds() - since;
++    return d < 0 || d >= secs;
++}
++
 +static function float PeerFloat(string s, float lim)
 +{
 +    local float f;
@@ -1069,25 +1101,74 @@ index fde2c92..fd1992d 100644
 +    if (!SafeMapName(peerMap))
          return;
      if (Caps(peerMap) == Caps(CurrentMapFile()))
++    {
++        PendingFollowMap = "";
++        return;
++    }
++    // only maps of our own game the launcher listed (no start or menu map)
++    if (InStr(","$Caps(FollowMaps)$",", ","$Caps(peerMap)$",") < 0)
++    {
++        LogMsg("ignoring map "$peerMap$" from "$RemoteName$" (not one of ours)");
++        return;
++    }
++    // at most one map change per FOLLOW_GUARD: a partner cannot throw us
++    // from map to map (followed later, see FollowTick)
++    if (Level.TimeSeconds - ReadyAt < FOLLOW_GUARD)
++    {
++        PendingFollowMap = peerMap;
          return;
-@@ -437,6 +890,7 @@ function FollowPeerMap(string peerMap)
++    }
+     // Anti ping-pong: right after our own travel the host keeps his map.
+     if (bIsHost && Level.TimeSeconds < JustTraveledUntil)
+     {
+         DebugLog("ignoring MAP "$peerMap$" (just traveled, host priority)");
          return;
      }
++    PendingFollowMap = "";
      LogMsg("following "$RemoteName$" to map "$peerMap);
 +    ShowMsg(MsgFollowing, RemoteName, peerMap);
      if (Player != None)
          Player.LoadLevel(peerMap$".unr");
  }
-@@ -482,7 +936,7 @@ function ApplyRemoteSpell(string clsPath, vector loc, rotator rrot, float charge
+ 
++// A partner's map change that came too early on this map.
++function FollowTick()
++{
++    if (PendingFollowMap != "" && bConnected && Level.TimeSeconds - ReadyAt >= FOLLOW_GUARD)
++        FollowPeerMap(PendingFollowMap);
++}
++
+ // ---------------------------------------------------------------------------
+ // World state sync (spells / pickups / lumos triggers)
+ // ---------------------------------------------------------------------------
+@@ -482,7 +985,16 @@ function ApplyRemoteSpell(string clsPath, vector loc, rotator rrot, float charge
      local Actor t;
      local Actor own;
  
 -    if (Player == None)
-+    if (Player == None || !SafeClassPath(clsPath))
++    if (Player == None || !SafeClassPath(clsPath) || RemoteMap != MapName())
++        return;
++    // at most SPELL_RATE a second (a flood would bring our game down)
++    SpellTokens = FMin(SPELL_BURST, SpellTokens + (Level.TimeSeconds - SpellTokensAt) * SPELL_RATE);
++    SpellTokensAt = Level.TimeSeconds;
++    if (SpellTokens < 1)
++        return;
++    SpellTokens -= 1;
++    // only from near the partner's figure
++    if (VSize(loc - RLoc) > SPELL_REACH)
          return;
      c = class<baseSpell>(DynamicLoadObject(clsPath, class'Class'));
      if (c == None)
-@@ -533,7 +987,9 @@ function ApplyRemotePickup(string aname, string clsPath, vector loc)
+@@ -491,6 +1003,8 @@ function ApplyRemoteSpell(string clsPath, vector loc, rotator rrot, float charge
+         return;
+     }
+     t = FindActorByName(targetName);
++    if (t == Player)   // never aimed at our own figure
++        t = None;
+     own = Player;
+     if (Puppet != None && !Puppet.bHidden)
+         own = Puppet;
+@@ -533,7 +1047,9 @@ function ApplyRemotePickup(string aname, string clsPath, vector loc)
      else
      {
          // fallback: nearest pickup-able prop of the same class at that spot
@@ -1098,7 +1179,7 @@ index fde2c92..fd1992d 100644
          best = None;
          bestd = 300.0;
          foreach RadiusActors(class'HProp', p, 300.0, loc)
-@@ -575,6 +1031,7 @@ function ApplyRemoteLumosTrig(string trigName)
+@@ -575,6 +1091,7 @@ function ApplyRemoteLumosTrig(string trigName)
      if (t == None || t.bFirstEventSent)
          return;
      LogMsg("lumos secret "$trigName$" activated by peer");
@@ -1106,7 +1187,7 @@ index fde2c92..fd1992d 100644
      bApplyingRemote = true;
      t.bFirstEventSent = true;
      t.TriggerEvent(t.Event, t, None);
-@@ -600,6 +1057,7 @@ function UpdatePuppet()
+@@ -600,6 +1117,7 @@ function UpdatePuppet()
              LogMsg("failed to spawn puppet!");
              return;
          }
@@ -1114,7 +1195,7 @@ index fde2c92..fd1992d 100644
          if (Player != None)
          {
              Puppet.SetOwner(Player);
-@@ -607,11 +1065,175 @@ function UpdatePuppet()
+@@ -607,11 +1125,175 @@ function UpdatePuppet()
          }
          else
              Puppet.PlaceFirstTime(RLoc, RRot, RLoc, RRot);
@@ -1290,7 +1371,7 @@ index fde2c92..fd1992d 100644
  }
  
  function HidePuppet()
-@@ -626,17 +1248,50 @@ function HidePuppet()
+@@ -626,17 +1308,52 @@ function HidePuppet()
  
  event Tick(float dt)
  {
@@ -1332,6 +1413,8 @@ index fde2c92..fd1992d 100644
          return;
  
 -    if (!bIsHost && !bConnected)
++    FollowTick();
++
 +    if (!bIsHost && !bHelloDone)
      {
          HelloAccum += dt;
@@ -1344,7 +1427,7 @@ index fde2c92..fd1992d 100644
          }
      }
  
-@@ -691,7 +1346,9 @@ event Tick(float dt)
+@@ -691,7 +1408,9 @@ event Tick(float dt)
          if (Level.TimeSeconds - LastRecvTime > DROP_TIMEOUT)
          {
              LogMsg("connection to "$RemoteName$" timed out");
@@ -1354,7 +1437,7 @@ index fde2c92..fd1992d 100644
              HidePuppet();
              if (!bIsHost)
                  HelloAccum = 0.0;
-@@ -739,7 +1396,10 @@ function SendState()
+@@ -739,7 +1458,10 @@ function SendState()
          $"|"$Player.Health
          $"|"$chanAnim
          $"|"$chanRate
@@ -1366,7 +1449,7 @@ index fde2c92..fd1992d 100644
  
      Link.SendTo(s);
      SentCount++;
-@@ -757,15 +1417,20 @@ function OnPreTravel()
+@@ -757,15 +1479,20 @@ function OnPreTravel()
  
  event Destroyed()
  {

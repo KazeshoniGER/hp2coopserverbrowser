@@ -152,3 +152,19 @@ func TestConfiguredLanguage(t *testing.T) {
 		}
 	}
 }
+
+func TestFollowMaps(t *testing.T) {
+	dir := t.TempDir()
+	maps := filepath.Join(dir, "Maps")
+	if err := os.MkdirAll(maps, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []string{"Adv1Willow.unr", "Entry.unr", "startup.unr", "bad name.unr", "notes.txt", "Ch1Rictusempra.unr"} {
+		if err := os.WriteFile(filepath.Join(maps, n), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := followMaps(dir); got != "ADV1WILLOW,CH1RICTUSEMPRA" {
+		t.Fatalf("followMaps = %q", got)
+	}
+}

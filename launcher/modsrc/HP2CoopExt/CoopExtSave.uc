@@ -10,6 +10,10 @@ class CoopExtSave extends Object;
 var CoopManager Mgr;
 var CoopExtCutscene Cut;
 var bool bSavePending;        // make a save as soon as it is safe
+var config int LastPeerDeath;  // wall clock of the last partner death we loaded for (kept across the load)
+var float LastPeerSave;
+const PEER_DEATH_EVERY = 30;   // a partner cannot make us load again and again
+const PEER_SAVE_EVERY = 5.0;
 
 function Init(CoopManager m, CoopExtCutscene c)
 {
@@ -23,7 +27,8 @@ function Init(CoopManager m, CoopExtCutscene c)
 // have none yet).
 function LevelReset()
 {
-    bSavePending = true;
+    // a level start is saved for both; a loaded save is that place already
+    bSavePending = InStr(Caps(Mgr.Level.GetURLMap()), ".USA") < 0;
     Mgr.bSaveFromPeer = false;
 }
 
@@ -33,8 +38,11 @@ function bool PeerMessage(out string parts[24], int n)
     if (parts[2] == "DEATH")
     {
         // the partner died for real (boss fight): load the save as well
-        if (n >= 4 && parts[3] == Mgr.MapName() && Mgr.Player != None && !Mgr.InCutscene())
+        if (n >= 4 && parts[3] == Mgr.MapName() && Mgr.Player != None && !Mgr.InCutscene()
+            && Mgr.WallPassed(LastPeerDeath, PEER_DEATH_EVERY))
         {
+            LastPeerDeath = Mgr.WallSeconds();
+            SaveConfig();
             Mgr.LogMsg(Mgr.RemoteName$" died: loading the last save");
             Mgr.Player.CoopSoloDeath(false);
         }
@@ -47,8 +55,11 @@ function bool PeerMessage(out string parts[24], int n)
     }
     else if (parts[2] == "SAVE")
     {
-        if (n >= 4 && parts[3] == Mgr.MapName())
+        if (n >= 4 && parts[3] == Mgr.MapName() && (LastPeerSave == 0 || Mgr.Level.TimeSeconds - LastPeerSave >= PEER_SAVE_EVERY))
+        {
+            LastPeerSave = Mgr.Level.TimeSeconds;
             bSavePending = true;
+        }
     }
     else
         return false;

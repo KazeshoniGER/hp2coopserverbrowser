@@ -47,6 +47,7 @@ var config string RemoteCharacter;
 // HP2 Coop Launcher: chapter start. Applied once (then cleared): set the
 // game state and spells, then reload the map so the level is screened for
 // that state (CurrentGameState and the spell book are travel variables).
+var config string FollowMaps;     // launcher: the maps of our own Maps folder a partner may take us to
 var config bool bLoopbackOnly;   // launcher: accept co-op packets only from 127.0.0.1
 var config string StartGState;
 var config string StartSpells;
@@ -104,6 +105,14 @@ var int DroppedEst;
 
 var string LastAnnouncedMap;
 var float JustTraveledUntil;
+var string PendingFollowMap;
+var float ReadyAt;             // level time when this map (or save) was ready   // a partner's map change, followed once the guard has passed
+var float SpellTokens;         // partner spells we still accept (refilled over time)
+var float SpellTokensAt;
+const FOLLOW_GUARD = 20.0;     // seconds on a map before a partner can take us on
+const SPELL_RATE = 8.0;
+const SPELL_BURST = 16.0;
+const SPELL_REACH = 1500.0;    // a partner's spell starts near their figure
 var bool bApplyingRemote;
 
 var string RemoteName;
@@ -443,6 +452,7 @@ function string CurrentMapFile()
 function OnPlayerReady()
 {
     LogMsg("ready on map "$MapName());
+    ReadyAt = Level.TimeSeconds;
     ResetSituation();
     bRelinkLocal = true;
     ApplyLocalCharacter();
@@ -846,6 +856,21 @@ static function string CleanName(string s)
 }
 
 // Numbers from the peer: no NaN/infinity, limited range.
+// Wall-clock seconds (local time; survives loading a level or save).
+function int WallSeconds()
+{
+    return ((Level.Day * 24 + Level.Hour) * 60 + Level.Minute) * 60 + Level.Second;
+}
+
+// At least secs since then (a clock going back counts as passed).
+function bool WallPassed(int since, int secs)
+{
+    local int d;
+
+    d = WallSeconds() - since;
+    return d < 0 || d >= secs;
+}
+
 static function float PeerFloat(string s, float lim)
 {
     local float f;
@@ -882,17 +907,41 @@ function FollowPeerMap(string peerMap)
     if (!SafeMapName(peerMap))
         return;
     if (Caps(peerMap) == Caps(CurrentMapFile()))
+    {
+        PendingFollowMap = "";
         return;
+    }
+    // only maps of our own game the launcher listed (no start or menu map)
+    if (InStr(","$Caps(FollowMaps)$",", ","$Caps(peerMap)$",") < 0)
+    {
+        LogMsg("ignoring map "$peerMap$" from "$RemoteName$" (not one of ours)");
+        return;
+    }
+    // at most one map change per FOLLOW_GUARD: a partner cannot throw us
+    // from map to map (followed later, see FollowTick)
+    if (Level.TimeSeconds - ReadyAt < FOLLOW_GUARD)
+    {
+        PendingFollowMap = peerMap;
+        return;
+    }
     // Anti ping-pong: right after our own travel the host keeps his map.
     if (bIsHost && Level.TimeSeconds < JustTraveledUntil)
     {
         DebugLog("ignoring MAP "$peerMap$" (just traveled, host priority)");
         return;
     }
+    PendingFollowMap = "";
     LogMsg("following "$RemoteName$" to map "$peerMap);
     ShowMsg(MsgFollowing, RemoteName, peerMap);
     if (Player != None)
         Player.LoadLevel(peerMap$".unr");
+}
+
+// A partner's map change that came too early on this map.
+function FollowTick()
+{
+    if (PendingFollowMap != "" && bConnected && Level.TimeSeconds - ReadyAt >= FOLLOW_GUARD)
+        FollowPeerMap(PendingFollowMap);
 }
 
 // ---------------------------------------------------------------------------
@@ -936,7 +985,16 @@ function ApplyRemoteSpell(string clsPath, vector loc, rotator rrot, float charge
     local Actor t;
     local Actor own;
 
-    if (Player == None || !SafeClassPath(clsPath))
+    if (Player == None || !SafeClassPath(clsPath) || RemoteMap != MapName())
+        return;
+    // at most SPELL_RATE a second (a flood would bring our game down)
+    SpellTokens = FMin(SPELL_BURST, SpellTokens + (Level.TimeSeconds - SpellTokensAt) * SPELL_RATE);
+    SpellTokensAt = Level.TimeSeconds;
+    if (SpellTokens < 1)
+        return;
+    SpellTokens -= 1;
+    // only from near the partner's figure
+    if (VSize(loc - RLoc) > SPELL_REACH)
         return;
     c = class<baseSpell>(DynamicLoadObject(clsPath, class'Class'));
     if (c == None)
@@ -945,6 +1003,8 @@ function ApplyRemoteSpell(string clsPath, vector loc, rotator rrot, float charge
         return;
     }
     t = FindActorByName(targetName);
+    if (t == Player)   // never aimed at our own figure
+        t = None;
     own = Player;
     if (Puppet != None && !Puppet.bHidden)
         own = Puppet;
@@ -1284,6 +1344,8 @@ event Tick(float dt)
 
     if (Link == None || Player == None)
         return;
+
+    FollowTick();
 
     if (!bIsHost && !bHelloDone)
     {

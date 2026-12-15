@@ -91,6 +91,31 @@ type coopIni struct {
 	StartSpells string
 	Lang        string // launcher language; decides the game and mod text language
 	NoRevive    bool   // host switched reviving with a spell off
+	// FollowMaps: the maps of our own Maps folder the partner may take us
+	// to (comma list, caps); the mod follows no other map.
+	FollowMaps string
+}
+
+// followMaps lists the maps in the game's Maps folder a partner may take
+// us to: plain names only, not the engine's start and menu maps.
+func followMaps(gamePath string) string {
+	entries, err := os.ReadDir(filepath.Join(gamePath, "Maps"))
+	if err != nil {
+		return ""
+	}
+	var names []string
+	for _, e := range entries {
+		n, ok := strings.CutSuffix(e.Name(), ".unr")
+		if !ok || e.IsDir() || !mapNameRe.MatchString(n) {
+			continue
+		}
+		switch strings.ToUpper(n) {
+		case "ENTRY", "STARTUP":
+			continue
+		}
+		names = append(names, strings.ToUpper(n))
+	}
+	return strings.Join(names, ",")
 }
 
 func boolStr(b bool) string {
@@ -104,8 +129,8 @@ func writeCoopIni(path string, c coopIni) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	content := fmt.Sprintf("[HGame.CoopManager]\r\nLastHost=%s\r\nLastPort=%d\r\nPlayerName=%s\r\nbSessionActive=%s\r\nbWasHost=%s\r\nbShowDebug=False\r\nCharacter=%s\r\nRemoteCharacter=%s\r\nStartGState=%s\r\nStartSpells=%s\r\nbLoopbackOnly=True\r\nbAllowRevive=%s\r\n[HP2CoopExt.CoopExtRejoin]\r\nStartPartner=%s\r\n[HP2CoopExt.CoopExtHud]\r\nNativeFont=%s\r\n",
-		c.Host, c.Port, c.PlayerName, boolStr(!c.Solo), boolStr(c.WasHost), c.Character, c.PeerCharacter, c.StartGState, c.StartSpells, boolStr(!c.NoRevive), cleanName(c.PeerName, 20), nativeFont[c.Lang])
+	content := fmt.Sprintf("[HGame.CoopManager]\r\nLastHost=%s\r\nLastPort=%d\r\nPlayerName=%s\r\nbSessionActive=%s\r\nbWasHost=%s\r\nbShowDebug=False\r\nCharacter=%s\r\nRemoteCharacter=%s\r\nStartGState=%s\r\nStartSpells=%s\r\nbLoopbackOnly=True\r\nbAllowRevive=%s\r\nFollowMaps=%s\r\n[HP2CoopExt.CoopExtRejoin]\r\nStartPartner=%s\r\n[HP2CoopExt.CoopExtHud]\r\nNativeFont=%s\r\n",
+		c.Host, c.Port, c.PlayerName, boolStr(!c.Solo), boolStr(c.WasHost), c.Character, c.PeerCharacter, c.StartGState, c.StartSpells, boolStr(!c.NoRevive), c.FollowMaps, cleanName(c.PeerName, 20), nativeFont[c.Lang])
 	return writeGameFile(path, content)
 }
 

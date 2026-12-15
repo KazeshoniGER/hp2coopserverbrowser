@@ -967,7 +967,8 @@ func (a *App) launchGame(r *room) error {
 	}
 	var err error
 	a.mu.Lock()
-	ini := coopIni{PlayerName: s.PlayerName, Character: r.myChar, PeerCharacter: r.peerChar, PeerName: r.peerName, WasHost: r.isHost, Lang: s.Language, NoRevive: r.noRevive}
+	ini := coopIni{PlayerName: s.PlayerName, Character: r.myChar, PeerCharacter: r.peerChar, PeerName: r.peerName, WasHost: r.isHost, Lang: s.Language, NoRevive: r.noRevive,
+		FollowMaps: followMaps(s.GamePath)}
 	var startProblem *Msg
 	ini.Map, ini.StartGState, ini.StartSpells, startProblem = roomStart(s.GamePath, r.start, r.peerPK)
 	fromShared := startProblem == nil && strings.HasPrefix(r.start, "save:")
