@@ -2,6 +2,8 @@
 
 Lobby browser and online connection for the co-op mode of **Harry Potter and the Chamber of Secrets (PC, 2002)**.
 
+> Unofficial, non-commercial fan project, not affiliated with EA or Warner Bros. You need your own copy of the game; no game files are included. See [Legal notice](#legal-notice).
+
 Start it → pick your name → **Solo**, **Host game** or **Join game** → play together.
 No port forwarding, no IP addresses to share, no router settings.
 
@@ -41,7 +43,9 @@ PS: Please do not share any binaries or executables related to the editor/engine
 
 ### 3. HP2 Coop Launcher
 
-1. Download `HP2Coop.exe` from the **Downloads of this repository**. Do not download it from anywhere else, see [Security](#security).
+There is no ready-made download yet: the first release follows once the connection runs through a relay (so players no longer see each other's IP address). Until then, build `HP2Coop.exe` yourself from this repository (see [Building](#building), about a minute with Go installed). Never run an `HP2Coop.exe` someone sends you, see [Security](#security).
+
+1. Build `HP2Coop.exe` (`.\build.ps1`, the result is in `dist`).
 2. Put it into your game folder, next to the `System` folder.
 3. Run `HP2Coop.exe`.
 
@@ -70,7 +74,7 @@ If the game is in `Program Files`, start the launcher once as administrator, so 
 
 Both players need the same launcher version: the mod speaks its own protocol version, and a partner with another version gets a message instead of silent errors.
 
-Windows may show a SmartScreen warning on first start because the file has no paid code signature. Check the checksum (see below), then click "More info → Run anyway".
+Windows may show a SmartScreen warning on first start because the file has no paid code signature. If you built it yourself or checked the checksum (see [Security](#security)), click "More info → Run anyway".
 
 ---
 
@@ -163,11 +167,11 @@ Goal: playing with strangers must not put anyone at risk.
 
 - **The other player sees your IP address.** Every direct PC-to-PC connection works this way, as in many other online games. If you don't want that, use password-protected lobbies and only play with people you know.
 - The game (2002) and the co-op mod process the other player's game data. The launcher limits this data, but it cannot rule out bugs in the game or the mod itself.
-- **Only download `HP2Coop.exe` from this repository** and compare the SHA-256 checksum (`HP2Coop.exe.sha256`):
+- **Build `HP2Coop.exe` yourself from this repository** (see [Building](#building)). Once there are releases, only download it from the Downloads of this repository and compare the SHA-256 checksum (`HP2Coop.exe.sha256`):
   ```powershell
   Get-FileHash .\HP2Coop.exe -Algorithm SHA256
   ```
-  Or build the exe yourself from source (see below). Never run exe files someone sends you in a chat.
+  Never run exe files someone sends you in a chat.
 
 Please do not post security issues publicly. Report them to the repository owner directly.
 
@@ -241,4 +245,15 @@ launcher/
 - **Die4Ever** for the [unrealscript-injector](https://github.com/Die4Ever/unrealscript-injector) whose `injects` mechanism `modbuild.go` follows.
 - Draconia Malfoy is generated on your PC by `launcher/draconia.go`; Harry's skeleton, Draco's head and Hermione's hands come from your own game files. The other characters' animation sets are made on your PC from Harry's (`launcher/retarget.go`).
 
-Harry Potter is a trademark of Warner Bros. This project is not affiliated with EA or Warner Bros. No game files are distributed.
+## Legal notice
+
+This is an unofficial, non-commercial fan project, made as a hobby for the community. It is not affiliated with, endorsed, sponsored or approved by Electronic Arts, KnowWonder, Warner Bros. Entertainment, J.K. Rowling or Wizarding World Digital.
+
+- HARRY POTTER characters, names and related indicia are © & ™ Warner Bros. Entertainment Inc. *Harry Potter and the Chamber of Secrets* (PC, 2002) is © Electronic Arts Inc. All other trademarks belong to their owners. The names of the game and its characters are used here only to say what the project works with.
+- **You need your own, legally obtained copy of the game.** The project does not replace a purchase and does not work without one.
+- **No game files are included or distributed**: no maps, models, textures, sounds, music, texts or compiled game packages. Everything the co-op mode needs from the game (character models, animations, the compiled `HGame.u`) is made on your own PC from your own copy. Saved games are never sent between players.
+- The game's script sources come from a third-party project ([HP2UScriptDecompile](https://github.com/metallicafan212/HP2UScriptDecompile)); the launcher downloads them on your PC and does not host them.
+- **Nothing is sold.** The launcher is free; there are no payments, ads, donations, paid features or in-game purchases, and the project does not earn money in any other way.
+- The launcher does not bypass or change any copy protection or license check of the game; the game's own files stay untouched.
+
+If you hold rights in any of this and want something changed or removed, please contact the repository owner; we will respond promptly.
