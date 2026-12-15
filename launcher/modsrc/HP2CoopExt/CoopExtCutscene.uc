@@ -227,6 +227,15 @@ function bool HoldCutscene(CutScene c)
 
     if (bCutPlayNow || c.bPlaying || (c.bPlayOnce && c.nPlayedCount > 0))
         return false;
+    // a new co-op game: hold it until the partner has joined
+    if (FirstJoinPending() && Mgr.Player != None)
+    {
+        if (BarrierCut == None)
+            StartBarrier(c, true);
+        else if (c != BarrierCut)
+            DeferredCut = c;
+        return true;
+    }
     if (!Mgr.bConnected || Mgr.Link == None || Mgr.Player == None)
         return false;
     bLoading = c.bLevelLoadStarts || Mgr.Level.TimeSeconds < Mgr.JustTraveledUntil;
@@ -390,7 +399,8 @@ function BarrierTick()
     }
     if (!Mgr.bConnected || Mgr.Link == None)
     {
-        BarrierCut_PlayAlone("partner gone");
+        if (!FirstJoinPending())
+            BarrierCut_PlayAlone("partner gone");
         return;
     }
     if (BarrierGoAt > 0)
@@ -456,9 +466,34 @@ function BarrierCut_PlayAlone(string why)
 }
 
 // We watch this cutscene without the partner: skipping needs no vote.
+// Also when the partner already waits for us at another cutscene (we are
+// behind them): they do not watch this one and cannot vote.
 function bool PlayingAlone()
 {
-    return AloneCut != None && AloneCut.bPlaying;
+    local CutScene c;
+
+    if (AloneCut != None && AloneCut.bPlaying)
+        return true;
+    if (!PartnerWaiting())
+        return false;
+    foreach Mgr.AllActors(class'CutScene', c)
+        if (c.bPlaying && !(string(c.Name) ~= PartnerWaitCut))
+            return true;
+    return false;
+}
+
+function bool FirstJoinPending()
+{
+    return CoopExtMain(Mgr.Ext) != None && CoopExtMain(Mgr.Ext).Rejoin != None
+        && CoopExtMain(Mgr.Ext).Rejoin.AwaitingFirstJoin();
+}
+
+// ... and the partner has seen it (or is past it already).
+function bool PartnerSawIt()
+{
+    if (AloneCut != None && AloneCut.bPlaying)
+        return bAloneSeen;
+    return PlayingAlone();
 }
 
 function CutScene FindCut(string cutName)

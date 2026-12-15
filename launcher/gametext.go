@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -20,8 +19,8 @@ import (
 // them. Placeholders: {name} (partner name), {n} (vote count), {map} (map
 // name); the mod fills them in, names last, so a name can never add
 // placeholders.
-// The game reads these files as Windows-1252: Polish is written without its
-// special letters, they would show as "?".
+// Written as Windows-1252 (Polish without its special letters: the game's
+// fonts lack them), Chinese as UTF-16 with a Windows font (nativeFont).
 var gameTextKeys = []string{
 	"SkipVoteText", "SkipHintText",
 	"MsgWaiting", "MsgConnected", "MsgLost", "MsgDisconnected",
@@ -31,12 +30,18 @@ var gameTextKeys = []string{
 	"UnstuckButtonText", "ToFriendButtonText", "UnstuckTipText", "ToFriendTipText", "MsgUnstuckNone", "MsgUnstuckBlocked", "MsgPartnerUnstuck", "MsgPartnerToYou", "MsgUnstuckWait", "CooldownInfoText",
 	"MsgVersion",
 	"RejoinWaitText", "RejoinReconnectText", "AloneButtonText", "AloneTipText", "MsgPlayingAlone",
-	"CutAloneText", "CutSeenText", "RejoinBackText",
+	"CutAloneText", "CutSeenText", "RejoinBackText", "FirstJoinText",
 }
+
+// nativeFont: a Windows font for languages whose letters the game's own
+// fonts lack. The mod draws with it (CoopExtHud.NativeFont); their text
+// files are written as UTF-16.
+var nativeFont = map[string]string{"zh": "Microsoft YaHei"}
 
 var gameTexts = map[string]map[string]string{
 	"en": {
 		"RejoinBackText": "{name} is back and rejoining - the game goes on in a moment",
+		"FirstJoinText":  "Waiting for {name} - the game starts as soon as {name} has joined",
 		"CutAloneText":   "Only you are watching this cutscene - Skip works right away, without a vote", "CutSeenText": "{name} has already seen this cutscene - Skip works right away, without a vote",
 		"RejoinWaitText": "{name} lost the connection. Wait for them to rejoin, or play on alone? (Play on alone: ESC menu)", "RejoinReconnectText": "Connection to {name} lost - it is being rebuilt ...", "AloneButtonText": "Play on alone", "AloneTipText": "Stop waiting for {name}: they can no longer rejoin this game", "MsgPlayingAlone": "You play on alone",
 		"CutWaitSelfText":    "Waiting for {name} - the cutscene starts when {name} reaches this spot too",
@@ -57,6 +62,7 @@ var gameTexts = map[string]map[string]string{
 	},
 	"de": {
 		"RejoinBackText": "{name} ist zurück und steigt wieder ein - gleich geht es weiter",
+		"FirstJoinText":  "Warte auf {name} - das Spiel beginnt, sobald {name} beigetreten ist",
 		"CutAloneText":   "Nur du siehst diese Zwischensequenz - Überspringen geht sofort, ohne Abstimmung", "CutSeenText": "{name} kennt diese Zwischensequenz schon - Überspringen geht sofort, ohne Abstimmung",
 		"RejoinWaitText": "{name} hat die Verbindung verloren. Auf den Wiedereinstieg warten oder allein weiterspielen? (Allein weiterspielen: ESC-Menü)", "RejoinReconnectText": "Verbindung zu {name} unterbrochen - sie wird neu aufgebaut ...", "AloneButtonText": "Allein weiterspielen", "AloneTipText": "Nicht mehr auf {name} warten: Ein Wiedereinstieg ist dann nicht mehr möglich", "MsgPlayingAlone": "Du spielst allein weiter",
 		"CutWaitSelfText":    "Warte auf {name} - die Zwischensequenz startet, sobald {name} auch hier ist",
@@ -77,6 +83,7 @@ var gameTexts = map[string]map[string]string{
 	},
 	"fr": {
 		"RejoinBackText": "{name} est de retour et rejoint la partie - ça reprend dans un instant",
+		"FirstJoinText":  "En attente de {name} - la partie commence dès que {name} t'a rejoint",
 		"CutAloneText":   "Tu es seul à regarder cette cinématique - Passer fonctionne tout de suite, sans vote", "CutSeenText": "{name} a déjà vu cette cinématique - Passer fonctionne tout de suite, sans vote",
 		"RejoinWaitText": "{name} a perdu la connexion. Attendre son retour ou continuer seul ? (Continuer seul : menu Échap)", "RejoinReconnectText": "Connexion avec {name} interrompue - rétablissement en cours ...", "AloneButtonText": "Continuer seul", "AloneTipText": "Ne plus attendre {name} : il ne pourra plus rejoindre cette partie", "MsgPlayingAlone": "Tu continues seul",
 		"CutWaitSelfText":    "En attente de {name} - la cinématique commence quand {name} arrive ici aussi",
@@ -97,6 +104,7 @@ var gameTexts = map[string]map[string]string{
 	},
 	"es": {
 		"RejoinBackText": "{name} ha vuelto y se está uniendo - la partida sigue en un momento",
+		"FirstJoinText":  "Esperando a {name} - la partida empieza en cuanto {name} se una",
 		"CutAloneText":   "Solo tú ves esta escena - Saltar funciona al momento, sin votación", "CutSeenText": "{name} ya ha visto esta escena - Saltar funciona al momento, sin votación",
 		"RejoinWaitText": "{name} ha perdido la conexión. ¿Esperar a que vuelva o seguir jugando solo? (Seguir jugando solo: menú Esc)", "RejoinReconnectText": "Conexión con {name} perdida - se está restableciendo ...", "AloneButtonText": "Seguir jugando solo", "AloneTipText": "Dejar de esperar a {name}: ya no podrá volver a esta partida", "MsgPlayingAlone": "Sigues jugando solo",
 		"CutWaitSelfText":    "Esperando a {name} - la cinemática empieza cuando {name} llegue aquí también",
@@ -117,6 +125,7 @@ var gameTexts = map[string]map[string]string{
 	},
 	"it": {
 		"RejoinBackText": "{name} è di nuovo qui e sta rientrando - si riprende tra un attimo",
+		"FirstJoinText":  "In attesa di {name} - la partita inizia appena {name} si unisce",
 		"CutAloneText":   "Solo tu stai guardando questa scena - Salta funziona subito, senza voto", "CutSeenText": "{name} ha già visto questa scena - Salta funziona subito, senza voto",
 		"RejoinWaitText": "{name} ha perso la connessione. Aspettare che rientri o continuare da solo? (Continua da solo: menu Esc)", "RejoinReconnectText": "Connessione con {name} interrotta - la sto ristabilendo ...", "AloneButtonText": "Continua da solo", "AloneTipText": "Non aspettare più {name}: non potrà più rientrare in questa partita", "MsgPlayingAlone": "Continui da solo",
 		"CutWaitSelfText":    "In attesa di {name} - la scena inizia quando anche {name} arriva qui",
@@ -137,6 +146,7 @@ var gameTexts = map[string]map[string]string{
 	},
 	"pl": {
 		"RejoinBackText": "{name} jest z powrotem i dolacza - gra zaraz ruszy dalej",
+		"FirstJoinText":  "Czekam na {name} - gra zacznie sie, gdy {name} dolaczy",
 		"CutAloneText":   "Tylko ty ogladasz te scenke - Pomin dziala od razu, bez glosowania", "CutSeenText": "{name} widzial juz te scenke - Pomin dziala od razu, bez glosowania",
 		"RejoinWaitText": "{name} utracil polaczenie. Czekac na jego powrot czy grac dalej samemu? (Graj dalej sam: menu Esc)", "RejoinReconnectText": "Polaczenie z {name} przerwane - trwa ponowne laczenie ...", "AloneButtonText": "Graj dalej sam", "AloneTipText": "Nie czekaj juz na {name}: nie bedzie mogl wrocic do tej gry", "MsgPlayingAlone": "Grasz dalej sam",
 		"CutWaitSelfText":    "Czekasz na {name} - scenka zacznie sie, gdy {name} tez tu dotrze",
@@ -157,6 +167,7 @@ var gameTexts = map[string]map[string]string{
 	},
 	"pt": {
 		"RejoinBackText": "{name} voltou e está entrando de novo - o jogo continua em instantes",
+		"FirstJoinText":  "Esperando {name} - o jogo começa assim que {name} entrar",
 		"CutAloneText":   "Só você está vendo esta cena - Pular funciona na hora, sem votação", "CutSeenText": "{name} já viu esta cena - Pular funciona na hora, sem votação",
 		"RejoinWaitText": "{name} perdeu a conexão. Esperar a volta dele ou continuar jogando sozinho? (Continuar jogando sozinho: menu Esc)", "RejoinReconnectText": "Conexão com {name} perdida - ela está sendo restabelecida ...", "AloneButtonText": "Continuar jogando sozinho", "AloneTipText": "Parar de esperar por {name}: ele não poderá mais voltar para esta partida", "MsgPlayingAlone": "Você continua jogando sozinho",
 		"CutWaitSelfText":    "Esperando {name} - a cena começa quando {name} também chegar aqui",
@@ -177,6 +188,7 @@ var gameTexts = map[string]map[string]string{
 	},
 	"nl": {
 		"RejoinBackText": "{name} is terug en doet weer mee - het spel gaat zo verder",
+		"FirstJoinText":  "Wachten op {name} - het spel begint zodra {name} meedoet",
 		"CutAloneText":   "Alleen jij kijkt naar deze tussenscène - Overslaan werkt meteen, zonder stemming", "CutSeenText": "{name} heeft deze tussenscène al gezien - Overslaan werkt meteen, zonder stemming",
 		"RejoinWaitText": "{name} is de verbinding kwijt. Wachten tot {name} terugkomt of alleen verder spelen? (Alleen verder spelen: Esc-menu)", "RejoinReconnectText": "Verbinding met {name} verbroken - er wordt opnieuw verbonden ...", "AloneButtonText": "Alleen verder spelen", "AloneTipText": "Niet meer op {name} wachten: {name} kan dan niet meer deelnemen aan dit spel", "MsgPlayingAlone": "Je speelt alleen verder",
 		"CutWaitSelfText":    "Wachten op {name} - de tussenscène start zodra {name} ook hier is",
@@ -194,6 +206,50 @@ var gameTexts = map[string]map[string]string{
 		"MsgUnstuckWait":   "nog {n} s",
 		"CooldownInfoText": "afkoeltijd {n} s",
 		"MsgVersion":       "Je partner heeft een andere versie van HP2 Coop - jullie hebben dezelfde nodig",
+	},
+	"zh": {
+		"SkipVoteText":        "{name} 想跳过这段过场动画（{n}/2）",
+		"SkipHintText":        "按“跳过”表示同意",
+		"MsgWaiting":          "正在等待你的搭档……",
+		"MsgConnected":        "已与 {name} 连接",
+		"MsgLost":             "与 {name} 的连接已断开",
+		"MsgDisconnected":     "合作模式已断开",
+		"MsgFollowing":        "正在跟随 {name} 前往 {map}",
+		"MsgLumos":            "{name} 发现了一个荧光闪烁秘密",
+		"MsgPartnerHere":      "{name} 来了",
+		"MsgPortFailed":       "无法建立合作连接",
+		"MsgLeft":             "{name} 离开了游戏",
+		"DownSelfText":        "你昏迷了 - {name} 可以用咒语复活你",
+		"DownPartnerText":     "{name} 昏迷了 - 用魔杖对准 {name}，按住咒语后松开",
+		"ReviveText":          "正在复活 {name}…… {n}%",
+		"MsgRevivedYou":       "{name} 复活了你",
+		"MsgYouRevived":       "你复活了 {name}",
+		"MsgBothDown":         "两人都昏迷了 - 正在读取最近的存档",
+		"DownSelfWaitText":    "你昏迷了 - 下一段过场动画时你会起身",
+		"DownPartnerWaitText": "{name} 昏迷了，直到下一段过场动画",
+		"ReviveReadyText":     "松开即可复活 {name}",
+		"CutWaitSelfText":     "正在等待 {name} - {name} 也到达这里后过场动画才开始",
+		"CutWaitPartnerText":  "{name} 在等你一起看下一段过场动画 - 去找 {name}",
+		"UnstuckButtonText":   "脱困",
+		"ToFriendButtonText":  "去找 {name}",
+		"UnstuckTipText":      "回到几秒前你安全站立的位置",
+		"ToFriendTipText":     "传送到 {name} 身边",
+		"MsgUnstuckNone":      "没有找到安全的位置",
+		"MsgUnstuckBlocked":   "现在无法使用",
+		"MsgPartnerUnstuck":   "{name} 使用了脱困",
+		"MsgPartnerToYou":     "{name} 传送到了你身边",
+		"MsgUnstuckWait":      "还需 {n} 秒",
+		"CooldownInfoText":    "冷却时间 {n} 秒",
+		"MsgVersion":          "你的搭档使用的 HP2 Coop 版本不同 - 双方需要相同的版本",
+		"RejoinWaitText":      "{name} 断开了连接。要等待对方重新加入，还是独自继续？（独自继续：ESC 菜单）",
+		"RejoinReconnectText": "与 {name} 的连接中断 - 正在重新建立……",
+		"AloneButtonText":     "独自继续",
+		"AloneTipText":        "不再等待 {name}：对方将无法再加入这局游戏",
+		"MsgPlayingAlone":     "你在独自继续游玩",
+		"CutAloneText":        "只有你在观看这段过场动画 - 可直接跳过，无需投票",
+		"CutSeenText":         "{name} 已经看过这段过场动画 - 可直接跳过，无需投票",
+		"RejoinBackText":      "{name} 回来了，正在重新加入 - 游戏马上继续",
+		"FirstJoinText":       "正在等待 {name} - {name} 加入后游戏即开始",
 	},
 }
 
@@ -265,7 +321,7 @@ func removeOldTextFiles(sysDir string) {
 			continue
 		}
 		b, err := os.ReadFile(f)
-		if err == nil && bytes.HasPrefix(b, []byte(gameTextMarker)) {
+		if err == nil && strings.HasPrefix(gameFileText(b), gameTextMarker) {
 			_ = os.Remove(f)
 		}
 	}
@@ -278,11 +334,11 @@ func writeOwnTextFile(path, content string) error {
 	case errors.Is(err, fs.ErrNotExist):
 	case err != nil:
 		return err
-	case !bytes.HasPrefix(old, []byte(gameTextMarker)):
+	case !strings.HasPrefix(gameFileText(old), gameTextMarker):
 		log.Println("not overwriting", path, "- it was not written by the launcher")
 		return nil
 	}
-	return writeWin1252(path, content)
+	return writeGameFile(path, content)
 }
 
 // validLangExt: an Unreal language extension such as "int" or "ger"; it is

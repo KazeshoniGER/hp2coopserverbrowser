@@ -818,6 +818,16 @@ static function bool SafeMapName(string s)
 
 // Name from the peer: shown in messages and the HUD only; keep it short and
 // free of control characters.
+// HP2 Coop Launcher: also sent by HP2CoopExt while our game is paused
+// waiting for the partner's first join.
+function SendHello()
+{
+    if (Link == None || bIsHost || bHelloDone)
+        return;
+    Link.SendTo(PROTO$"|HELLO|"$PlayerName$"|"$MyChar());
+    DebugLog("sent HELLO");
+}
+
 static function string CleanName(string s)
 {
     local int i, c;
@@ -1280,8 +1290,7 @@ event Tick(float dt)
         if (HelloAccum >= HELLO_RATE)
         {
             HelloAccum = 0.0;
-            Link.SendTo(PROTO$"|HELLO|"$PlayerName$"|"$MyChar());
-            DebugLog("sent HELLO");
+            SendHello();
         }
     }
 

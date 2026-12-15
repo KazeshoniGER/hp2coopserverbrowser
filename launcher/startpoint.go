@@ -16,6 +16,8 @@ import (
 //                   (GState010 ... GState170). The game starts on its
 //                   chapter transition map, which leads into the right level.
 //   "map:<name>"    a custom map from the Maps folder (not an original map)
+//   "save:<map>:<t>" the last shared save (sharedsave.go); each player loads
+//                   their own copy, checked against the partner and time
 //
 // The guest receives the host's choice as text and checks it the same way;
 // a map name is only ever looked up inside the guest's own Maps folder.
@@ -113,6 +115,9 @@ func validStartSyntax(id string) bool {
 		return n >= 0
 	case strings.HasPrefix(id, "map:"):
 		return mapNameRe.MatchString(id[4:])
+	case strings.HasPrefix(id, "save:"):
+		_, _, ok := parseSaveStart(id)
+		return ok
 	}
 	return false
 }
@@ -143,4 +148,35 @@ func resolveStart(gameRoot, id string) (mapFile, gstate, spells string, ok bool)
 		return name + ".unr", "", "", true
 	}
 	return defaultMap, "", "", true
+}
+
+// lobbyStartOptions: the start points of a co-op lobby (with the last
+// shared save, if there is one).
+func lobbyStartOptions(gameRoot string) []StartOption {
+	opts := startOptions(gameRoot)
+	if id := sharedStartID(); id != "" {
+		opts = append([]StartOption{opts[0], {ID: id}}, opts[1:]...)
+	}
+	return opts
+}
+
+// roomStart resolves a lobby's start point for this player. problem is set
+// when it cannot be started here (missing custom map, shared saves that do
+// not belong together).
+func roomStart(gameRoot, id, partnerPK string) (mapFile, gstate, spells string, problem *Msg) {
+	if strings.HasPrefix(id, "save:") {
+		m, ok := matchSharedSave(id, partnerPK)
+		if !ok {
+			return defaultMap, "", "", M("err.saveMismatch")
+		}
+		if _, err := os.Stat(filepath.Join(gameRoot, "Maps", m+".unr")); err != nil {
+			return defaultMap, "", "", M("err.mapMissing", "map", m)
+		}
+		return m + ".unr", "LOADSAVE", "", nil
+	}
+	mapFile, gstate, spells, ok := resolveStart(gameRoot, id)
+	if !ok {
+		return mapFile, gstate, spells, M("err.mapMissing", "map", strings.TrimPrefix(id, "map:"))
+	}
+	return mapFile, gstate, spells, nil
 }

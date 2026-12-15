@@ -4,9 +4,15 @@
 // name, the unconscious / revive / cutscene hints and the skip vote.
 //================================================================================
 
-class CoopExtHud extends Object;
+class CoopExtHud extends Object
+  config(HP2Coop);
 
 var HPHud Hud;
+// From the launcher: a Windows font for languages the game's own fonts
+// cannot show (Chinese). Empty: the game's fonts.
+var config string NativeFont;
+var Font NativeBig, NativeMed, NativeSmall, NativeTiny;
+var baseConsole FontConsole;   // the console whose fonts we set
 var Texture BoltBorder, BoltInside;
 
 // Our messages ("... revived you", "Connected with ...") in the middle of
@@ -49,9 +55,36 @@ function Font CoopFont(Canvas Canvas)
     con = baseConsole(PlayerPawn(Hud.Owner).Player.Console);
     if (con == None)
         return None;
+    UseNativeFont(con);
     if (Canvas.SizeX <= 640)
         return con.LocalMedFont;
     return con.LocalBigFont;
+}
+
+// With NativeFont set, the console's text fonts become that Windows font
+// (as the game does for its own Asian versions), so our texts and the menu
+// tooltips can show every letter. Once per console; on failure the game's
+// fonts stay.
+function UseNativeFont(baseConsole con)
+{
+    if (NativeFont == "" || con == FontConsole)
+        return;
+    FontConsole = con;
+    NativeBig = con.CreateNativeFont(NativeFont, 24);
+    NativeMed = con.CreateNativeFont(NativeFont, 18);
+    NativeSmall = con.CreateNativeFont(NativeFont, 14);
+    NativeTiny = con.CreateNativeFont(NativeFont, 12);
+    if (NativeBig == None || NativeMed == None || NativeSmall == None || NativeTiny == None)
+    {
+        log("[HP2Coop] font "$NativeFont$" not available, keeping the game's fonts");
+        return;
+    }
+    con.LocalBigFont = NativeBig;
+    con.LocalMedFont = NativeMed;
+    con.LocalSmallFont = NativeSmall;
+    con.LocalTinyFont = NativeTiny;
+    con.LocalIconMessageFont = NativeBig;
+    log("[HP2Coop] using font "$NativeFont);
 }
 
 function DrawCoopName(Canvas Canvas, string nm, float x, float yMid, Font f)
@@ -157,7 +190,7 @@ function DrawSkipVote(Canvas Canvas, CoopManager mgr)
     // only we watch this one: skipping needs no vote
     if (cs != None && cs.PlayingAlone())
     {
-        if (cs.bAloneSeen)
+        if (cs.PartnerSawIt())
             s = cs.CutSeenText;
         else
             s = cs.CutAloneText;

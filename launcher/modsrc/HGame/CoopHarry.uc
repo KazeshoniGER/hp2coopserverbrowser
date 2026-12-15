@@ -253,6 +253,10 @@ function SaveGame()
     if (coop != None && !coop.bSaveFromPeer)
         coop.OnLocalSave();
     Super.SaveGame();
+    // HP2 Coop Launcher: the launcher keeps a copy of every shared save
+    // (start point "last shared save")
+    if (coop != None && coop.bConnected)
+        coop.SendLauncher("SAVED|"$coop.MapName());
 }
 
 // HP2 Coop Launcher: the game is paused while waiting for a partner who

@@ -714,6 +714,9 @@ func (a *App) onCtl(r *room, m CtlMsg) {
 		}
 	case "startpoint":
 		if !r.isHost && validStartSyntax(m.Text) {
+			if r.start != m.Text {
+				r.myReady = false // the host waits for us to confirm again
+			}
 			r.start = m.Text
 		}
 	case "revive":
@@ -774,6 +777,16 @@ func (a *App) SetReady(ready bool) error {
 		a.mu.Unlock()
 		return nil
 	}
+	if ready && !r.isHost {
+		start := r.start
+		if start == "" {
+			start = "new"
+		}
+		if _, _, _, p := roomStart(a.settings.Get().GamePath, start, r.peerPK); p != nil {
+			a.mu.Unlock()
+			return UIError{p}
+		}
+	}
 	r.myReady = ready
 	peer := r.peer
 	a.mu.Unlock()
@@ -787,7 +800,7 @@ func (a *App) SetReady(ready bool) error {
 func (a *App) SetStartPoint(id string) error {
 	gameRoot := a.settings.Get().GamePath
 	valid := false
-	for _, o := range startOptions(gameRoot) {
+	for _, o := range lobbyStartOptions(gameRoot) {
 		if o.ID == id {
 			valid = true
 		}
@@ -800,6 +813,10 @@ func (a *App) SetStartPoint(id string) error {
 	if r == nil || !r.isHost || a.mode != "lobby" || r.inGame {
 		a.mu.Unlock()
 		return nil
+	}
+	if r.start != id {
+		// the guest checks the new start point and confirms again
+		r.peerReady = false
 	}
 	r.start = id
 	peer := r.peer
@@ -948,13 +965,15 @@ func (a *App) launchGame(r *room) error {
 	}
 	var err error
 	a.mu.Lock()
-	ini := coopIni{PlayerName: s.PlayerName, Character: r.myChar, PeerCharacter: r.peerChar, WasHost: r.isHost, Lang: s.Language, NoRevive: r.noRevive}
-	var startOK bool
-	ini.Map, ini.StartGState, ini.StartSpells, startOK = resolveStart(s.GamePath, r.start)
+	ini := coopIni{PlayerName: s.PlayerName, Character: r.myChar, PeerCharacter: r.peerChar, PeerName: r.peerName, WasHost: r.isHost, Lang: s.Language, NoRevive: r.noRevive}
+	var startProblem *Msg
+	ini.Map, ini.StartGState, ini.StartSpells, startProblem = roomStart(s.GamePath, r.start, r.peerPK)
+	fromShared := startProblem == nil && strings.HasPrefix(r.start, "save:")
 	if r.rejoin {
 		// back into a running game: on the host's map, from our last shared
 		// save (the mod loads it); the host's progress comes with the map
-		ini.Map, ini.StartGState, ini.StartSpells, startOK = defaultMap, "", "", true
+		ini.Map, ini.StartGState, ini.StartSpells, startProblem = defaultMap, "", "", nil
+		fromShared = false
 		if r.rejoinMap != "" {
 			if _, e := os.Stat(filepath.Join(s.GamePath, "Maps", r.rejoinMap+".unr")); e == nil {
 				ini.Map = r.rejoinMap + ".unr"
@@ -971,8 +990,15 @@ func (a *App) launchGame(r *room) error {
 	if r.isHost {
 		player = "P1"
 	}
-	if !startOK {
-		err = E("err.mapMissing", "map", strings.TrimPrefix(r.start, "map:"))
+	if startProblem == nil && fromShared {
+		// our own copy of the last shared save into our save slot
+		if e := restoreSharedSave(player); e != nil {
+			log.Println("shared save: restore failed:", e)
+			startProblem = M("err.saveMismatch")
+		}
+	}
+	if startProblem != nil {
+		err = UIError{startProblem}
 	} else {
 		if r.isHost {
 			ini.Host, ini.Port = "0.0.0.0", hostGamePort
@@ -1161,25 +1187,26 @@ type UIState struct {
 }
 
 type UIRoom struct {
-	Name      string        `json:"name"`
-	IsHost    bool          `json:"isHost"`
-	Locked    bool          `json:"locked"`
-	Connected bool          `json:"connected"`
-	InGame    bool          `json:"inGame"`
-	Players   []Player      `json:"players"`
-	MyChar    string        `json:"myChar"`
-	MyReady   bool          `json:"myReady"`
-	AllReady  bool          `json:"allReady"`
-	Chat      []ChatLine    `json:"chat"`
-	Start     string        `json:"start"`
-	Starts    []StartOption `json:"starts,omitempty"` // host only
-	StartOK   bool          `json:"startOk"`          // the map exists here
-	Revive    bool          `json:"revive"`           // reviving with a spell allowed
-	Started   bool          `json:"started"`          // a game of this session runs
-	Lost      bool          `json:"lost"`             // the link broke during the game
-	Alone     bool          `json:"alone"`            // host plays on alone
-	Relaunch  bool          `json:"relaunch"`         // joiner: our game is gone, can start it again
-	PeerName  string        `json:"peerName"`
+	Name         string        `json:"name"`
+	IsHost       bool          `json:"isHost"`
+	Locked       bool          `json:"locked"`
+	Connected    bool          `json:"connected"`
+	InGame       bool          `json:"inGame"`
+	Players      []Player      `json:"players"`
+	MyChar       string        `json:"myChar"`
+	MyReady      bool          `json:"myReady"`
+	AllReady     bool          `json:"allReady"`
+	Chat         []ChatLine    `json:"chat"`
+	Start        string        `json:"start"`
+	Starts       []StartOption `json:"starts,omitempty"`       // host only
+	StartOK      bool          `json:"startOk"`                // the start point can be started here
+	StartProblem *Msg          `json:"startProblem,omitempty"` // why not
+	Revive       bool          `json:"revive"`                 // reviving with a spell allowed
+	Started      bool          `json:"started"`                // a game of this session runs
+	Lost         bool          `json:"lost"`                   // the link broke during the game
+	Alone        bool          `json:"alone"`                  // host plays on alone
+	Relaunch     bool          `json:"relaunch"`               // joiner: our game is gone, can start it again
+	PeerName     string        `json:"peerName"`
 }
 
 func (a *App) State() UIState {
@@ -1216,9 +1243,10 @@ func (a *App) State() UIState {
 		if ur.Start == "" {
 			ur.Start = "new"
 		}
-		_, _, _, ur.StartOK = resolveStart(s.GamePath, ur.Start)
+		_, _, _, ur.StartProblem = roomStart(s.GamePath, ur.Start, r.peerPK)
+		ur.StartOK = ur.StartProblem == nil
 		if r.isHost {
-			ur.Starts = startOptions(s.GamePath)
+			ur.Starts = lobbyStartOptions(s.GamePath)
 		}
 		me := Player{Name: s.PlayerName, Character: r.myChar, IsHost: r.isHost, IsYou: true, Ready: r.myReady}
 		other := Player{Name: r.peerName, Character: r.peerChar, IsHost: !r.isHost, Ready: r.peerReady}

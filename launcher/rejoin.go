@@ -8,6 +8,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -185,6 +186,10 @@ func (a *App) PlayAlone() error {
 
 // onLocalGame handles a launcher message from our own game.
 func (a *App) onLocalGame(r *room, cmd string) {
+	if m, ok := strings.CutPrefix(cmd, "SAVED|"); ok { // a shared save was made
+		a.keepSharedSave(r, m)
+		return
+	}
 	switch cmd {
 	case "SOLO": // ESC menu: play on alone
 		a.mu.Lock()

@@ -178,6 +178,20 @@ function bool IsReviveCast()
 
 function bool ShowMessage(string s)
 {
+    // The co-op mod's "waiting for your partner", "connected with ..." and
+    // "... is here" come at every level start: our waiting hint says the
+    // first (with the name), and the others only matter after a drop-out
+    // (Rejoin shows "connected with ..." once at the first contact).
+    if (Mgr.bSessionActive && (s == Mgr.MsgWaiting
+        || s == Mgr.StrReplace(Mgr.MsgConnected, "{name}", Mgr.RemoteName)
+        || s == Mgr.StrReplace(Mgr.MsgPartnerHere, "{name}", Mgr.RemoteName)))
+        return true;
+    return ShowAlways(s);
+}
+
+// A message in the middle of the screen, never filtered.
+function bool ShowAlways(string s)
+{
     if (HudParts == None)
         HudParts = new class'CoopExtHud';
     HudParts.AddMessage(s, Mgr.Level.TimeSeconds);

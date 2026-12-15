@@ -21,24 +21,32 @@
 // may skip them) and is placed beside the host; the host stays paused until
 // then (RJOK), so neither plays on without the other. The joiner's game is
 // paused too between their cutscenes and the placing: both go on together.
+// The same when both start from the last shared save (launcher start point
+// "save"): the host waits paused until the joiner stands beside them.
 // "L|..." are messages between this game and its own launcher.
 //================================================================================
 
-class CoopExtRejoin extends Object;
+class CoopExtRejoin extends Object
+  config(HP2Coop);
 
 const HINT_AFTER = 12.0;   // seconds without the partner (a level change takes a few)
 const FREEZE_AFTER = 1.5;  // seconds of silence from a partner who was here on this level
 const ALIVE_EVERY = 0.5;   // sign of life while our game is paused
 const HERE_REPEATS = 180;  // about 3 minutes (the joiner may watch cutscenes first)
 const BACK_WAIT_MAX = 180.0; // host: stays paused at most this long for the joiner's placing
+const FIRST_WAIT_MAX = 180.0; // a new co-op game waits at most this long for the partner's first join
+const HELLO_EVERY = 0.5;
 
 var CoopManager Mgr;
 
 // Across levels: class defaults live as long as the game runs.
-var bool bWasConnected;   // the partner was connected in this game
-var bool bLeft;           // the partner is gone for good
-var bool bAlone;          // host: plays on alone
-var string LastName;      // the partner's name
+// Kept in HP2Coop.ini: our package is loaded again after each level
+// change (its defaults would start over); the launcher writes the file
+// fresh at every game start, so they start empty with a new game.
+var config bool bWasConnected;   // the partner was connected in this game
+var config bool bLeft;           // the partner is gone for good
+var config bool bAlone;          // host: plays on alone
+var config string LastName;      // the partner's name
 
 var float Away;           // seconds without data from the partner (real time)
 var int LastRecv;         // the manager's receive counter when we last looked
@@ -56,6 +64,10 @@ var bool bPausedByUs;
 var string SavedPausedMessage;
 const PAUSER = "HP2Coop";
 
+var config string StartPartner; // from the launcher: shown before the partner has joined
+var float FirstWait;       // real time waited for the partner's first join
+var float HelloIn;
+var string FirstJoinText;
 var string WaitHostText, WaitGuestText, WaitShortText, WaitBackText, AloneButtonText, AloneTipText, MsgAlone;
 
 function Init(CoopManager m)
@@ -65,6 +77,7 @@ function Init(CoopManager m)
     WaitGuestText = Mgr.Text("RejoinReconnectText");
     WaitShortText = Mgr.Text("MsgWaiting");
     WaitBackText = Mgr.Text("RejoinBackText");
+    FirstJoinText = Mgr.Text("FirstJoinText");
     AloneButtonText = Mgr.Text("AloneButtonText");
     AloneTipText = Mgr.Text("AloneTipText");
     MsgAlone = Mgr.Text("MsgPlayingAlone");
@@ -81,7 +94,27 @@ function LevelReset()
 function Tick(float dt)
 {
     if (Mgr.bConnected && Mgr.RemoteName != "")
-        default.LastName = Mgr.RemoteName;
+    {
+        if (default.LastName != Mgr.RemoteName)
+        {
+            default.LastName = Mgr.RemoteName;
+            Keep();
+        }
+    }
+    // waiting for the partner's first join: keep knocking (our game is
+    // paused, so the manager's own handshake stands still)
+    if (AwaitingFirstJoin())
+    {
+        FirstWait += dt;
+        HelloIn -= dt;
+        if (HelloIn <= 0)
+        {
+            HelloIn = HELLO_EVERY;
+            Mgr.SendHello();
+        }
+        if (FirstWait >= FIRST_WAIT_MAX)
+            Mgr.LogMsg("rejoin: the partner did not join in time, going on");
+    }
     // our game is paused: its normal sending stands still
     if (Mgr.Level.Pauser != "" && default.bWasConnected)
     {
@@ -96,6 +129,11 @@ function Tick(float dt)
     {
         // data from the partner
         LastRecv = Mgr.RecvCount;
+        // the first contact since our game started (new game or rejoin),
+        // or back after a drop-out: "connected with ..." once, on both sides
+        if ((bWasLost || (!default.bWasConnected && Mgr.bSessionActive))
+            && CoopExtMain(Mgr.Ext) != None)
+            CoopExtMain(Mgr.Ext).ShowAlways(Mgr.StrReplace(Mgr.MsgConnected, "{name}", PartnerName()));
         // back after a wait: tell them where we are (host)
         if (bWasLost && Mgr.bIsHost)
         {
@@ -109,8 +147,12 @@ function Tick(float dt)
         bWasLost = false;
         bLauncherAway = false;
         bSeenHere = true;
-        default.bWasConnected = true;
-        default.bLeft = false;
+        if (!default.bWasConnected || default.bLeft)
+        {
+            default.bWasConnected = true;
+            default.bLeft = false;
+            Keep();
+        }
         Away = 0;
     }
     else if (default.bWasConnected)
@@ -124,12 +166,25 @@ function Tick(float dt)
             bRejoinPending = false;
         }
     }
+    // host, started from the last shared save: once the joiner is here,
+    // tell them where we are and wait for them (as after a drop-out)
+    if (Mgr.bIsHost && Mgr.bRejoinPlace && Mgr.bConnected && AwaitingPlace())
+    {
+        Mgr.LogMsg("rejoin: started from the shared save, waiting for "$Mgr.RemoteName$" to stand beside us");
+        Mgr.bRejoinPlace = false;
+        Mgr.SaveConfig();
+        bRejoinPending = true;
+        bAwaitPlaced = true;
+        BackFor = 0;
+        HereSent = 0;
+        HereIn = 0;
+    }
     if (AwaitingPlace())
     {
         PlaceWait += dt;
         if (PlaceWait > BACK_WAIT_MAX)
         {
-            Mgr.LogMsg("rejoin: the host did not tell us their place, going on");
+            Mgr.LogMsg("rejoin: the partner did not come in time, going on");
             Mgr.bRejoinPlace = false;
             Mgr.SaveConfig();
         }
@@ -168,6 +223,7 @@ function bool PeerMessage(out string parts[24], int n)
         if (n >= 4 && parts[3] == "GONE")
         {
             default.bLeft = true;
+            Keep();
             bRejoinPending = false;
         }
         else if (n >= 4 && parts[3] == "AWAY" && default.bWasConnected)
@@ -180,6 +236,7 @@ function bool PeerMessage(out string parts[24], int n)
     if (parts[2] == "BYE")
     {
         default.bLeft = true;
+        Keep();
         bRejoinPending = false;
         return true;
     }
@@ -284,9 +341,15 @@ function HPConsole Console()
 // The partner is away, or back but not yet beside us (the game is paused).
 function bool Waiting()
 {
-    if (!default.bWasConnected || default.bLeft || default.bAlone)
+    if (default.bLeft || default.bAlone)
         return false;
-    if (bAwaitPlaced || AwaitingPlace())
+    if (AwaitingFirstJoin())
+        return true;
+    if (AwaitingPlace())
+        return true;
+    if (!default.bWasConnected)
+        return false;
+    if (bAwaitPlaced)
         return true;
     if (bLauncherAway || Away >= HINT_AFTER)
         return true;
@@ -294,12 +357,24 @@ function bool Waiting()
     return bSeenHere && Away >= FREEZE_AFTER;
 }
 
-// Joiner: our game was started again; after our cutscenes we wait (paused)
-// until the host tells us their place.
+// Our game was started from a save to continue with the partner (joiner:
+// back from a drop-out, or both: start point "last shared save"). After
+// our cutscenes we wait (paused): the joiner until the host tells them
+// their place, the host until the joiner is here.
 function bool AwaitingPlace()
 {
-    return !Mgr.bIsHost && Mgr.bRejoinPlace && !Mgr.bChapterReload
-        && Mgr.Player != None && !Mgr.InCutscene() && Mgr.bConnected;
+    if (!Mgr.bRejoinPlace || Mgr.bChapterReload || Mgr.bRejoinLoad || Mgr.Player == None || Mgr.InCutscene())
+        return false;
+    return Mgr.bIsHost || Mgr.bConnected;
+}
+
+// A new co-op game: nothing happens until the partner has joined for the
+// first time (no cutscene, no enemy), so both start together. Their
+// handshake arrives while we are paused (CoopLink ticks on).
+function bool AwaitingFirstJoin()
+{
+    return Mgr.bSessionActive && !default.bWasConnected && !default.bLeft && !default.bAlone
+        && FirstWait < FIRST_WAIT_MAX;
 }
 
 // Long enough to be a drop-out (not a level change or a short gap).
@@ -312,6 +387,8 @@ function string HintText()
 {
     if (!Waiting())
         return "";
+    if (AwaitingFirstJoin())
+        return FirstJoinText;
     if (bAwaitPlaced)
         return WaitBackText;
     if (!Lost())
@@ -323,13 +400,15 @@ function string HintText()
 
 function string PartnerName()
 {
+    if (default.LastName == "")
+        return class'CoopManager'.static.CleanName(StartPartner);
     return default.LastName;
 }
 
 // ESC menu button (host only, while waiting).
 function bool MenuShowAlone()
 {
-    return Mgr.bIsHost && Lost();
+    return Mgr.bIsHost && (Lost() || AwaitingPlace() || AwaitingFirstJoin());
 }
 
 function string AloneTip()
@@ -337,9 +416,20 @@ function string AloneTip()
     return class'CoopManager'.static.StrReplace(AloneTipText, "{name}", default.LastName);
 }
 
+// Write the session state to HP2Coop.ini (see the config vars).
+function Keep()
+{
+    bWasConnected = default.bWasConnected;
+    bLeft = default.bLeft;
+    bAlone = default.bAlone;
+    LastName = default.LastName;
+    SaveConfig();
+}
+
 function PlayAlone()
 {
     default.bAlone = true;
+    Keep();
     bRejoinPending = false;
     Mgr.SendLauncher("SOLO");
     Mgr.ShowMsg(MsgAlone);

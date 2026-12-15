@@ -87,6 +87,8 @@ Windows may show a SmartScreen warning on first start because the file has no pa
 
 **Start point (host):** *New game* (Privet Drive), *Chapter 1–10*, or a custom map from your `Maps` folder. A chapter start sets the game's chapter state and gives the spells learned before it, useful to continue after a disconnect. Custom maps must be in both players' `Maps` folders.
 
+**Last shared save (host):** after every shared save the launcher keeps a copy of it, with the level, the time and the partner. When you host again with the same partner (also after the host's game crashed, or the next day), *Last shared save* starts both games there: each player loads their own copy, the host waits paused until the guest stands beside them, and then both go on. The launcher checks that both copies belong together (same level, same partner, saved within 10 minutes of each other); otherwise the guest cannot get ready and the lobby says why.
+
 **In the game:** the partner's health is shown as a smaller lightning bolt row below your own, with their name.
 
 Each launcher starts exactly **one** game. **Keep the launcher window open while playing.** It carries the connection.
@@ -96,7 +98,7 @@ Each launcher starts exactly **one** game. **Keep the launcher window open while
 - If the guest's game closes or crashes, the host's game pauses at once (enemies, boss fights, everything) and asks: wait for the guest, or *Play on alone* (ESC menu).
 - The guest presses *Start the game again* in the launcher, or *Rejoin* in the main menu after restarting the launcher. Their game loads the last shared save on the host's map; they watch or skip their cutscenes (skipping needs no vote when the host has seen them), are then placed beside the host, and both games go on at the same moment.
 - After *Play on alone* nobody can rejoin that game. The host waits at most 30 minutes.
-- If the host's game ends, the session ends.
+- If the host's game ends, the session ends. Host again with the same partner and choose *Last shared save* to go on from there.
 
 ### How the connection works
 
@@ -128,7 +130,7 @@ Goal: playing with strangers must not put anyone at risk.
 - **Data from the other game is checked in the mod too.** Map names must be plain names (no URL options or addresses), spell and pickup classes must come from the game's own `HGame` package, names are shortened and stripped of control characters, character choices come from a fixed list, a cutscene from the partner is only played if your own current map has a cutscene of that plain name.
 - **Nothing the other player sends can run code.** In the launcher no program is started with data from others and nothing is inserted as HTML. In the mod, data from the other game is never used as a console command or URL; numbers are range-checked (no NaN/infinity), animation names are limited, so a modified game on the other side cannot crash yours.
 - **Custom maps are never transferred.** The host only names a map; it is loaded from your own `Maps` folder. Be careful where you get maps from: an Unreal map can contain scripts, so only install maps from people you trust.
-- **Rejoining needs a secret of that session.** The host gives the guest a random code when the game starts; only the guest's launcher with that code, from the same player key, can come back, and only while the host waits. No save files are ever transferred: a returning player loads their own last save.
+- **Rejoining needs a secret of that session.** The host gives the guest a random code when the game starts; only the guest's launcher with that code, from the same player key, can come back, and only while the host waits. No save files are ever transferred: a returning player loads their own last save, and *Last shared save* only exchanges the level name and the time.
 - **Lobby chat is plain text.** Control and direction-override characters are removed, messages are limited to 200 characters and 2 per second; the host can kick a player, who then cannot rejoin that lobby.
 - **No account, no passwords on servers, no telemetry.** Settings are stored locally in `%APPDATA%\HP2CoopLauncher`.
 
@@ -174,7 +176,7 @@ This starts two launchers with separate profiles (`host` and `client`). Host a l
 
 ### Adding a language
 
-Copy the `en` block in `launcher/web/i18n.js`, translate the values, and add the language code to `LANGUAGES` (same file) and to `languages` in `launcher/i18n.go`. The game's own language is chosen separately (see `gameLanguage` in `launcher/game.go`): a language counts only if both its text (`System\HPMenu.<ext>`) and speech (`Sounds\AllDialog.<EXT>_uax`, English: `AllDialog.uax`) exist, because the game's language setting also selects the speech file. The co-op messages in the game are in `gameTexts` in `launcher/gametext.go`; add the new language there too.
+Copy the `en` block in `launcher/web/i18n.js`, translate the values, and add the language code to `LANGUAGES` (same file) and to `languages` in `launcher/i18n.go`. The game's own language is chosen separately (see `gameLanguage` in `launcher/game.go`): a language counts only if both its text (`System\HPMenu.<ext>`) and speech (`Sounds\AllDialog.<EXT>_uax`, English: `AllDialog.uax`) exist, because the game's language setting also selects the speech file. The co-op messages in the game are in `gameTexts` in `launcher/gametext.go`; add the new language there too. For a language whose letters the game's fonts lack (Chinese), also name a Windows font in `nativeFont`: the mod then draws with that font (as the game does for its own Asian versions) and the text files are written as UTF-16.
 
 ### Layout
 

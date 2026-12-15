@@ -143,7 +143,7 @@ func (b *gameBridge) pump() {
 		p := buf[:n]
 		if bytes.HasPrefix(p, launcherPrefix) {
 			cmd := string(p[len(launcherPrefix):])
-			if b.onLocal != nil && len(cmd) <= 32 {
+			if b.onLocal != nil && len(cmd) <= 80 {
 				go b.onLocal(cmd)
 			}
 			continue

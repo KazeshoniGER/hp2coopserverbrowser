@@ -52,4 +52,4 @@ func asMsg(err error) *Msg {
 // remote player cannot inject arbitrary text keys.
 var rejectReasons = map[string]bool{"full": true, "badPassword": true, "hostError": true, "kicked": true}
 
-var languages = map[string]bool{"en": true, "de": true, "fr": true, "es": true, "it": true, "pl": true, "pt": true, "nl": true}
+var languages = map[string]bool{"en": true, "de": true, "fr": true, "es": true, "it": true, "pl": true, "pt": true, "nl": true, "zh": true}

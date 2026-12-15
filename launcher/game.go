@@ -8,9 +8,10 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"unicode/utf16"
 
 	"golang.org/x/sys/windows"
-	"golang.org/x/text/encoding"
+
 	"golang.org/x/text/encoding/charmap"
 )
 
@@ -81,6 +82,7 @@ type coopIni struct {
 	// PeerCharacter is the other player's lobby choice, for showing their
 	// puppet with the right model.
 	PeerCharacter string
+	PeerName      string // shown while the game waits for the partner's first join
 	Solo          bool   // no co-op session: normal single-player game
 	Map           string // map file to start on (default: Privet Drive)
 	// Chapter start: the mod sets this game state and these spells once,
@@ -102,20 +104,42 @@ func writeCoopIni(path string, c coopIni) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	content := fmt.Sprintf("[HGame.CoopManager]\r\nLastHost=%s\r\nLastPort=%d\r\nPlayerName=%s\r\nbSessionActive=%s\r\nbWasHost=%s\r\nbShowDebug=False\r\nCharacter=%s\r\nRemoteCharacter=%s\r\nStartGState=%s\r\nStartSpells=%s\r\nbLoopbackOnly=True\r\nbAllowRevive=%s\r\n",
-		c.Host, c.Port, c.PlayerName, boolStr(!c.Solo), boolStr(c.WasHost), c.Character, c.PeerCharacter, c.StartGState, c.StartSpells, boolStr(!c.NoRevive))
-	return writeWin1252(path, content)
+	content := fmt.Sprintf("[HGame.CoopManager]\r\nLastHost=%s\r\nLastPort=%d\r\nPlayerName=%s\r\nbSessionActive=%s\r\nbWasHost=%s\r\nbShowDebug=False\r\nCharacter=%s\r\nRemoteCharacter=%s\r\nStartGState=%s\r\nStartSpells=%s\r\nbLoopbackOnly=True\r\nbAllowRevive=%s\r\n[HP2CoopExt.CoopExtRejoin]\r\nStartPartner=%s\r\n[HP2CoopExt.CoopExtHud]\r\nNativeFont=%s\r\n",
+		c.Host, c.Port, c.PlayerName, boolStr(!c.Solo), boolStr(c.WasHost), c.Character, c.PeerCharacter, c.StartGState, c.StartSpells, boolStr(!c.NoRevive), cleanName(c.PeerName, 20), nativeFont[c.Lang])
+	return writeGameFile(path, content)
 }
 
-// writeWin1252 writes an INI or localization file: the game reads them as
-// Windows-1252 (umlauts in names and texts).
-func writeWin1252(path, content string) error {
-	// Characters the codepage lacks become "?" instead of failing the whole file.
-	enc, err := encoding.ReplaceUnsupported(charmap.Windows1252.NewEncoder()).String(content)
-	if err != nil {
-		enc = content
+// writeGameFile writes an INI or localization file. The game reads
+// Windows-1252 (umlauts in names and texts) or, with a byte order mark,
+// UTF-16: used when the content has letters Windows-1252 lacks (Chinese).
+func writeGameFile(path, content string) error {
+	return os.WriteFile(path, gameFileBytes(content), 0o644)
+}
+
+func gameFileBytes(content string) []byte {
+	if enc, err := charmap.Windows1252.NewEncoder().String(content); err == nil {
+		return []byte(enc)
 	}
-	return os.WriteFile(path, []byte(enc), 0o644)
+	u := utf16.Encode([]rune(content))
+	b := make([]byte, 2, 2+2*len(u))
+	b[0], b[1] = 0xFF, 0xFE
+	for _, c := range u {
+		b = append(b, byte(c), byte(c>>8))
+	}
+	return b
+}
+
+// gameFileText decodes a file written by writeGameFile.
+func gameFileText(b []byte) string {
+	if len(b) >= 2 && b[0] == 0xFF && b[1] == 0xFE {
+		u := make([]uint16, (len(b)-2)/2)
+		for i := range u {
+			u[i] = uint16(b[2+2*i]) | uint16(b[3+2*i])<<8
+		}
+		return string(utf16.Decode(u))
+	}
+	s, _ := charmap.Windows1252.NewDecoder().String(string(b))
+	return s
 }
 
 // Unreal localization file extensions per language, most likely first.

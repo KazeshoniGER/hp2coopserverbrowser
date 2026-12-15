@@ -79,7 +79,7 @@ func TestUIMessageKeysExist(t *testing.T) {
 }
 
 // Every offered language has every in-game text, and the game can show it
-// (Windows-1252, one line).
+// (Windows-1252 or a Windows font, one line).
 func TestGameTextsComplete(t *testing.T) {
 	enc := charmap.Windows1252.NewEncoder()
 	for lang := range languages {
@@ -94,7 +94,8 @@ func TestGameTextsComplete(t *testing.T) {
 				t.Errorf("%s: missing in-game text %s", lang, k)
 				continue
 			}
-			if _, err := enc.String(v); err != nil {
+			// letters beyond Windows-1252 only with a Windows font that has them
+			if _, err := enc.String(v); err != nil && nativeFont[lang] == "" {
 				t.Errorf("%s %s: not Windows-1252: %q", lang, k, v)
 			}
 			if strings.ContainsAny(v, "\r\n") {
@@ -117,10 +118,7 @@ func readGameTexts(t *testing.T, path string) (lines []string, kv map[string]str
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := charmap.Windows1252.NewDecoder().String(string(b))
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := gameFileText(b)
 	if !strings.HasSuffix(s, "\r\n") || strings.Contains(strings.ReplaceAll(s, "\r\n", ""), "\n") {
 		t.Errorf("%s: not CRLF", path)
 	}
@@ -223,5 +221,32 @@ func TestOldTextFilesRemoved(t *testing.T) {
 		if _, err := os.Stat(f); err != nil {
 			t.Errorf("%s missing: %v", filepath.Base(f), err)
 		}
+	}
+}
+
+// Files with letters beyond Windows-1252 are written as UTF-16 and read back
+// unchanged; the rest stays Windows-1252 (umlauts).
+func TestGameFileEncoding(t *testing.T) {
+	for _, s := range []string{"Grüße=Käse", "Wait=等待 {name}", ""} {
+		b := gameFileBytes(s)
+		uni := len(b) >= 2 && b[0] == 0xFF && b[1] == 0xFE
+		if want := strings.ContainsRune(s, '等'); uni != want {
+			t.Errorf("%q: UTF-16 = %v", s, uni)
+		}
+		if got := gameFileText(b); got != s {
+			t.Errorf("round trip %q -> %q", s, got)
+		}
+	}
+	// a Chinese text file written earlier is recognised as ours
+	dir := t.TempDir()
+	if err := writeGameTexts(dir, "int", "zh"); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeGameTexts(dir, "int", "zh"); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(filepath.Join(dir, "HP2Coop.int"))
+	if s := gameFileText(b); !strings.HasPrefix(s, gameTextMarker) || !strings.Contains(s, gameTexts["zh"]["MsgConnected"]) {
+		t.Errorf("Chinese text file not written: %q", s[:min(len(s), 80)])
 	}
 }

@@ -381,6 +381,7 @@ function startLabel(id) {
   if (!id || id === "new") return t("start.new");
   if (id.startsWith("ch:")) return t("start.chapter", { n: id.slice(3) });
   if (id.startsWith("map:")) return t("start.custom", { name: id.slice(4) });
+  if (id.startsWith("save:")) return t("start.save", { map: id.split(":")[1] || "" });
   return id;
 }
 
@@ -439,7 +440,7 @@ function renderStart(r) {
   }
   const warn = $("startWarn");
   warn.hidden = r.startOk;
-  warn.textContent = r.startOk ? "" : t("err.mapMissing", { map: (r.start || "").replace(/^map:/, "") });
+  warn.textContent = r.startOk || !r.startProblem ? "" : tMsg(r.startProblem);
 }
 
 // Host only: may an unconscious partner be revived with a spell?
