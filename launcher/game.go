@@ -17,19 +17,24 @@ import (
 
 const defaultMap = "PrivetDr.unr"
 
-// The co-op mod runs the game from sandbox copies: the host uses P1, the
-// joining player uses P2 (same as the mod's Host.bat / Join.bat).
+// The games run from the launcher's own instances (instance.go): the host
+// uses P1, the joining player P2.
 func sandboxExe(gameRoot, player string) string {
-	return filepath.Join(gameRoot, "instances", player, "System", "game.exe")
+	return filepath.Join(instanceDir(gameRoot, player), "System", "game.exe")
 }
 
+// isGameRoot: a game folder with M212 installed (its compiler, its shared
+// package and its mod folder support are needed).
 func isGameRoot(dir string) bool {
 	if dir == "" {
 		return false
 	}
-	_, err1 := os.Stat(sandboxExe(dir, "P1"))
-	_, err2 := os.Stat(sandboxExe(dir, "P2"))
-	return err1 == nil && err2 == nil
+	for _, f := range []string{"game.exe", "UCC.exe", "M212Share.u", "Core.dll"} {
+		if _, err := os.Stat(filepath.Join(dir, "System", f)); err != nil {
+			return false
+		}
+	}
+	return true
 }
 
 // detectGamePath looks next to the launcher first, so players can just drop
@@ -359,11 +364,15 @@ func (g *gameRunner) Start(gameRoot, player string, ini coopIni, onExit func()) 
 	if g.cmd != nil {
 		return E("err.gameAlreadyRunning")
 	}
-	exe := sandboxExe(gameRoot, player)
+	sysDir, err := ensureInstance(gameRoot, player, true)
+	if err != nil {
+		log.Printf("instance %s: %v", player, err)
+		return E("err.instance", "path", instanceDir(gameRoot, player))
+	}
+	exe := filepath.Join(sysDir, "game.exe")
 	if _, err := os.Stat(exe); err != nil {
 		return E("err.gameExeMissing", "path", exe)
 	}
-	sysDir := filepath.Dir(exe)
 	if err := writeCoopIni(filepath.Join(sysDir, "HP2Coop.ini"), ini); err != nil {
 		return err
 	}

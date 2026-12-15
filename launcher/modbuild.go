@@ -66,17 +66,14 @@ type srcEntry struct {
 
 // srcSet is one pinned source tree: a hash list built into the launcher,
 // and where the files come from: built into the launcher (embedded), or
-// the GitHub repo and commit to download from plus the folders (relative
-// to the game folder, glob) where a local copy may already be.
+// the GitHub repo and commit to download from.
 type srcSet struct {
 	list, repo, commit, prefix string
-	local                      []string
 	embedded                   string // folder in modFS with the files (by base name)
 }
 
 var (
-	gameSources = srcSet{list: "modsrc/hgame-sources.txt", repo: decompileRepo, commit: decompileCommit, prefix: "HGame/",
-		local: []string{"hp2-coop-multiplayer*/tools/HP2UScriptDecompile"}}
+	gameSources = srcSet{list: "modsrc/hgame-sources.txt", repo: decompileRepo, commit: decompileCommit, prefix: "HGame/"}
 	coopSources = srcSet{list: "modsrc/coopmod-sources.txt", prefix: coopPrefix, embedded: "modsrc/coopmod"}
 )
 
@@ -119,9 +116,9 @@ func fileSum(p string) string {
 }
 
 // fetchSources makes sure every file of set is in dir with the right hash.
-// Local copies (the installed co-op mod) are used when they match;
-// everything else is downloaded from GitHub at the pinned commit.
-func fetchSources(ctx context.Context, set srcSet, dir, gameRoot string, progress func(done, total int)) error {
+// Files missing or changed in dir are downloaded from GitHub at the pinned
+// commit.
+func fetchSources(ctx context.Context, set srcSet, dir string, progress func(done, total int)) error {
 	list, err := sourceList(set)
 	if err != nil {
 		return err
@@ -141,28 +138,10 @@ func fetchSources(ctx context.Context, set srcSet, dir, gameRoot string, progres
 		}
 		return nil
 	}
-	var local []string
-	for _, l := range set.local {
-		m, _ := filepath.Glob(filepath.Join(gameRoot, filepath.FromSlash(l)))
-		local = append(local, m...)
-	}
 	var todo []srcEntry
 	for _, e := range list {
 		dst := filepath.Join(dir, filepath.FromSlash(e.path))
-		if fileSum(dst) == e.sum {
-			continue
-		}
-		copied := false
-		for _, l := range local {
-			src := filepath.Join(l, filepath.FromSlash(e.path))
-			if fileSum(src) == e.sum {
-				if b, err := os.ReadFile(src); err == nil && writeFileAll(dst, b) == nil {
-					copied = true
-					break
-				}
-			}
-		}
-		if !copied {
+		if fileSum(dst) != e.sum {
 			todo = append(todo, e)
 		}
 	}
@@ -315,11 +294,12 @@ func (f *ucFile) setClassLine(class, operator, base string) {
 	f.content = strings.ReplaceAll(f.content, old, f.classline)
 }
 
-// writeHGameSources writes the merged sources to <game>/HGame and removes
+// writeHGameSources writes the merged sources to <root>/HGame (root: the
+// build instance) and removes
 // stale .uc files there. src is the folder holding HGame/ (fetchSources).
-func writeHGameSources(gameRoot, src, coopSrc string, extra map[string][]byte) error {
+func writeHGameSources(root, src, coopSrc string, extra map[string][]byte) error {
 	classesIn := filepath.Join(src, "HGame", "Classes")
-	outRoot := filepath.Join(gameRoot, "HGame")
+	outRoot := filepath.Join(root, "HGame")
 	outClasses := filepath.Join(outRoot, "Classes")
 
 	var vanilla []*ucFile
@@ -639,7 +619,9 @@ static function string LookTex(string id, int n)
 
 // ---- Draconia package ------------------------------------------------------
 
-func writeDraconiaSources(gameRoot string) error {
+// writeDraconiaSources writes the Draconia package's sources into root
+// (the build instance).
+func writeDraconiaSources(gameRoot, root string) error {
 	in := DraconiaInputs{
 		HarryPSK:        filepath.Join(previewDir(), "mesh", "skHarryMesh.psk"),
 		DracoPSK:        filepath.Join(previewDir(), "mesh", "skDracoMesh.psk"),
@@ -655,7 +637,7 @@ func writeDraconiaSources(gameRoot string) error {
 			break
 		}
 	}
-	pkg := filepath.Join(gameRoot, draconiaPkg)
+	pkg := filepath.Join(root, draconiaPkg)
 	if err := os.RemoveAll(pkg); err != nil {
 		return err
 	}
@@ -690,7 +672,10 @@ var retargeted = map[string]bool{}
 func writeRetargetSources(gameRoot, pkg string) error {
 	harryPSA := filepath.Join(previewDir(), "anim", "skHarryAnims.psa")
 	if _, err := os.Stat(harryPSA); err != nil {
-		sys := filepath.Join(gameRoot, "System")
+		sys, err := ensureInstance(gameRoot, "Build", false)
+		if err != nil {
+			return err
+		}
 		if err := runUCC(sys, filepath.Join(sys, "UCC.exe"), "batchexport", "HPModels.u", "animation", "psa", filepath.Dir(harryPSA)); err != nil {
 			return fmt.Errorf("export animations: %w", err)
 		}
@@ -801,13 +786,13 @@ func modStamp() string {
 }
 
 func stampFile(gameRoot string) string {
-	return filepath.Join(gameRoot, "System", "HP2CoopLauncher-mod.stamp")
+	return filepath.Join(modDir(gameRoot), "mod.stamp")
 }
 
 func builtStamp(gameRoot string) string {
 	s := modStamp()
 	for _, n := range ourPackages {
-		fi, err := os.Stat(filepath.Join(gameRoot, "System", n))
+		fi, err := os.Stat(filepath.Join(modDir(gameRoot), "System", n))
 		if err != nil {
 			return ""
 		}
@@ -852,9 +837,9 @@ func isOurPackage(n string) bool {
 }
 
 // writeExtSources puts our own package's classes (and generated ones) into
-// <game>/HP2CoopExt.
-func writeExtSources(gameRoot string, extra map[string][]byte) error {
-	pkg := filepath.Join(gameRoot, extPkg)
+// <root>/HP2CoopExt (root: the build instance).
+func writeExtSources(root string, extra map[string][]byte) error {
+	pkg := filepath.Join(root, extPkg)
 	if err := os.RemoveAll(pkg); err != nil {
 		return err
 	}
@@ -887,34 +872,36 @@ func modUpToDate(gameRoot string) bool {
 	return err == nil && string(b) != "" && string(b) == builtStamp(gameRoot)
 }
 
-// BuildMod builds HGame.u, HP2CoopDraconia.u and HP2CoopExt.u. The game must not run.
-// On failure the previous HGame.u is put back, so the game keeps working.
+// BuildMod builds HGame.u, HP2CoopDraconia.u and HP2CoopExt.u in the build
+// instance and puts them into HP2CoopLauncher\Mod, from where the game
+// instances load them. The game's own folders are not written. The game
+// must not run. On failure the previous build stays in use.
 func BuildMod(ctx context.Context, gameRoot string, progress func(step string, done, total int)) error {
 	if progress == nil {
 		progress = func(string, int, int) {}
 	}
-	sys := filepath.Join(gameRoot, "System")
-	ucc := filepath.Join(sys, "UCC.exe")
-	if _, err := os.Stat(ucc); err != nil {
-		return errors.New("UCC.exe not found (is M212 installed?)")
+	if !isGameRoot(gameRoot) {
+		return errors.New("no game with M212 in " + gameRoot)
 	}
-	ini, err := m212UserIni(gameRoot)
+	cleanOldInstall(gameRoot)
+	sys, err := ensureInstance(gameRoot, "Build", false)
 	if err != nil {
 		return err
 	}
+	root := filepath.Dir(sys)
 
 	progress("sources", 0, 0)
 	src := filepath.Join(settingsDir(), "hgame-src", decompileCommit)
-	if err := fetchSources(ctx, gameSources, src, gameRoot, func(d, t int) { progress("sources", d, t) }); err != nil {
+	if err := fetchSources(ctx, gameSources, src, func(d, t int) { progress("sources", d, t) }); err != nil {
 		return fmt.Errorf("game sources: %w", err)
 	}
 	coopSrc := filepath.Join(settingsDir(), "coop-src")
-	if err := fetchSources(ctx, coopSources, coopSrc, gameRoot, nil); err != nil {
+	if err := fetchSources(ctx, coopSources, coopSrc, nil); err != nil {
 		return fmt.Errorf("co-op mod sources: %w", err)
 	}
 	// Models first: the character list names the retargeted ones.
 	progress("draconia", 0, 0)
-	if err := writeDraconiaSources(gameRoot); err != nil {
+	if err := writeDraconiaSources(gameRoot, root); err != nil {
 		return err
 	}
 	list, err := characterListUC()
@@ -922,71 +909,76 @@ func BuildMod(ctx context.Context, gameRoot string, progress func(step string, d
 		return err
 	}
 	progress("prepare", 0, 0)
-	if err := writeHGameSources(gameRoot, src, coopSrc, nil); err != nil {
+	if err := writeHGameSources(root, src, coopSrc, nil); err != nil {
 		return err
 	}
-	if err := writeExtSources(gameRoot, map[string][]byte{"CoopCharacterList.uc": list}); err != nil {
+	if err := writeExtSources(root, map[string][]byte{"CoopCharacterList.uc": list}); err != nil {
 		return err
 	}
-	// After HGame (the extension extends HGame.CoopExt).
-	for _, p := range []string{draconiaPkg, extPkg} {
-		if err := ensureEditPackage(ini, p); err != nil {
-			return err
+	// After HGame (the extension extends HGame.CoopExt). The compiler reads
+	// them from the build instance's settings (its own copies).
+	for _, ini := range buildInis(sys) {
+		for _, p := range []string{draconiaPkg, extPkg} {
+			if err := ensureEditPackage(ini, p); err != nil {
+				return err
+			}
 		}
 	}
 
 	progress("compile", 0, 0)
-	hgame := filepath.Join(sys, "HGame.u")
-	backup := hgame + ".bak-hp2coop-launcher"
-	if _, err := os.Stat(backup); err != nil {
-		if b, err := os.ReadFile(hgame); err == nil {
-			_ = os.WriteFile(backup, b, 0o644)
+	// Removing them makes the compiler build them anew; in the build
+	// instance HGame.u is only a link to the game's file.
+	for _, n := range ourPackages {
+		if err := os.Remove(filepath.Join(sys, n)); err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("%s is in use: %w", n, err)
 		}
 	}
-	prev := hgame + ".prev"
-	_ = os.Remove(prev)
-	if err := os.Rename(hgame, prev); err != nil && !os.IsNotExist(err) {
-		return fmt.Errorf("HGame.u is in use (close the game): %w", err)
-	}
-	_ = os.Remove(filepath.Join(sys, draconiaPkg+".u"))
-	_ = os.Remove(filepath.Join(sys, extPkg+".u"))
-	uccErr := runUCC(sys, ucc, "make", "-h", "-NoBind", "-Silent")
-	_, hErr := os.Stat(hgame)
-	_, dErr := os.Stat(filepath.Join(sys, draconiaPkg+".u"))
-	_, xErr := os.Stat(filepath.Join(sys, extPkg+".u"))
-	if uccErr != nil || hErr != nil || dErr != nil || xErr != nil {
-		if hErr == nil {
-			_ = os.Remove(hgame)
+	uccErr := runUCC(sys, filepath.Join(sys, "UCC.exe"), "make", "-h", "-NoBind", "-Silent")
+	for _, n := range ourPackages {
+		if _, err := os.Stat(filepath.Join(sys, n)); err != nil && uccErr == nil {
+			uccErr = errors.New("the compiler did not produce " + n)
 		}
-		_ = os.Rename(prev, hgame)
-		if uccErr == nil {
-			uccErr = errors.New("the compiler did not produce the packages")
-		}
-		return fmt.Errorf("compile failed (see UCC.log in Documents): %w", uccErr)
 	}
-	_ = os.Remove(prev)
+	if uccErr != nil {
+		return fmt.Errorf("compile failed (see UCC.log in Documents\\HP2Coop-Build): %w", uccErr)
+	}
 	// The animation files (~27 MB each) are only needed to compile.
-	if old, _ := filepath.Glob(filepath.Join(gameRoot, draconiaPkg, "Models", "*.psa")); len(old) > 0 {
+	if old, _ := filepath.Glob(filepath.Join(root, draconiaPkg, "Models", "*.psa")); len(old) > 0 {
 		for _, f := range old {
 			_ = os.Remove(f)
 		}
 	}
 
-	// The co-op sandboxes get the new files (hardlink, copy as fallback).
+	// Into the mod folder the game instances load (hard link, copy as fallback).
+	out := filepath.Join(modDir(gameRoot), "System")
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		return err
+	}
+	_ = os.Remove(stampFile(gameRoot))
 	for _, n := range ourPackages {
-		dirs, _ := filepath.Glob(filepath.Join(gameRoot, "instances", "*", "System"))
-		for _, d := range dirs {
-			dst := filepath.Join(d, n)
-			_ = os.Remove(dst)
-			if err := os.Link(filepath.Join(sys, n), dst); err != nil {
-				b, err := os.ReadFile(filepath.Join(sys, n))
-				if err != nil || os.WriteFile(dst, b, 0o644) != nil {
-					return fmt.Errorf("could not update %s", dst)
-				}
-			}
+		dst := filepath.Join(out, n)
+		if err := os.Remove(dst); err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("%s is in use (close the game): %w", dst, err)
+		}
+		if err := ensureLinked(filepath.Join(sys, n), dst); err != nil {
+			return err
 		}
 	}
 	return os.WriteFile(stampFile(gameRoot), []byte(builtStamp(gameRoot)), 0o644)
+}
+
+// buildInis: the settings files the build instance's compiler may read its
+// package list from: its Default.ini and M212's copy of it in the
+// instance's user folder (made on the first run).
+func buildInis(sys string) []string {
+	out := []string{filepath.Join(sys, "Default.ini")}
+	for _, d := range documentsDirs() {
+		p := filepath.Join(d, "HP2Coop-Build", "HP.ini")
+		if _, err := os.Stat(p); err == nil {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // bodyHeight: head over foot of a model's skeleton (0, false when the

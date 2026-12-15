@@ -40,7 +40,7 @@ func pickGameFolder(title, startDir string) (root string, ok bool, err error) {
 		return "", true, nil // cancelled
 	}
 	// Walk up from the chosen file: Game.exe may sit in the root, in System
-	// or in instances\P1\System.
+	// or in HP2CoopLauncher\P1\System.
 	dir := filepath.Dir(file)
 	for i := 0; i < 4 && dir != ""; i++ {
 		if isGameRoot(dir) {

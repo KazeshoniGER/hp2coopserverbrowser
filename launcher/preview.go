@@ -47,7 +47,7 @@ func modelsStamp(gameRoot string) (string, string) {
 	}
 	stamp := fmt.Sprintf("v3|%s|%d|%d", p, fi.Size(), fi.ModTime().Unix())
 	for _, pkg := range extraPackages() {
-		if fi, err := os.Stat(filepath.Join(gameRoot, "System", pkg+".u")); err == nil {
+		if fi, err := os.Stat(filepath.Join(modDir(gameRoot), "System", pkg+".u")); err == nil {
 			stamp += fmt.Sprintf("|%s|%d|%d", pkg, fi.Size(), fi.ModTime().Unix())
 		}
 	}
@@ -117,7 +117,11 @@ func exportTextures(gameRoot string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	sys := filepath.Join(gameRoot, "System")
+	// The build instance: the game's packages plus the built ones.
+	sys, err := ensureInstance(gameRoot, "Build", false)
+	if err != nil {
+		return err
+	}
 	ucc := filepath.Join(sys, "UCC.exe")
 	if _, err := os.Stat(ucc); err != nil {
 		return fmt.Errorf("UCC.exe not found (is M212 installed?)")

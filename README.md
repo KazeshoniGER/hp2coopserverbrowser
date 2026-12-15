@@ -33,43 +33,42 @@ Default path: `C:\Program Files (x86)\Harry Potter\Chamber of Secrets`
 
 ### 2. M212 engine (by Metallicafan212)
 
-An enhanced engine for HP2. The co-op mod requires it.
+An enhanced engine for HP2. The launcher requires it: it uses M212's compiler and its mod folders.
 
 Join the [Discord](https://discord.gg/th3K6Epnug) if you need help with M212 HP2 Editor/Engine or anything else (use #current_engine_discussion) or just want to hang out with other Harry Potter modders.
 
 PS: Please do not share any binaries or executables related to the editor/engine outside of the Discord server. 
 
-### 3. Co-op mod (hp2-coop-multiplayer)
-
-The co-op base: second player character, spell sync and map changes. The launcher builds on it.
-
-1. Download the mod from [github.com/jenyaalexanov/hp2-coop-multiplayer](https://github.com/jenyaalexanov/hp2-coop-multiplayer): **Code → Download ZIP**.
-2. Extract the ZIP, for example into your game folder.
-3. Copy `config.example.json` to `config.json` and set `game_path` to your game folder (double backslashes, e.g. `"C:\\Program Files (x86)\\Harry Potter\\Chamber of Secrets"`).
-4. Run `Install.bat` and confirm the administrator prompt.
-
-Afterwards your game folder contains `instances\P1` and `instances\P2`. The launcher needs these.
-
-### 4. HP2 Coop Launcher
+### 3. HP2 Coop Launcher
 
 1. Download `HP2Coop.exe` from the **Downloads of this repository**. Do not download it from anywhere else, see [Security](#security).
-2. Put it into your game folder, next to the `System` and `instances` folders.
+2. Put it into your game folder, next to the `System` folder.
 3. Run `HP2Coop.exe`.
 
 On first start you choose your player name. The game folder is detected automatically if the exe is inside it.
 
-**Characters are prepared automatically.** Once a game folder is set, the launcher builds the game side of the mod on your PC (1–3 minutes, only the first time, after launcher updates and after an M212 or co-op mod update changed the game's packages). No Python or other tools are needed:
+You do **not** need to install the co-op mod ([hp2-coop-multiplayer](https://github.com/jenyaalexanov/hp2-coop-multiplayer)) yourself: its classes are part of the launcher (see below).
+
+**The game's own files stay untouched** (why, see [How it is put together](#how-it-is-put-together)). Everything the co-op needs lives in one folder of its own, `HP2CoopLauncher` inside your game folder:
+
+- `P1`, `P2`: the copies the games run from (host and joining player). They link to the game's folders and files (no extra disk space), have their own settings (`Documents\HP2Coop-P1`, `HP2Coop-P2`: settings, saves, log) and load our packages through M212's mod folder (`ModFolders\HP2Coop`), which puts them in front of the game's own `HGame.u`.
+- `Build`: where the mod is compiled, with its sources.
+- `Mod`: the built packages.
+
+Single player stays plain M212. To remove the co-op, delete `HP2CoopLauncher` (and `Documents\HP2Coop-*`). An older launcher version, or the co-op mod's own installer, replaced the game's `System\HGame.u`; the launcher puts the plain M212 file back from the backup the installer made (`HGame.u.bak-hp2coop`) and removes what older versions put into the game folder. The co-op mod installer's `instances` folder is no longer used; you can delete it.
+
+If the game is in `Program Files`, start the launcher once as administrator, so it can create its folder there.
+
+**Characters are prepared automatically.** Once a game folder is set, the launcher builds the game side of the mod on your PC (1–3 minutes, only the first time, after launcher updates and after an M212 update changed the game's packages). No Python or other tools are needed:
 
 1. It gets the game's script sources (about 28 MB, from [HP2UScriptDecompile](https://github.com/metallicafan212/HP2UScriptDecompile) at a fixed commit, the same the co-op mod uses). Every file is checked against a SHA-256 list built into the launcher; a file that does not match is rejected.
-2. It takes the co-op mod's classes from [hp2-coop-multiplayer](https://github.com/jenyaalexanov/hp2-coop-multiplayer) at a fixed commit; they are part of the launcher (`launcher/modsrc/coopmod`, with their license) and checked the same way, so nothing is downloaded for them. Our files replace the ones we changed (`launcher/modsrc/coopmod-changes.diff` shows every change against the original) and our own classes are added. Then it compiles `System\HGame.u` with M212's compiler. Your previous `HGame.u` is kept as `HGame.u.bak-hp2coop-launcher`; if compiling fails, the previous file is put back.
-3. It compiles our own package `System\HP2CoopExt.u` (`launcher/modsrc/HP2CoopExt`). The mod loads it at runtime through a small docking class (`HGame.CoopExt`); if it is missing, the game plays like the plain co-op mod (everyone as Harry). Already in it: the HUD parts, the characters (list, models, animations, wand size, voice pitch) the ESC menu's Unstuck / To-partner buttons the vote to skip cutscenes and reviving the partner, shared cutscenes (sync, waiting for the partner, waking up in them, "both unconscious") and shared saves. HGame keeps only what must live in the game's own classes: the figures' states (unconscious, getting up, waiting) and small hooks in the cutscene, save book, HUD and ESC menu. It also shows our messages ("... revived you", "Connected with ...") readably in the middle of the screen. Without the extension nobody falls unconscious: players die as in the plain co-op mod, and messages go to the console line. Our features move into this package step by step, so updates of the co-op mod or M212 touch as little of our work as possible.
-4. It generates the character models (`System\HP2CoopDraconia.u`, about 40 MB) from your own game files:
+2. It takes the co-op mod's classes from [hp2-coop-multiplayer](https://github.com/jenyaalexanov/hp2-coop-multiplayer) at a fixed commit; they are part of the launcher (`launcher/modsrc/coopmod`, with their license) and checked the same way, so nothing is downloaded for them. Our files replace the ones we changed (`launcher/modsrc/coopmod-changes.diff` shows every change against the original) and our own classes are added. Then it compiles `HGame.u` with M212's compiler in its build folder; if compiling fails, the previous build stays in use.
+3. It compiles our own package `HP2CoopExt.u` (`launcher/modsrc/HP2CoopExt`). The mod loads it at runtime through a small docking class (`HGame.CoopExt`); if it is missing, the game plays like the plain co-op mod (everyone as Harry). Already in it: the HUD parts, the characters (list, models, animations, wand size, voice pitch) the ESC menu's Unstuck / To-partner buttons the vote to skip cutscenes and reviving the partner, shared cutscenes (sync, waiting for the partner, waking up in them, "both unconscious") and shared saves. HGame keeps only what must live in the game's own classes: the figures' states (unconscious, getting up, waiting) and small hooks in the cutscene, save book, HUD and ESC menu. It also shows our messages ("... revived you", "Connected with ...") readably in the middle of the screen. Without the extension nobody falls unconscious: players die as in the plain co-op mod, and messages go to the console line. Our features move into this package step by step, so updates of the co-op mod or M212 touch as little of our work as possible.
+4. It generates the character models (`HP2CoopDraconia.u`, about 40 MB) from your own game files:
    - Draconia Malfoy: our own body on Harry's skeleton, with Draco's head and Hermione's hands.
    - Every other character gets its own skeleton with Harry's movements (`launcher/retarget.go`) and a wand bone, so faces, arm lengths and the wand in the hand fit each model. Skeletons with their own bone names (the Bloody Baron) are renamed to Harry's; objects carried in the story (Filch's broom) are left out of the playable copy; Dobby keeps the head pose of his own idle animation. The camera follows at the character's size (further back for Hagrid, closer for Dobby), only while walking around. Characters marked `ownSkeleton` are offered in the game only when their own skeleton could be built; otherwise whoever picks them plays Harry.
 
 Both players need the same launcher version: the mod speaks its own protocol version, and a partner with another version gets a message instead of silent errors.
-
-Start the game once before, so M212 has created its settings (`Documents\<M212 folder>\HP.ini`); the launcher adds `EditPackages=HP2CoopDraconia` and `EditPackages=HP2CoopExt` there.
 
 Windows may show a SmartScreen warning on first start because the file has no paid code signature. Check the checksum (see below), then click "More info → Run anyway".
 
@@ -111,6 +110,31 @@ Each launcher starts exactly **one** game. **Keep the launcher window open while
 On very restrictive networks (e.g. both players on mobile data or strict corporate networks) a direct connection can fail. For that case you can add your own TURN server under `extraIce` in `%APPDATA%\HP2CoopLauncher\settings.json`.
 
 ---
+
+## How it is put together
+
+Harry Potter 2 never had a co-op. This project adds one in layers, each kept apart, so that none of them has to change the others' files:
+
+1. **The game** (EA, 2002): your own installed copy. Its files are never changed.
+2. **M212** (Metallicafan212): an improved engine for the game. It brings the compiler we build with and *mod folders*: a folder `ModFolders\<name>\System` whose files the game loads in front of its own, without replacing them.
+3. **The co-op mod** ([hp2-coop-multiplayer](https://github.com/jenyaalexanov/hp2-coop-multiplayer), MIT): the second player, spell sync, map changes. We use its original classes at a fixed commit and change them only where we need a hook; `launcher/modsrc/coopmod-changes.diff` lists every change.
+4. **Our extension** (`HP2CoopExt`): everything we add (characters, reviving, shared cutscenes and saves, rejoin, unstuck, HUD) lives in a package of its own. The co-op mod's code only calls into it through one small class (`HGame.CoopExt`).
+5. **The launcher**: lobby, encrypted connection, and the part that puts the layers together on your PC.
+
+**Why it is built on your PC.** Game files must not be passed around, so this repository holds none. The launcher takes the game's script sources and the co-op mod's classes at fixed versions (each file checked against a SHA-256 list), merges our changes in and compiles with *your* M212. The result fits exactly the game and engine version you have.
+
+**Why nothing of the game is changed.** Earlier, co-op mods replaced the game's `System\HGame.u`; single player then ran the co-op code too, and every M212 update could overwrite the mod (or the mod the update). Now the launcher keeps everything in `HP2CoopLauncher` inside the game folder (see [Installation](#3-hp2-coop-launcher)):
+
+- The games run from copies of their own (`P1` host, `P2` joining player). These copies consist of links to the game's folders and files, so they take no extra space and always see the current game files. Only their settings are their own (window, language, user folder).
+- Our packages reach those copies through M212's mod folder. The game's own `HGame.u` stays plain M212; in the co-op copies ours is loaded in front of it.
+- Compiling happens in a third copy (`Build`), with its sources and package list, so the game's folders and your M212 settings never see it.
+
+**What that gives.**
+
+- Single player stays plain M212.
+- An M212 update replaces files in the game folder: the launcher notices it, links the copies to the new files and rebuilds the mod against them.
+- A new version of the co-op mod: we move the fixed commit and look at the diff, our extension is not touched.
+- Removing the co-op is deleting one folder.
 
 ## Security
 
@@ -188,11 +212,14 @@ launcher/
   nostr.go    lobby list and encrypted handshake
   tunnel.go   WebRTC connection and UDP bridge to the game
   game.go     game folder detection, co-op settings, game language, launch
+  instance.go the launcher's own game copies (links, settings, M212 mod
+              folder), cleanup of older setups
   gametext.go co-op messages in the game, written as HGame.<ext> localization
   config.go   settings
   i18n.go     message keys, allowed languages
   server.go   local API and security headers
-  modbuild.go builds HGame.u (sources, "injects", UCC) and the Draconia package
+  modbuild.go builds HGame.u (sources, "injects", UCC) and our packages in the
+              build copy
   modstate.go runs the build in the background, shown in the UI
   draconia.go generates the Draconia Malfoy model and textures
   retarget.go gives every character its own skeleton with Harry's movements

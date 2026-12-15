@@ -1,0 +1,168 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func writeT(t *testing.T, p, s string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(s), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func readT(t *testing.T, p string) string {
+	t.Helper()
+	b, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// fakeM212: a game folder with M212's marker files.
+func fakeM212(t *testing.T) string {
+	g := t.TempDir()
+	for _, f := range []string{"game.exe", "UCC.exe", "M212Share.u", "Core.dll", "Engine.u", "HGame.u", "HGame.int", "DefUser.ini"} {
+		writeT(t, filepath.Join(g, "System", f), "game "+f)
+	}
+	writeT(t, filepath.Join(g, "System", "Default.ini"), "[Core.System]\r\nUserFolder=Harry - Coding Evolved\r\n[WinDrv.WindowsClient]\r\nStartupFullscreen=True\r\n;CaptureMouse=True\r\n")
+	writeT(t, filepath.Join(g, "System", "Help", "readme.txt"), "help")
+	writeT(t, filepath.Join(g, "Maps", "Adv1Willow.unr"), "map")
+	return g
+}
+
+func TestEnsureInstanceLeavesTheGameAlone(t *testing.T) {
+	g := fakeM212(t)
+	if !isGameRoot(g) {
+		t.Fatal("fake game not recognised")
+	}
+	sys, err := ensureInstance(g, "P1", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Linked game files are the game's.
+	if readT(t, filepath.Join(sys, "HGame.u")) != "game HGame.u" {
+		t.Fatal("HGame.u not linked")
+	}
+	if readT(t, filepath.Join(filepath.Dir(sys), "Maps", "Adv1Willow.unr")) != "map" {
+		t.Fatal("Maps not linked")
+	}
+	if readT(t, filepath.Join(sys, "Help", "readme.txt")) != "help" {
+		t.Fatal("System sub folder not linked")
+	}
+	// Own settings: user folder and window of the instance.
+	def := readT(t, filepath.Join(sys, "Default.ini"))
+	if !strings.Contains(def, "UserFolder=HP2Coop-P1") || !strings.Contains(def, "StartupFullscreen=False") || !strings.Contains(def, ";CaptureMouse=True") {
+		t.Fatalf("instance Default.ini: %q", def)
+	}
+	if readT(t, filepath.Join(sys, "User.ini")) != "game DefUser.ini" || readT(t, filepath.Join(sys, "DefUser.ini")) != "game DefUser.ini" {
+		t.Fatal("User.ini / DefUser.ini not set up")
+	}
+	// Writing the instance's settings never reaches the game's.
+	writeT(t, filepath.Join(sys, "Default.ini"), "changed")
+	writeT(t, filepath.Join(sys, "DefUser.ini"), "changed")
+	if !strings.Contains(readT(t, filepath.Join(g, "System", "Default.ini")), "Harry - Coding Evolved") || readT(t, filepath.Join(g, "System", "DefUser.ini")) != "game DefUser.ini" {
+		t.Fatal("the game's settings changed")
+	}
+	// The mod folder points at Mod.
+	writeT(t, filepath.Join(modDir(g), "System", "HGame.u"), "ours")
+	if readT(t, filepath.Join(filepath.Dir(sys), "ModFolders", "HP2Coop", "System", "HGame.u")) != "ours" {
+		t.Fatal("mod folder does not show Mod")
+	}
+	// The game itself got nothing new.
+	ents, _ := os.ReadDir(filepath.Join(g, "System"))
+	if len(ents) != 10 {
+		t.Fatalf("the game's System folder changed: %d entries", len(ents))
+	}
+
+	// An update of the game replaces a file: the instance follows it.
+	if err := os.Remove(filepath.Join(g, "System", "Engine.u")); err != nil {
+		t.Fatal(err)
+	}
+	writeT(t, filepath.Join(g, "System", "Engine.u"), "new engine")
+	if _, err := ensureInstance(g, "P1", true); err != nil {
+		t.Fatal(err)
+	}
+	if readT(t, filepath.Join(sys, "Engine.u")) != "new engine" {
+		t.Fatal("instance kept the old Engine.u")
+	}
+	// Its own settings stay.
+	if readT(t, filepath.Join(sys, "Default.ini")) != "changed" {
+		t.Fatal("instance settings were reset")
+	}
+}
+
+func TestEnsureJunctionKeepsARealFolder(t *testing.T) {
+	d := t.TempDir()
+	target := filepath.Join(d, "target")
+	writeT(t, filepath.Join(target, "a.txt"), "a")
+	own := filepath.Join(d, "own")
+	writeT(t, filepath.Join(own, "mine.txt"), "mine")
+	if err := ensureJunction(own, target); err != nil {
+		t.Fatal(err)
+	}
+	if readT(t, filepath.Join(own, "mine.txt")) != "mine" {
+		t.Fatal("a real folder was replaced")
+	}
+	// A junction to another place is pointed at the right one.
+	other := filepath.Join(d, "other")
+	writeT(t, filepath.Join(other, "b.txt"), "b")
+	link := filepath.Join(d, "link")
+	if err := makeJunction(link, other); err != nil {
+		t.Fatal(err)
+	}
+	if err := ensureJunction(link, target); err != nil {
+		t.Fatal(err)
+	}
+	if readT(t, filepath.Join(link, "a.txt")) != "a" || readT(t, filepath.Join(other, "b.txt")) != "b" {
+		t.Fatal("junction not moved, or its old target touched")
+	}
+}
+
+func TestCleanOldInstall(t *testing.T) {
+	g := fakeM212(t)
+	sys := filepath.Join(g, "System")
+	writeT(t, filepath.Join(sys, "HGame.u"), "M212 with CoopManager")
+	writeT(t, filepath.Join(sys, "HGame.u.bak-hp2coop"), "plain M212")
+	writeT(t, filepath.Join(sys, extPkg+".u"), "ours")
+	writeT(t, filepath.Join(sys, "HP2CoopLauncher-mod.stamp"), "x")
+	writeT(t, filepath.Join(g, "HGame", "Classes", "CoopManager.uc"), "ours")
+	writeT(t, filepath.Join(g, extPkg, "Classes", "CoopExt.uc"), "ours")
+	writeT(t, filepath.Join(g, "M212Share", "Classes", "M212Bean.uc"), "M212's")
+	cleanOldInstall(g)
+	if readT(t, filepath.Join(sys, "HGame.u")) != "plain M212" {
+		t.Fatal("HGame.u not restored")
+	}
+	for _, p := range []string{filepath.Join(sys, extPkg+".u"), filepath.Join(sys, "HP2CoopLauncher-mod.stamp"), filepath.Join(g, "HGame"), filepath.Join(g, extPkg)} {
+		if _, err := os.Stat(p); err == nil {
+			t.Fatalf("%s still there", p)
+		}
+	}
+	if readT(t, filepath.Join(g, "M212Share", "Classes", "M212Bean.uc")) != "M212's" || readT(t, filepath.Join(sys, "HGame.u.bak-hp2coop")) != "plain M212" {
+		t.Fatal("removed what is not ours")
+	}
+
+	// Without a plain backup the game's file stays as it is.
+	writeT(t, filepath.Join(sys, "HGame.u"), "co-op CoopManager")
+	writeT(t, filepath.Join(sys, "HGame.u.bak-hp2coop"), "also CoopManager")
+	cleanOldInstall(g)
+	if readT(t, filepath.Join(sys, "HGame.u")) != "co-op CoopManager" {
+		t.Fatal("replaced HGame.u from a co-op backup")
+	}
+}
+
+func TestRemoveEditPackages(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "HP.ini")
+	writeT(t, p, "EditPackages=HGame\r\nEditPackages=M212Share\r\nEditPackages="+draconiaPkg+"\r\nEditPackages="+extPkg+"\r\n[X]\r\n")
+	removeEditPackages(p, draconiaPkg, extPkg)
+	if got := readT(t, p); got != "EditPackages=HGame\r\nEditPackages=M212Share\r\n[X]\r\n" {
+		t.Fatalf("got %q", got)
+	}
+}

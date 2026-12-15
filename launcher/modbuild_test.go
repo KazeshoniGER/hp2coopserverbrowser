@@ -71,7 +71,7 @@ func TestSourceLists(t *testing.T) {
 // expected hashes and its license; nothing is downloaded for them.
 func TestBuiltInCoopSources(t *testing.T) {
 	dir := t.TempDir()
-	if err := fetchSources(context.Background(), coopSources, dir, dir, nil); err != nil {
+	if err := fetchSources(context.Background(), coopSources, dir, nil); err != nil {
 		t.Fatal(err)
 	}
 	list, _ := sourceList(coopSources)
@@ -93,7 +93,7 @@ func TestWriteCoopModDiff(t *testing.T) {
 		t.Skip()
 	}
 	tmp := t.TempDir()
-	if err := fetchSources(context.Background(), coopSources, tmp, tmp, nil); err != nil {
+	if err := fetchSources(context.Background(), coopSources, tmp, nil); err != nil {
 		t.Fatal(err)
 	}
 	list, _ := sourceList(coopSources)
