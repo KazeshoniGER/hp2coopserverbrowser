@@ -43,10 +43,10 @@ PS: Please do not share any binaries or executables related to the editor/engine
 
 ### 3. HP2 Coop Launcher
 
-There is no ready-made download yet: the first release follows once the connection runs through a relay (so players no longer see each other's IP address). Until then, build `HP2Coop.exe` yourself from this repository (see [Building](#building), about a minute with Go installed). Never run an `HP2Coop.exe` someone sends you, see [Security](#security).
+There is no ready-made download yet. Build `HP2Coop.exe` yourself from this repository: download it, unpack it and double-click `build.bat` ([Building](#building) shows every step; nothing to install). Never run an `HP2Coop.exe` someone sends you, see [Security](#security).
 
-1. Build `HP2Coop.exe` (`.\build.ps1`, the result is in `dist`).
-2. Put it into your game folder, next to the `System` folder.
+1. Build `HP2Coop.exe` as described in [Building](#building).
+2. Put it into your game folder, next to the `System` folder (`build.bat` offers to do that for you).
 3. Run `HP2Coop.exe`.
 
 On first start you choose your player name. The game folder is detected automatically if the exe is inside it.
@@ -179,19 +179,31 @@ Please do not post security issues publicly. Report them to the repository owner
 
 ## Building
 
-Requires [Go](https://go.dev) 1.26 or newer (`winget install GoLang.Go`).
+You don't need to install anything. Takes about five minutes the first time.
 
-```powershell
-.\build.ps1 -Version 0.1.0
-```
+1. **Download this repository:** on this page, click **Downloads** in the left menu, then **Download repository**. You get a `.zip` file.
+2. **Unpack it:** right-click the `.zip` file → **Extract All…** → **Extract**.
+3. **Double-click `build.bat`** in the unpacked folder.
+   - If Windows shows "Windows protected your PC", click **More info** → **Run anyway**.
+   - A black window opens. The first time it downloads Go, the official build tool from [go.dev](https://go.dev) (about 80 MB, checked against its known checksum, kept only inside this folder in `.tools`). Then it builds the launcher. This takes a few minutes; just wait.
+4. **When it asks for your game folder:** paste the path of your game folder (the folder that contains `System`, for example `C:\Program Files (x86)\Harry Potter\Chamber of Secrets`) and press Enter. It copies `HP2Coop.exe` there. To find the path: open the game folder in Explorer, click into the address bar, copy it.
+   - If it says it could not copy (no permission): right-click `build.bat` → **Run as administrator** and do it again, or copy `dist\HP2Coop.exe` into the game folder yourself.
+5. Press Enter to close the window. Start `HP2Coop.exe` in your game folder.
 
-The result is `dist\HP2Coop.exe` plus its checksum. Run the tests with `go test ./...` inside `launcher`.
+If the window shows a red "Build failed" message, copy its whole text and ask for help.
 
-Build the game-side mod without the interface (for example after changing `launcher/modsrc`):
+**A newer version:** download and unpack the repository again (steps 1–2) and double-click `build.bat` again.
 
-```powershell
-.\dist\HP2Coop.exe --build-mod "C:\Program Files (x86)\Harry Potter\Chamber of Secrets"
-```
+### For developers
+
+- `build.bat 0.1.0` (or `.\build.ps1 -Version 0.1.0` in PowerShell) sets the version number shown in the options. The result is `dist\HP2Coop.exe` plus `dist\HP2Coop.exe.sha256`. `build.ps1` uses an installed Go if there is one.
+- With Git: `git clone https://bitbucket.org/kaze/hp2coopserverbrowser.git`, later `git pull`.
+- Tests: `cd launcher` and `go test ./...`.
+- Build only the game side of the mod, without the interface (for example after changing `launcher/modsrc`):
+
+  ```cmd
+  dist\HP2Coop.exe --build-mod "C:\Program Files (x86)\Harry Potter\Chamber of Secrets"
+  ```
 
 ### Testing two players on one PC
 

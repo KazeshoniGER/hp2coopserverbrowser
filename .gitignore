@@ -11,3 +11,6 @@ dist/
 .DS_Store
 Thumbs.db
 
+
+# Go downloaded by build.ps1
+.tools/
