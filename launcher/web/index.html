@@ -143,6 +143,7 @@
     <label><span data-i18n="field.password"></span>
       <input id="hostPassword" type="password" maxlength="64" autocomplete="new-password" data-i18n-ph="field.password.ph">
     </label>
+    <p class="hint warn" data-i18n="ip.hostHint"></p>
     <div class="row">
       <button class="secondary" data-action="showMenu" data-i18n="btn.back"></button>
       <button data-action="createLobby" data-i18n="btn.createLobby"></button>
@@ -160,6 +161,7 @@
       <tbody id="lobbyRows"></tbody>
     </table>
     <p id="lobbyEmpty" class="hint"></p>
+    <p class="hint warn" data-i18n="ip.joinHint"></p>
     <div class="row">
       <button class="secondary" data-action="showMenu" data-i18n="btn.back"></button>
     </div>
@@ -232,6 +234,17 @@
     <div class="row">
       <button value="cancel" class="secondary" data-i18n="btn.cancel"></button>
       <button value="ok" data-i18n="btn.join"></button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="openDialog">
+  <form method="dialog">
+    <h3 data-i18n="ip.openTitle"></h3>
+    <p data-i18n="ip.openText"></p>
+    <div class="row">
+      <button value="cancel" class="secondary" data-i18n="ip.openBack"></button>
+      <button value="ok" class="danger" data-i18n="ip.openConfirm"></button>
     </div>
   </form>
 </dialog>

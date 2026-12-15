@@ -572,7 +572,17 @@ const actions = {
   },
   showBrowse: () => { view = "browse"; return api("refresh"); },
   refresh: () => api("refresh"),
-  createLobby: () => api("host", { name: $("hostName").value, password: $("hostPassword").value }),
+  createLobby: () => {
+    const name = $("hostName").value, password = $("hostPassword").value;
+    if (password.trim()) return api("host", { name, password });
+    // Without a password anyone can join and see the host's IP address.
+    const dlg = $("openDialog");
+    dlg.returnValue = "";
+    dlg.onclose = () => {
+      if (dlg.returnValue === "ok") api("host", { name, password }).then(poll);
+    };
+    dlg.showModal();
+  },
   leave: () => { view = "menu"; return api("leave"); },
   start: () => api("start"),
   rejoin: () => api("rejoin"),

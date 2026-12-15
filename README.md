@@ -5,11 +5,11 @@ Lobby browser and online connection for the co-op mode of **Harry Potter and the
 > Unofficial, non-commercial fan project, not affiliated with EA or Warner Bros. You need your own copy of the game; no game files are included. See [Legal notice](#legal-notice).
 
 Start it → pick your name → **Solo**, **Host game** or **Join game** → play together.
-No port forwarding, no IP addresses to share, no router settings.
+No port forwarding, no IP addresses to type in, no router settings. Connections are peer-to-peer, so the other player can see your IP address (see [Security](#security)).
 
 - Main menu: Solo · Host game · Join game · Profile · Options · Quit
 - Lobby browser with lobby name, host and player count
-- Optional lobby password
+- Lobby password; hosting without one asks again first, because then anyone can join and see your IP address
 - Player name is set once (Profile)
 - Character choice in your profile and in the lobby: 36 characters (Harry, Ron, Hermione, Ginny, the Weasley twins, Percy, Oliver, Draco, Draconia, Crabbe, Goyle, the Slytherin prefect, Lucius, Tom Riddle twice, Dumbledore, McGonagall, Snape, Lockhart, Sprout, Pomfrey, Flitwick, Filch, Hagrid, the ghosts Myrtle, Nick, the Fat Friar, the Bloody Baron and the Pink Lady, Dobby, Peeves and students), with a 3D preview that shows the character standing with its wand. In the game you play as the chosen character, with Harry's movements on the character's own skeleton (the mouth stays closed, Harry's lip movements do not fit other faces) and a wand in the right hand, a bigger one for grown-ups; your partner sees it too. A character the partner's game does not know is shown as Harry.
 - Interface in English (default), German, French, Spanish, Italian, Polish, Portuguese and Dutch. The choice is saved locally.
@@ -165,7 +165,7 @@ Goal: playing with strangers must not put anyone at risk.
 
 **What you should know**
 
-- **The other player sees your IP address.** Every direct PC-to-PC connection works this way, as in many other online games. If you don't want that, use password-protected lobbies and only play with people you know.
+- **The other player sees your IP address.** Every connection runs directly between the two PCs (peer-to-peer), as in many other online games. The launcher says so when you host or join, and hosting without a password shows an extra warning first. Only open lobbies with a password, share it only with people you trust, and only join lobbies of people you know.
 - The game (2002) and the co-op mod process the other player's game data. The launcher limits this data, but it cannot rule out bugs in the game or the mod itself.
 - **Build `HP2Coop.exe` yourself from this repository** (see [Building](#building)). Once there are releases, only download it from the Downloads of this repository and compare the SHA-256 checksum (`HP2Coop.exe.sha256`):
   ```powershell
