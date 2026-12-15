@@ -47,6 +47,8 @@ var config bool bWasConnected;   // the partner was connected in this game
 var config bool bLeft;           // the partner is gone for good
 var config bool bAlone;          // host: plays on alone
 var config string LastName;      // the partner's name
+var config string RejoinId;      // joiner: this start from the shared save (the host loads it once)
+var config string LastReloadId;  // host: the joiner's start we loaded the shared save for
 
 var float Away;           // seconds without data from the partner (real time)
 var int LastRecv;         // the manager's receive counter when we last looked
@@ -68,6 +70,10 @@ var config string StartPartner; // from the launcher: shown before the partner h
 var float FirstWait;       // real time waited for the partner's first join
 var float HelloIn;
 var string FirstJoinText;
+var bool bReloadAcked;     // joiner: the host is at the shared save too
+var bool bPlacingFromSave; // host: at the shared save, waiting to place the joiner
+var float SavedIn;
+var string MsgReload;
 var string WaitHostText, WaitGuestText, WaitShortText, WaitBackText, AloneButtonText, AloneTipText, MsgAlone;
 
 function Init(CoopManager m)
@@ -81,6 +87,7 @@ function Init(CoopManager m)
     AloneButtonText = Mgr.Text("AloneButtonText");
     AloneTipText = Mgr.Text("AloneTipText");
     MsgAlone = Mgr.Text("MsgPlayingAlone");
+    MsgReload = Mgr.Text("MsgRejoinReload");
 }
 
 function LevelReset()
@@ -106,14 +113,18 @@ function Tick(float dt)
     if (AwaitingFirstJoin())
     {
         FirstWait += dt;
+        if (FirstWait >= FIRST_WAIT_MAX)
+            Mgr.LogMsg("rejoin: the partner did not join in time, going on");
+    }
+    // the joiner's greeting (SendHello does nothing once it is answered)
+    if (AwaitingFirstJoin() || (!Mgr.bIsHost && Mgr.Level.Pauser != ""))
+    {
         HelloIn -= dt;
         if (HelloIn <= 0)
         {
             HelloIn = HELLO_EVERY;
             Mgr.SendHello();
         }
-        if (FirstWait >= FIRST_WAIT_MAX)
-            Mgr.LogMsg("rejoin: the partner did not join in time, going on");
     }
     // our game is paused: its normal sending stands still
     if (Mgr.Level.Pauser != "" && default.bWasConnected)
@@ -173,6 +184,7 @@ function Tick(float dt)
         Mgr.LogMsg("rejoin: started from the shared save, waiting for "$Mgr.RemoteName$" to stand beside us");
         Mgr.bRejoinPlace = false;
         Mgr.SaveConfig();
+        bPlacingFromSave = true;
         bRejoinPending = true;
         bAwaitPlaced = true;
         BackFor = 0;
@@ -199,11 +211,29 @@ function Tick(float dt)
         }
     }
 
+    // joiner, back from the shared save: the host loads it too, so both
+    // worlds are the same (doors, switches, enemies, pickups)
+    if (!Mgr.bIsHost && Mgr.bRejoinPlace && Mgr.bConnected && !bReloadAcked && !Mgr.bRejoinLoad && !Mgr.bChapterReload)
+    {
+        if (default.RejoinId == "")
+        {
+            default.RejoinId = string(Rand(1000000000))$"x"$string(Rand(1000000000));
+            Keep();
+        }
+        SavedIn -= dt;
+        if (SavedIn <= 0)
+        {
+            SavedIn = 1.0;
+            Mgr.SendPeer("RJSAVED|"$default.RejoinId);
+        }
+    }
+
     PauseTick();
 
     // real time: our game is paused meanwhile
     HereIn -= dt;
-    if (bRejoinPending && Mgr.bConnected && Mgr.Player != None && Mgr.RemoteMap == Mgr.MapName() && HereIn <= 0)
+    // (the joiner checks the map: their paused game sends no state to compare)
+    if (bRejoinPending && Mgr.bConnected && Mgr.Player != None && HereIn <= 0)
     {
         HereIn = 1.0;
         Mgr.SendPeer("RJHERE|"$Mgr.MapName()$"|"$int(Mgr.Player.Location.X)$"|"$int(Mgr.Player.Location.Y)$"|"$int(Mgr.Player.Location.Z)$"|"$(Mgr.Player.Rotation.Yaw & 65535));
@@ -248,15 +278,73 @@ function bool PeerMessage(out string parts[24], int n)
     }
     if (parts[2] == "RJALIVE")   // counted as data by the manager
         return true;
+    if (parts[2] == "RJSAVED")
+    {
+        if (n >= 4 && Mgr.bIsHost)
+            ReloadForJoiner(parts[3]);
+        return true;
+    }
+    if (parts[2] == "RJRELOADED")
+    {
+        if (!Mgr.bIsHost && Mgr.bRejoinPlace && !bReloadAcked)
+        {
+            bReloadAcked = true;
+            Mgr.LogMsg("rejoin: "$Mgr.RemoteName$" is at the shared save too");
+            // their game starts anew: greet it again (see Tick)
+            if (n >= 4 && parts[3] == "load")
+                Mgr.bHelloDone = false;
+            // the host loaded it for us (not: both started from it)
+            if (n >= 4 && parts[3] == "load" && CoopExtMain(Mgr.Ext) != None)
+                CoopExtMain(Mgr.Ext).ShowAlways(MsgReload);
+        }
+        return true;
+    }
     if (parts[2] == "RJOK")
     {
         if (bAwaitPlaced)
             Mgr.LogMsg("rejoin: "$Mgr.RemoteName$" is ready, going on");
+        bPlacingFromSave = false;   // a later return of theirs needs a load again
         bRejoinPending = false;
         bAwaitPlaced = false;
         return true;
     }
     return false;
+}
+
+// Host: the joiner came back from the last shared save. Our world went on
+// since (doors opened, enemies beaten), theirs is the save's: load it here
+// too. Once per start of theirs, and only while we wait for them after a
+// drop-out (a partner cannot make us load at any other time).
+function ReloadForJoiner(string id)
+{
+    if (Len(id) > 24 || Mgr.Player == None)
+        return;
+    // loaded it for them already
+    if (id == default.LastReloadId)
+    {
+        Mgr.SendPeer("RJRELOADED|load");
+        return;
+    }
+    // started from it ourselves (start point "last shared save")
+    if (Mgr.bRejoinPlace || bPlacingFromSave)
+    {
+        Mgr.SendPeer("RJRELOADED");
+        return;
+    }
+    if (!bAwaitPlaced)
+        return;
+    default.LastReloadId = id;
+    Keep();
+    Mgr.LogMsg("rejoin: "$Mgr.RemoteName$" came back from the shared save: loading it here too");
+    bRejoinPending = false;
+    bAwaitPlaced = false;
+    Mgr.bRejoinPlace = true;
+    Mgr.SaveConfig();
+    Mgr.SendPeer("RJRELOADED|load");
+    if (Mgr.Level.Pauser == PAUSER)
+        Mgr.Level.Pauser = "";
+    bPausedByUs = false;
+    Mgr.Player.ConsoleCommand("LoadGame 0");
 }
 
 // Our game was started again (from the last shared save): stand beside
@@ -280,6 +368,10 @@ function PlaceBesidePartner(string sx, string sy, string sz, string syaw)
         Mgr.SendPeer("RJOK");
         return;
     }
+    // not before the host is at the shared save too (their place before
+    // that is in another world)
+    if (!bReloadAcked)
+        return;
     L.X = float(sx);
     L.Y = float(sy);
     L.Z = float(sz);
@@ -313,7 +405,8 @@ function PauseTick()
             Console().PausedMessage = "";
         }
     }
-    else if (bPausedByUs)
+    // ours, also one a loaded save brought along (saved while we waited)
+    else if (bPausedByUs || Mgr.Level.Pauser == PAUSER)
     {
         bPausedByUs = false;
         if (Mgr.Level.Pauser == PAUSER)
@@ -423,6 +516,8 @@ function Keep()
     bLeft = default.bLeft;
     bAlone = default.bAlone;
     LastName = default.LastName;
+    RejoinId = default.RejoinId;
+    LastReloadId = default.LastReloadId;
     SaveConfig();
 }
 

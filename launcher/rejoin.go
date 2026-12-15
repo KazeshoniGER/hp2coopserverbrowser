@@ -168,9 +168,15 @@ func (a *App) PlayAlone() error {
 	r.token = ""
 	wasLost := r.lost
 	r.lost = false
-	br, peer := r.br, r.peer
+	br, peer, pending := r.br, r.peer, r.pending
+	r.pending = nil
 	a.status = M("status.playingAlone")
 	a.mu.Unlock()
+	if pending != nil {
+		// a rejoin under way: its link goes; the partner's next request is
+		// refused (resume-no)
+		go pending.Close()
+	}
 	if br != nil {
 		// no game data in either direction from now on: a guest game still
 		// starting (a rejoin under way) cannot reach ours any more
@@ -267,7 +273,11 @@ func (a *App) giveUpRejoin(r *room, msg *Msg) {
 func (a *App) onResumed(r *room, l *peerLink) {
 	a.mu.Lock()
 	if a.room != r || !r.lost {
+		stale := a.room != r || r.peer != l
 		a.mu.Unlock()
+		if stale {
+			go l.Close() // e.g. the host chose to play on alone meanwhile
+		}
 		return
 	}
 	r.lost = false

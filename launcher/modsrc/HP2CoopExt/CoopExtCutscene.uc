@@ -45,6 +45,8 @@ var float PeerReadyAt;
 var float GoSentAt, BusySentAt;
 var CutScene AloneCut;        // playing without the partner: skipping needs no vote
 var bool bAloneSeen;          // ... because the partner saw it already
+var float BehindAt;           // the partner is behind us, not in our cutscene
+var string GoCut;             // the cutscene our last go was for
 
 function Init(CoopManager m)
 {
@@ -69,6 +71,8 @@ function LevelReset()
     CutWakeAt = 0;
     PendingCut = None;
     AloneCut = None;
+    BehindAt = -100;
+    GoCut = "";
     if (BarrierCut != None && Mgr.Player != None)
         Mgr.Player.CoopFreeze(false);
     BarrierCut = None;
@@ -112,7 +116,7 @@ function bool PeerMessage(out string parts[24], int n)
     else if (parts[2] == "CUTGO")
     {
         if (n >= 5 && parts[3] == Mgr.MapName() && class'CoopManager'.static.SafeMapName(parts[4]))
-            PeerGo(parts[4]);
+            PeerGo(parts[4], n >= 6 && parts[5] == "late");
     }
     else if (parts[2] == "CUTNO" || parts[2] == "CUTBUSY" || parts[2] == "CUTDONE")
     {
@@ -301,20 +305,31 @@ function PeerReady(string map, string cutName)
     }
     PeerReadyCut = cutName;
     PeerReadyAt = Mgr.Level.TimeSeconds;
-    // our go got lost: it plays here already, give it again
+    // It plays here already: our go got lost, or the partner arrived
+    // while it plays (back from a save, a level behind). Late: they watch
+    // it from the start, and both of us skip without a vote.
     if (Mgr.bIsHost && c.bPlaying && Mgr.Level.TimeSeconds - GoSentAt > 0.5)
     {
+        if (AloneCut == c || !(GoCut ~= cutName) || Mgr.Level.TimeSeconds - GoSentAt > 2.0)
+        {
+            AloneCut = c;
+            bAloneSeen = false;
+            Mgr.SendPeer("CUTGO|"$Mgr.MapName()$"|"$cutName$"|late");
+        }
+        else
+            Mgr.SendPeer("CUTGO|"$Mgr.MapName()$"|"$cutName);
         GoSentAt = Mgr.Level.TimeSeconds;
-        Mgr.SendPeer("CUTGO|"$Mgr.MapName()$"|"$cutName);
+        GoCut = cutName;
         return;
     }
     if (c.bPlaying)
         return;
-    if (c.bPlayOnce && c.nPlayedCount > 0)
+    if (c.nPlayedCount > 0 && BarrierCut != c && PendingCut != c)
     {
         // seen here already (the partner is behind, e.g. back from a save)
         Mgr.SendPeer("CUTDONE|"$map$"|"$cutName);
         PeerReadyCut = "";
+        BehindAt = Mgr.Level.TimeSeconds;
         return;
     }
     JoinPeerCut(c);
@@ -339,6 +354,7 @@ function JoinPeerCut(CutScene c)
         if (Mgr.Level.TimeSeconds - BusySentAt > 0.5)
         {
             BusySentAt = Mgr.Level.TimeSeconds;
+            BehindAt = BusySentAt;   // they do not watch ours
             Mgr.SendPeer("CUTBUSY|"$Mgr.MapName()$"|"$string(c.Name));
         }
         return;
@@ -360,7 +376,7 @@ function JoinPeerCut(CutScene c)
 }
 
 // The host's go.
-function PeerGo(string cutName)
+function PeerGo(string cutName, bool bLate)
 {
     local CutScene c;
 
@@ -370,7 +386,15 @@ function PeerGo(string cutName)
     if (BarrierCut != None && BarrierCut != c)
         DeferredCut = BarrierCut;
     BarrierCut = c;
-    BarrierPlay("go from "$Mgr.RemoteName);
+    if (bLate)
+    {
+        // the partner is in the middle of it: we watch it from the start
+        BarrierPlay("late, from the start");
+        AloneCut = c;
+        bAloneSeen = true;
+    }
+    else
+        BarrierPlay("go from "$Mgr.RemoteName);
 }
 
 function BarrierTick()
@@ -419,6 +443,7 @@ function BarrierTick()
     if (Mgr.bIsHost && PeerReadyCut ~= string(c.Name) && Mgr.Level.TimeSeconds - PeerReadyAt < 1.5)
     {
         GoSentAt = Mgr.Level.TimeSeconds;
+        GoCut = string(c.Name);
         Mgr.SendPeer("CUTGO|"$Mgr.MapName()$"|"$string(c.Name));
         BarrierGoAt = Mgr.Level.TimeSeconds + FClamp(Mgr.EstPingMs / 2000.0, 0.0, 0.5);
         if (BarrierGoAt <= Mgr.Level.TimeSeconds)
@@ -470,16 +495,32 @@ function BarrierCut_PlayAlone(string why)
 // behind them): they do not watch this one and cannot vote.
 function bool PlayingAlone()
 {
-    local CutScene c;
-
     if (AloneCut != None && AloneCut.bPlaying)
         return true;
+    return PartnerAhead() || PartnerBehind();
+}
+
+// The partner already waits for us at a later cutscene.
+function bool PartnerAhead()
+{
+    local CutScene c;
+
     if (!PartnerWaiting())
         return false;
     foreach Mgr.AllActors(class'CutScene', c)
         if (c.bPlaying && !(string(c.Name) ~= PartnerWaitCut))
             return true;
     return false;
+}
+
+// The partner is behind us (another level, or at a cutscene we have
+// passed) and does not watch the one playing here.
+function bool PartnerBehind()
+{
+    if (!Mgr.bConnected || !AnyCutscenePlaying())
+        return false;
+    return Mgr.Level.TimeSeconds - BehindAt < 2.5
+        || (Mgr.RemoteMap != "" && Mgr.RemoteMap != Mgr.MapName());
 }
 
 function bool FirstJoinPending()
@@ -493,7 +534,7 @@ function bool PartnerSawIt()
 {
     if (AloneCut != None && AloneCut.bPlaying)
         return bAloneSeen;
-    return PlayingAlone();
+    return PartnerAhead();
 }
 
 function CutScene FindCut(string cutName)
@@ -579,7 +620,8 @@ function PlayPeerCutscene(string cutName)
     {
         if (string(c.Name) ~= cutName)
         {
-            if (c.bPlaying || (c.bPlayOnce && c.nPlayedCount > 0))
+            // seen here already: the partner is behind us
+            if (c.bPlaying || c.nPlayedCount > 0)
                 return;
             Mgr.LogMsg("playing "$Mgr.RemoteName$"'s cutscene "$cutName);
             // the cutscene expects to start where the partner triggered it

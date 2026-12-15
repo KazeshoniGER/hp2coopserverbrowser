@@ -430,7 +430,8 @@ function string CurrentMapFile()
 {
     local string s;
     s = Caps(Level.GetURLMap());
-    if (s == "")
+    // after a saved game is loaded the URL is the save file's path
+    if (s == "" || InStr(s, ".USA") >= 0 || InStr(s, "\\") >= 0)
         s = MapName();
     return StrReplace(s, ".UNR", "");
 }

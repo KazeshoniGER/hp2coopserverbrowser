@@ -30,7 +30,7 @@ var gameTextKeys = []string{
 	"UnstuckButtonText", "ToFriendButtonText", "UnstuckTipText", "ToFriendTipText", "MsgUnstuckNone", "MsgUnstuckBlocked", "MsgPartnerUnstuck", "MsgPartnerToYou", "MsgUnstuckWait", "CooldownInfoText",
 	"MsgVersion",
 	"RejoinWaitText", "RejoinReconnectText", "AloneButtonText", "AloneTipText", "MsgPlayingAlone",
-	"CutAloneText", "CutSeenText", "RejoinBackText", "FirstJoinText",
+	"CutAloneText", "CutSeenText", "RejoinBackText", "FirstJoinText", "MsgRejoinReload",
 }
 
 // nativeFont: a Windows font for languages whose letters the game's own
@@ -59,6 +59,7 @@ var gameTexts = map[string]map[string]string{
 		"MsgUnstuckWait":   "still {n} s",
 		"CooldownInfoText": "cooldown {n} s",
 		"MsgVersion":       "Your partner has a different version of HP2 Coop - both need the same version",
+		"MsgRejoinReload":  "Both games load the last shared save, so your worlds match",
 	},
 	"de": {
 		"RejoinBackText": "{name} ist zurück und steigt wieder ein - gleich geht es weiter",
@@ -80,6 +81,7 @@ var gameTexts = map[string]map[string]string{
 		"MsgUnstuckWait":   "noch {n} s",
 		"CooldownInfoText": "Abklingzeit {n} s",
 		"MsgVersion":       "Dein Mitspieler hat eine andere Version von HP2 Coop - ihr braucht beide dieselbe",
+		"MsgRejoinReload":  "Beide Spiele laden den letzten gemeinsamen Spielstand, damit eure Welten gleich sind",
 	},
 	"fr": {
 		"RejoinBackText": "{name} est de retour et rejoint la partie - ça reprend dans un instant",
@@ -101,6 +103,7 @@ var gameTexts = map[string]map[string]string{
 		"MsgUnstuckWait":   "encore {n} s",
 		"CooldownInfoText": "temps de recharge {n} s",
 		"MsgVersion":       "Ton partenaire a une autre version de HP2 Coop - il vous faut la même version",
+		"MsgRejoinReload":  "Les deux jeux chargent la dernière sauvegarde commune pour que vos mondes soient identiques",
 	},
 	"es": {
 		"RejoinBackText": "{name} ha vuelto y se está uniendo - la partida sigue en un momento",
@@ -122,6 +125,7 @@ var gameTexts = map[string]map[string]string{
 		"MsgUnstuckWait":   "faltan {n} s",
 		"CooldownInfoText": "recarga {n} s",
 		"MsgVersion":       "Tu compañero tiene otra versión de HP2 Coop - necesitáis la misma versión",
+		"MsgRejoinReload":  "Los dos juegos cargan la última partida guardada en común para que vuestros mundos coincidan",
 	},
 	"it": {
 		"RejoinBackText": "{name} è di nuovo qui e sta rientrando - si riprende tra un attimo",
@@ -143,6 +147,7 @@ var gameTexts = map[string]map[string]string{
 		"MsgUnstuckWait":   "ancora {n} s",
 		"CooldownInfoText": "ricarica {n} s",
 		"MsgVersion":       "Il tuo compagno ha un'altra versione di HP2 Coop - serve la stessa versione",
+		"MsgRejoinReload":  "Entrambi i giochi caricano l'ultimo salvataggio comune, così i vostri mondi coincidono",
 	},
 	"pl": {
 		"RejoinBackText": "{name} jest z powrotem i dolacza - gra zaraz ruszy dalej",
@@ -164,6 +169,7 @@ var gameTexts = map[string]map[string]string{
 		"MsgUnstuckWait":   "jeszcze {n} s",
 		"CooldownInfoText": "odnowienie {n} s",
 		"MsgVersion":       "Twoj partner ma inna wersje HP2 Coop - oboje potrzebujecie tej samej",
+		"MsgRejoinReload":  "Obie gry wczytuja ostatni wspolny zapis, aby wasze swiaty byly takie same",
 	},
 	"pt": {
 		"RejoinBackText": "{name} voltou e está entrando de novo - o jogo continua em instantes",
@@ -185,6 +191,7 @@ var gameTexts = map[string]map[string]string{
 		"MsgUnstuckWait":   "faltam {n} s",
 		"CooldownInfoText": "recarga {n} s",
 		"MsgVersion":       "Seu parceiro tem outra versão do HP2 Coop - vocês precisam da mesma versão",
+		"MsgRejoinReload":  "Os dois jogos carregam o último salvamento em comum para que os mundos fiquem iguais",
 	},
 	"nl": {
 		"RejoinBackText": "{name} is terug en doet weer mee - het spel gaat zo verder",
@@ -206,6 +213,7 @@ var gameTexts = map[string]map[string]string{
 		"MsgUnstuckWait":   "nog {n} s",
 		"CooldownInfoText": "afkoeltijd {n} s",
 		"MsgVersion":       "Je partner heeft een andere versie van HP2 Coop - jullie hebben dezelfde nodig",
+		"MsgRejoinReload":  "Beide spellen laden de laatste gezamenlijke opslag, zodat jullie werelden gelijk zijn",
 	},
 	"zh": {
 		"SkipVoteText":        "{name} 想跳过这段过场动画（{n}/2）",
@@ -250,6 +258,7 @@ var gameTexts = map[string]map[string]string{
 		"CutSeenText":         "{name} 已经看过这段过场动画 - 可直接跳过，无需投票",
 		"RejoinBackText":      "{name} 回来了，正在重新加入 - 游戏马上继续",
 		"FirstJoinText":       "正在等待 {name} - {name} 加入后游戏即开始",
+		"MsgRejoinReload":     "双方游戏都将读取最近的共同存档，让你们的世界保持一致",
 	},
 }
 

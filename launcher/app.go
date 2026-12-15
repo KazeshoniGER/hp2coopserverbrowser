@@ -683,7 +683,9 @@ func (a *App) onCtl(r *room, m CtlMsg) {
 			go peer.SendCtl(CtlMsg{Type: "alone"})
 		}
 	case "rejoinOk":
-		if !r.isHost && r.started && !r.inGame && mapNameRe.MatchString(m.Text) {
+		// the host's map may be unknown yet (its launcher started anew and
+		// no state came since): the saved game brings its own map then
+		if !r.isHost && r.started && !r.inGame && (m.Text == "" || mapNameRe.MatchString(m.Text)) {
 			r.rejoinMap = m.Text
 			r.rejoin = true
 			go a.launchGame(r)

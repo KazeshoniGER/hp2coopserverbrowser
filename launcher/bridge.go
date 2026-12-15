@@ -31,6 +31,7 @@ type gameBridge struct {
 	host    bool
 	lastMap string // host: the map the game is on (from its state packets)
 	closed  bool
+	gone    bool // the partner is gone for good: a game that starts now hears it too
 	done    chan struct{}
 
 	onLocal func(cmd string) // a launcher message from the game
@@ -65,6 +66,9 @@ func startClientBridge(onLocal func(string)) (*gameBridge, error) {
 func (b *gameBridge) SetLink(l *peerLink) {
 	b.mu.Lock()
 	b.link = l
+	if l != nil {
+		b.gone = false
+	}
 	b.mu.Unlock()
 	if l != nil {
 		l.setBridge(b)
@@ -82,6 +86,11 @@ func (b *gameBridge) ToGame(p []byte) {
 
 // Tell sends a launcher message to the game ("HPCOOP|ext2|L|<cmd>").
 func (b *gameBridge) Tell(cmd string) {
+	if cmd == "GONE" {
+		b.mu.Lock()
+		b.gone = true
+		b.mu.Unlock()
+	}
 	b.ToGame([]byte(modProto + "|L|" + cmd))
 }
 
@@ -137,8 +146,15 @@ func (b *gameBridge) pump() {
 			}
 		} else {
 			b.mu.Lock()
+			fresh := b.dst == nil || b.dst.Port != from.Port || !b.dst.IP.Equal(from.IP)
 			b.dst = from
+			gone := b.gone
 			b.mu.Unlock()
+			if fresh && gone {
+				// a game started after the partner left (e.g. a rejoin
+				// while the host chose to play alone): tell it too
+				b.Tell("GONE")
+			}
 		}
 		p := buf[:n]
 		if bytes.HasPrefix(p, launcherPrefix) {

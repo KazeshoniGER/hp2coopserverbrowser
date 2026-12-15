@@ -20,7 +20,7 @@ No port forwarding, no IP addresses to share, no router settings.
 - Health display: under your own lightning bolt a smaller one shows your partner's health; both show the player names.
 - Skipping a cutscene is a vote: one player starts it ("Kaze wants to skip the cutscene (1/2)"), the cutscene is skipped in both games when the other agrees.
 
-This repository contains **only** the launcher. Game files, the M212 engine and the co-op mod are **not** included. Install them from their original sources as described below.
+This repository contains the launcher and the co-op mod's original classes (MIT, see [Credits](#credits)). Game files and the M212 engine are **not** included. Install them from their original sources as described below.
 
 ---
 
@@ -61,7 +61,7 @@ On first start you choose your player name. The game folder is detected automati
 **Characters are prepared automatically.** Once a game folder is set, the launcher builds the game side of the mod on your PC (1–3 minutes, only the first time, after launcher updates and after an M212 or co-op mod update changed the game's packages). No Python or other tools are needed:
 
 1. It gets the game's script sources (about 28 MB, from [HP2UScriptDecompile](https://github.com/metallicafan212/HP2UScriptDecompile) at a fixed commit, the same the co-op mod uses). Every file is checked against a SHA-256 list built into the launcher; a file that does not match is rejected.
-2. It gets the co-op mod's classes from [hp2-coop-multiplayer](https://github.com/jenyaalexanov/hp2-coop-multiplayer) at a fixed commit (a matching local copy of the installed co-op mod is used first), checked the same way. Our files replace the ones we changed (`launcher/modsrc/coopmod-changes.diff` shows every change against the original) and our own classes are added. Then it compiles `System\HGame.u` with M212's compiler. Your previous `HGame.u` is kept as `HGame.u.bak-hp2coop-launcher`; if compiling fails, the previous file is put back.
+2. It takes the co-op mod's classes from [hp2-coop-multiplayer](https://github.com/jenyaalexanov/hp2-coop-multiplayer) at a fixed commit; they are part of the launcher (`launcher/modsrc/coopmod`, with their license) and checked the same way, so nothing is downloaded for them. Our files replace the ones we changed (`launcher/modsrc/coopmod-changes.diff` shows every change against the original) and our own classes are added. Then it compiles `System\HGame.u` with M212's compiler. Your previous `HGame.u` is kept as `HGame.u.bak-hp2coop-launcher`; if compiling fails, the previous file is put back.
 3. It compiles our own package `System\HP2CoopExt.u` (`launcher/modsrc/HP2CoopExt`). The mod loads it at runtime through a small docking class (`HGame.CoopExt`); if it is missing, the game plays like the plain co-op mod (everyone as Harry). Already in it: the HUD parts, the characters (list, models, animations, wand size, voice pitch) the ESC menu's Unstuck / To-partner buttons the vote to skip cutscenes and reviving the partner, shared cutscenes (sync, waiting for the partner, waking up in them, "both unconscious") and shared saves. HGame keeps only what must live in the game's own classes: the figures' states (unconscious, getting up, waiting) and small hooks in the cutscene, save book, HUD and ESC menu. It also shows our messages ("... revived you", "Connected with ...") readably in the middle of the screen. Without the extension nobody falls unconscious: players die as in the plain co-op mod, and messages go to the console line. Our features move into this package step by step, so updates of the co-op mod or M212 touch as little of our work as possible.
 4. It generates the character models (`System\HP2CoopDraconia.u`, about 40 MB) from your own game files:
    - Draconia Malfoy: our own body on Harry's skeleton, with Draco's head and Hermione's hands.
@@ -96,7 +96,7 @@ Each launcher starts exactly **one** game. **Keep the launcher window open while
 **If someone drops out:**
 - A short internet outage is repaired by the launchers on their own (for up to 2 minutes); the games just wait.
 - If the guest's game closes or crashes, the host's game pauses at once (enemies, boss fights, everything) and asks: wait for the guest, or *Play on alone* (ESC menu).
-- The guest presses *Start the game again* in the launcher, or *Rejoin* in the main menu after restarting the launcher. Their game loads the last shared save on the host's map; they watch or skip their cutscenes (skipping needs no vote when the host has seen them), are then placed beside the host, and both games go on at the same moment.
+- The guest presses *Start the game again* in the launcher, or *Rejoin* in the main menu after restarting the launcher. Their game loads the last shared save, and the host's game loads it too, so both worlds are the same again (doors, switches, enemies and pickups as at that save; the host loses what was done since). The guest is placed beside the host, and both games go on at the same moment. The host's game loads only while it waits for the returning guest, once per return.
 - After *Play on alone* nobody can rejoin that game. The host waits at most 30 minutes.
 - If the host's game ends, the session ends. Host again with the same partner and choose *Last shared save* to go on from there.
 
@@ -209,7 +209,7 @@ launcher/
 ## Credits
 
 - **Metallicafan212** for the M212 engine
-- **jenyaalexanov** for [hp2-coop-multiplayer](https://github.com/jenyaalexanov/hp2-coop-multiplayer) (MIT license). Its classes are downloaded at a fixed commit while building; `launcher/modsrc/HGame` holds our changed versions of five of them (diff: `launcher/modsrc/coopmod-changes.diff`) and our own classes; its license is in `launcher/modsrc/HGame/LICENSE-hp2-coop-multiplayer`.
+- **jenyaalexanov** for [hp2-coop-multiplayer](https://github.com/jenyaalexanov/hp2-coop-multiplayer) (MIT license). Its original classes at a fixed commit are in `launcher/modsrc/coopmod` together with its license (`launcher/modsrc/coopmod/LICENSE`); `launcher/modsrc/HGame` holds our changed versions of some of them (diff: `launcher/modsrc/coopmod-changes.diff`) and our own classes.
 - **Die4Ever** for the [unrealscript-injector](https://github.com/Die4Ever/unrealscript-injector) whose `injects` mechanism `modbuild.go` follows.
 - Draconia Malfoy is generated on your PC by `launcher/draconia.go`; Harry's skeleton, Draco's head and Hermione's hands come from your own game files. The other characters' animation sets are made on your PC from Harry's (`launcher/retarget.go`).
 

@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -66,20 +67,25 @@ func TestSourceLists(t *testing.T) {
 	}
 }
 
-// HP2_GAME_ROOT set: the co-op mod's classes come from the pinned commit
-// (local copy or download) with the expected hashes.
-func TestRealCoopSources(t *testing.T) {
-	root := os.Getenv("HP2_GAME_ROOT")
-	if root == "" {
-		t.Skip()
-	}
+// The co-op mod's original classes are built into the launcher with the
+// expected hashes and its license; nothing is downloaded for them.
+func TestBuiltInCoopSources(t *testing.T) {
 	dir := t.TempDir()
-	if err := fetchSources(context.Background(), coopSources, dir, root, nil); err != nil {
+	if err := fetchSources(context.Background(), coopSources, dir, dir, nil); err != nil {
 		t.Fatal(err)
+	}
+	list, _ := sourceList(coopSources)
+	for _, e := range list {
+		if fileSum(filepath.Join(dir, filepath.FromSlash(e.path))) != e.sum {
+			t.Errorf("%s: wrong content", e.path)
+		}
+	}
+	if b, err := os.ReadFile(filepath.Join("modsrc", "coopmod", "LICENSE")); err != nil || !strings.Contains(string(b), "MIT License") {
+		t.Error("the co-op mod's license is missing")
 	}
 }
 
-// HP2_COOP_DIFF=1 (needs git and the network): rewrites
+// HP2_COOP_DIFF=1 (needs git): rewrites
 // modsrc/coopmod-changes.diff, our changes against the pinned co-op mod.
 // Run it after changing one of our copies of its classes.
 func TestWriteCoopModDiff(t *testing.T) {
