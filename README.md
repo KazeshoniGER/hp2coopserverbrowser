@@ -91,6 +91,13 @@ Windows may show a SmartScreen warning on first start because the file has no pa
 
 Each launcher starts exactly **one** game. **Keep the launcher window open while playing.** It carries the connection.
 
+**If someone drops out:**
+- A short internet outage is repaired by the launchers on their own (for up to 2 minutes); the games just wait.
+- If the guest's game closes or crashes, the host's game pauses at once (enemies, boss fights, everything) and asks: wait for the guest, or *Play on alone* (ESC menu).
+- The guest presses *Start the game again* in the launcher, or *Rejoin* in the main menu after restarting the launcher. Their game loads the last shared save on the host's map; they watch or skip their cutscenes (skipping needs no vote when the host has seen them), are then placed beside the host, and both games go on at the same moment.
+- After *Play on alone* nobody can rejoin that game. The host waits at most 30 minutes.
+- If the host's game ends, the session ends.
+
 ### How the connection works
 
 | Part | Route |
@@ -121,6 +128,7 @@ Goal: playing with strangers must not put anyone at risk.
 - **Data from the other game is checked in the mod too.** Map names must be plain names (no URL options or addresses), spell and pickup classes must come from the game's own `HGame` package, names are shortened and stripped of control characters, character choices come from a fixed list, a cutscene from the partner is only played if your own current map has a cutscene of that plain name.
 - **Nothing the other player sends can run code.** In the launcher no program is started with data from others and nothing is inserted as HTML. In the mod, data from the other game is never used as a console command or URL; numbers are range-checked (no NaN/infinity), animation names are limited, so a modified game on the other side cannot crash yours.
 - **Custom maps are never transferred.** The host only names a map; it is loaded from your own `Maps` folder. Be careful where you get maps from: an Unreal map can contain scripts, so only install maps from people you trust.
+- **Rejoining needs a secret of that session.** The host gives the guest a random code when the game starts; only the guest's launcher with that code, from the same player key, can come back, and only while the host waits. No save files are ever transferred: a returning player loads their own last save.
 - **Lobby chat is plain text.** Control and direction-override characters are removed, messages are limited to 200 characters and 2 per second; the host can kick a player, who then cannot rejoin that lobby.
 - **No account, no passwords on servers, no telemetry.** Settings are stored locally in `%APPDATA%\HP2CoopLauncher`.
 

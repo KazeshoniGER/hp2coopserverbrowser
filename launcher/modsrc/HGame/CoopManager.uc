@@ -51,6 +51,8 @@ var config bool bLoopbackOnly;   // launcher: accept co-op packets only from 127
 var config string StartGState;
 var config string StartSpells;
 var bool bChapterReload;
+var bool bRejoinLoad;    // HP2 Coop Launcher: back into a running game
+var config bool bRejoinPlace;   // after that load: place us beside the host once (kept in the ini: a save load keeps it)
 // Cutscene skip vote. Texts: from HP2Coop.<lang> (LoadTexts); {name} and
 // {n} are replaced.
 // Player-visible messages: the launcher writes them in its own language
@@ -221,6 +223,18 @@ function ApplyChapterStart()
     StartGState = "";
     StartSpells = "";
     SaveConfig();
+    // HP2 Coop Launcher: back into a running co-op game from our last
+    // shared save, a moment after the start like a chapter start.
+    if (gs == "LOADSAVE")
+    {
+        LogMsg("rejoin: loading the last shared save");
+        bRejoinLoad = true;
+        bRejoinPlace = true;
+        SaveConfig();
+        bChapterReload = true;
+        ChapterReloadAt = Level.TimeSeconds + 0.5;
+        return;
+    }
     // Only the game's own chapter states are accepted.
     if (Left(Caps(gs), 6) != "GSTATE" || Len(gs) != 9)
         return;
@@ -626,6 +640,15 @@ function OnPacket(string Text)
         return;
     }
 
+    // HP2 Coop Launcher: messages from our own launcher ("L"), never from
+    // the partner (the launcher drops them on the way); not partner traffic.
+    if (parts[2] == "L")
+    {
+        if (GetExt() != None)
+            Ext.PeerMessage(parts, n);
+        return;
+    }
+
     LastRecvTime = Level.TimeSeconds;
     RecvCount++;
 
@@ -764,6 +787,8 @@ function OnPacket(string Text)
         HidePuppet();
         if (!bIsHost)
             HelloAccum = 0.0;
+        if (GetExt() != None)
+            Ext.PeerMessage(parts, n);
     }
     // anything else: the extension's messages (it checks every field)
     else if (GetExt() != None)
@@ -1084,6 +1109,13 @@ function ReviveTick(float dt)
 }
 
 // Sends one message of ours to the partner (PROTO|body).
+// To our own launcher (HP2 Coop Launcher), through the game's link.
+function SendLauncher(string body)
+{
+    if (Link != None)
+        Link.SendTo(PROTO$"|L|"$body);
+}
+
 function SendPeer(string body)
 {
     if (bConnected && Link != None)
@@ -1205,6 +1237,13 @@ function HidePuppet()
 
 event Tick(float dt)
 {
+    // paused: we tick only so the extension sees the partner come back
+    if (Level.Pauser != "")
+    {
+        if (GetExt() != None)
+            Ext.PausedTick(dt);
+        return;
+    }
     WandSizeTick();
     if (GetExt() != None)
         Ext.Tick(dt);
@@ -1222,6 +1261,12 @@ event Tick(float dt)
     {
         bChapterReload = false;
         JustTraveledUntil = Level.TimeSeconds + TRAVEL_GUARD;
+        if (bRejoinLoad)
+        {
+            bRejoinLoad = false;
+            Player.ConsoleCommand("LoadGame 0");
+            return;
+        }
         Player.LoadLevel(CurrentMapFile()$".unr");
         return;
     }
@@ -1375,6 +1420,7 @@ defaultproperties
     bHidden=True
     bStasis=False
     bTickIgnoredWhenPaused=False
+    bAlwaysTick=True
     bShowDebug=True
     RemoteRole=ROLE_None
 }

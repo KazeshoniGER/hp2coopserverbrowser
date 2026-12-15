@@ -27,7 +27,15 @@ function LevelReset()
 
 function VoteSkip()
 {
-    if (bSkipLocal || !Mgr.bConnected)
+    // without the partner (not connected, or a cutscene only we watch):
+    // skip at once
+    if (!Mgr.bConnected || Mgr.RemoteMap != Mgr.MapName()
+        || (CoopExtMain(Mgr.Ext) != None && CoopExtMain(Mgr.Ext).Cut.PlayingAlone()))
+    {
+        DoSkip();
+        return;
+    }
+    if (bSkipLocal)
         return;
     bSkipLocal = true;
     Mgr.SendPeer("SKIP");

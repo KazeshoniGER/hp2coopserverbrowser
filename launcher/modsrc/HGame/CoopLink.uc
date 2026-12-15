@@ -90,3 +90,11 @@ event Destroyed()
     mgr = None;
     Super.Destroyed();
 }
+
+defaultproperties
+{
+    // HP2 Coop Launcher: keeps listening while the game is paused (the
+    // game pauses while waiting for a partner who dropped out)
+    bTickIgnoredWhenPaused=False
+    bAlwaysTick=True
+}

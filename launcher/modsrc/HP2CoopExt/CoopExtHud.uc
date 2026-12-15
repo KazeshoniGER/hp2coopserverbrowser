@@ -21,12 +21,13 @@ function Draw(Canvas Canvas, HPHud h, CoopManager mgr)
     if (Hud == None || mgr == None)
         return;
     // Same conditions as the game's own HUD: hidden in cutscenes and menus.
-    if (mgr.bConnected && !Hud.bHideHud && !Hud.bCutSceneMode
+    if (!Hud.bHideHud && !Hud.bCutSceneMode
         && (Hud.managerCutScene == None || !Hud.managerCutScene.bBothBordersActive)
         && !PartnerHudMenuOpen())
     {
-        DrawPartnerHealth(Canvas, mgr);
-        DrawReviveInfo(Canvas, mgr);
+        if (mgr.bConnected)
+            DrawPartnerHealth(Canvas, mgr);
+        DrawReviveInfo(Canvas, mgr);   // also while the partner is away
     }
     if (mgr.bConnected && Hud.bCutSceneMode && !PartnerHudMenuOpen())
         DrawSkipVote(Canvas, mgr);
@@ -144,27 +145,43 @@ function DrawSkipVote(Canvas Canvas, CoopManager mgr)
     local float xl, yl;
     local Font f;
     local CoopExtSkip sk;
+    local CoopExtCutscene cs;
 
     if (CoopExtMain(mgr.Ext) == None)
         return;
     sk = CoopExtMain(mgr.Ext).Skip;
-    if (sk == None || sk.SkipVotes() == 0)
-        return;
+    cs = CoopExtMain(mgr.Ext).Cut;
     f = CoopFont(Canvas);
-    if (f == None)
+    if (f == None || sk == None)
         return;
-    if (sk.bSkipRemote)
-        who = mgr.RemoteName;
+    // only we watch this one: skipping needs no vote
+    if (cs != None && cs.PlayingAlone())
+    {
+        if (cs.bAloneSeen)
+            s = cs.CutSeenText;
+        else
+            s = cs.CutAloneText;
+        if (s == "")
+            return;
+        s = class'CoopManager'.static.StrReplace(s, "{name}", mgr.RemoteName);
+    }
     else
-        who = class'CoopManager'.static.CleanName(mgr.PlayerName);
-    s = sk.SkipVoteText;
-    if (s == "")
-        s = "{name} wants to skip the cutscene ({n}/2)";
-    // {n} first: the name is inserted last, so it can never add placeholders.
-    s = class'CoopManager'.static.StrReplace(s, "{n}", sk.SkipVotes());
-    s = class'CoopManager'.static.StrReplace(s, "{name}", who);
-    if (!sk.bSkipLocal && sk.SkipHintText != "")
-        s = s $ " - " $ sk.SkipHintText;
+    {
+        if (sk.SkipVotes() == 0)
+            return;
+        if (sk.bSkipRemote)
+            who = mgr.RemoteName;
+        else
+            who = class'CoopManager'.static.CleanName(mgr.PlayerName);
+        s = sk.SkipVoteText;
+        if (s == "")
+            s = "{name} wants to skip the cutscene ({n}/2)";
+        // {n} first: the name is inserted last, so it can never add placeholders.
+        s = class'CoopManager'.static.StrReplace(s, "{n}", sk.SkipVotes());
+        s = class'CoopManager'.static.StrReplace(s, "{name}", who);
+        if (!sk.bSkipLocal && sk.SkipHintText != "")
+            s = s $ " - " $ sk.SkipHintText;
+    }
     Canvas.Font = f;
     Canvas.StrLen(s, xl, yl);
     Canvas.DrawColor.R = 0;
@@ -187,12 +204,22 @@ function DrawReviveInfo(Canvas Canvas, CoopManager mgr)
     local Font f;
     local CoopExtRevive rv;
     local CoopExtCutscene cs;
+    local string nm;
 
     if (CoopExtMain(mgr.Ext) == None)
         return;
+    nm = mgr.RemoteName;
+    // the partner dropped out: only that (waiting / reconnecting)
+    if (CoopExtMain(mgr.Ext).Rejoin.Waiting())
+    {
+        s = CoopExtMain(mgr.Ext).Rejoin.HintText();
+        nm = CoopExtMain(mgr.Ext).Rejoin.PartnerName();
+    }
     rv = CoopExtMain(mgr.Ext).Revive;
     cs = CoopExtMain(mgr.Ext).Cut;
-    if (cs.PendingCut != None
+    if (CoopExtMain(mgr.Ext).Rejoin.Waiting() || !mgr.bConnected)
+        ;
+    else if (cs.PendingCut != None
         || (cs.BarrierCut != None && mgr.Level.TimeSeconds - cs.BarrierSince > 1.0))
         s = cs.CutWaitSelfText;
     else if (mgr.bDowned && mgr.bAllowRevive)
@@ -215,7 +242,7 @@ function DrawReviveInfo(Canvas Canvas, CoopManager mgr)
     if (f == None)
         return;
     // the name is inserted last, so it can never add placeholders
-    s = class'CoopManager'.static.StrReplace(s, "{name}", mgr.RemoteName);
+    s = class'CoopManager'.static.StrReplace(s, "{name}", nm);
     Canvas.Font = f;
     Canvas.StrLen(s, xl, yl);
     Canvas.DrawColor.R = 0;

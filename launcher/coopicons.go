@@ -18,6 +18,7 @@ import (
 var coopIcons = map[string]func(x, y float64) (rgba [4]float64, ok bool){
 	"CoopIconUnstuck.png": iconUnstuck,
 	"CoopIconFriend.png":  iconFriend,
+	"CoopIconAlone.png":   iconAlone,
 }
 
 // Each icon also as <name>Off.png: grey, for a button on cooldown.
@@ -160,6 +161,26 @@ func iconFriend(x, y float64) ([4]float64, bool) {
 		return [4]float64{c[0] * 0.8, c[1] * 0.8, c[2] * 0.8, 1}, true
 	}
 	if person(-7, 2, 0.85, 1.6) {
+		return iconOutline, true
+	}
+	return [4]float64{}, false
+}
+
+// One figure with an arrow ahead (play on alone).
+func iconAlone(x, y float64) ([4]float64, bool) {
+	person := func(g float64) bool {
+		const cx, cy = -6.0, 0.0
+		head := math.Hypot(x-cx, y-(cy+8.5)) < 5.2+g
+		body := math.Hypot((x-cx)/(8.5+g), (y-(cy-7))/(10+g)) < 1 && y < cy+1.5+g
+		return head || body
+	}
+	arrow := func(g float64) bool {
+		return inTri(x, y, [2]float64{6 - g, 9 + g*1.4}, [2]float64{6 - g, -9 - g*1.4}, [2]float64{17 + g*1.6, 0})
+	}
+	if person(0) || arrow(0) {
+		return gold(y), true
+	}
+	if person(1.6) || arrow(1.6) {
 		return iconOutline, true
 	}
 	return [4]float64{}, false

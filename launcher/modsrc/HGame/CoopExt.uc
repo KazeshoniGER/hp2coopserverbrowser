@@ -64,6 +64,10 @@ function float VoicePitch(string id)
 // Every frame of the CoopManager (also while paused).
 function Tick(float dt);
 
+// Every frame while the game is paused (ESC menu, or waiting for a partner
+// who dropped out); nothing else of the mod runs then.
+function PausedTick(float dt);
+
 // A new level or situation: forget per-level state.
 function LevelReset();
 

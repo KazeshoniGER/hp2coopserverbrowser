@@ -32,6 +32,7 @@ var float CutWakeSentAt;
 var float CutWakeAt;          // partner's cutscene started while we are down
 var float RestartAt;          // both unconscious: restart the level at this time
 var string MsgBothDown;
+var string CutAloneText, CutSeenText;
 // Starting together: our cutscene waits here until the partner is ready
 // at the same one; the host gives the go.
 const BARRIER_WAIT = 10.0;    // no answer: play alone
@@ -42,6 +43,8 @@ var float BarrierSince, BarrierSentAt, BarrierLimit, BarrierGoAt;
 var string PeerReadyCut;      // the partner is ready at this cutscene
 var float PeerReadyAt;
 var float GoSentAt, BusySentAt;
+var CutScene AloneCut;        // playing without the partner: skipping needs no vote
+var bool bAloneSeen;          // ... because the partner saw it already
 
 function Init(CoopManager m)
 {
@@ -49,6 +52,8 @@ function Init(CoopManager m)
     CutWaitSelfText = Mgr.Text("CutWaitSelfText");
     CutWaitPartnerText = Mgr.Text("CutWaitPartnerText");
     MsgBothDown = Mgr.Text("MsgBothDown");
+    CutAloneText = Mgr.Text("CutAloneText");
+    CutSeenText = Mgr.Text("CutSeenText");
     LevelReset();
 }
 
@@ -63,6 +68,7 @@ function LevelReset()
     RestartAt = 0;
     CutWakeAt = 0;
     PendingCut = None;
+    AloneCut = None;
     if (BarrierCut != None && Mgr.Player != None)
         Mgr.Player.CoopFreeze(false);
     BarrierCut = None;
@@ -108,11 +114,17 @@ function bool PeerMessage(out string parts[24], int n)
         if (n >= 5 && parts[3] == Mgr.MapName() && class'CoopManager'.static.SafeMapName(parts[4]))
             PeerGo(parts[4]);
     }
-    else if (parts[2] == "CUTNO" || parts[2] == "CUTBUSY")
+    else if (parts[2] == "CUTNO" || parts[2] == "CUTBUSY" || parts[2] == "CUTDONE")
     {
         if (n >= 5 && BarrierCut != None && parts[3] == Mgr.MapName() && parts[4] ~= string(BarrierCut.Name))
         {
-            if (parts[2] == "CUTNO")
+            if (parts[2] == "CUTDONE")
+            {
+                // the partner saw it already (we are behind them)
+                BarrierCut_PlayAlone("partner saw it already");
+                bAloneSeen = true;
+            }
+            else if (parts[2] == "CUTNO")
                 BarrierCut_PlayAlone("partner cannot play it");
             else    // still in another cutscene: keep waiting (up to a limit)
                 BarrierLimit = FMin(BarrierLimit + 1.0, BARRIER_WAIT_MAX);
@@ -291,7 +303,8 @@ function PeerReady(string map, string cutName)
         return;
     if (c.bPlayOnce && c.nPlayedCount > 0)
     {
-        Mgr.SendPeer("CUTNO|"$map$"|"$cutName);
+        // seen here already (the partner is behind, e.g. back from a save)
+        Mgr.SendPeer("CUTDONE|"$map$"|"$cutName);
         PeerReadyCut = "";
         return;
     }
@@ -437,7 +450,15 @@ function BarrierCut_PlayAlone(string why)
     if (Mgr.Player != None)
         Mgr.Player.CoopFreeze(false);
     Mgr.LogMsg("cutscene "$string(c.Name)$": playing alone ("$why$")");
+    AloneCut = c;
+    bAloneSeen = false;
     PlayCutNow(c);
+}
+
+// We watch this cutscene without the partner: skipping needs no vote.
+function bool PlayingAlone()
+{
+    return AloneCut != None && AloneCut.bPlaying;
 }
 
 function CutScene FindCut(string cutName)

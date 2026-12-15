@@ -255,6 +255,15 @@ function SaveGame()
     Super.SaveGame();
 }
 
+// HP2 Coop Launcher: the game is paused while waiting for a partner who
+// dropped out (Level.Pauser "HP2Coop", HP2CoopExt): no spells meanwhile.
+exec function AltFire(optional float f)
+{
+    if (Level.Pauser == "HP2Coop")
+        return;
+    Super.AltFire(f);
+}
+
 exec function CoopHost(optional int port)
 {
     GetCoop().Host(port);

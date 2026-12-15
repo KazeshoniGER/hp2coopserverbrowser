@@ -121,6 +121,11 @@ function render() {
   if (v === "profile") renderProfile();
   if (v === "options") renderOptions();
   if (v === "solo") renderSolo();
+  if (v === "menu") {
+    // only while the host of our last game still waits for us
+    $("rejoinBtn").hidden = !state.rejoin;
+    $("rejoinSub").textContent = state.rejoin ? t("menu.rejoin.sub", { name: state.rejoin }) : "";
+  }
 }
 
 let soloStart = "new";
@@ -349,8 +354,15 @@ function renderRoom() {
   start.hidden = !r.isHost;
   start.disabled = !r.allReady || state.gameRunning;
 
+  const other = r.peerName || "?";
+  $("relaunchBtn").hidden = !r.relaunch;
+  $("aloneBtn").hidden = !(r.isHost && r.lost && !r.alone);
   let hint;
-  if (state.gameRunning) hint = t("room.hint.running");
+  if (r.lost && r.isHost) hint = t("room.hint.lost", { name: other });
+  else if (r.lost) hint = t("room.hint.reconnecting", { name: other });
+  else if (r.relaunch) hint = t("room.hint.relaunch", { name: other });
+  else if (r.alone) hint = t("room.hint.alone");
+  else if (state.gameRunning) hint = t("room.hint.running");
   else if (!r.myReady) hint = t("room.hint.pickAndReady");
   else if (!r.allReady) hint = t("room.hint.waitReady");
   else hint = r.isHost ? t("room.hint.host") : t("room.hint.guest");
@@ -562,6 +574,9 @@ const actions = {
   createLobby: () => api("host", { name: $("hostName").value, password: $("hostPassword").value }),
   leave: () => { view = "menu"; return api("leave"); },
   start: () => api("start"),
+  rejoin: () => api("rejoin"),
+  relaunch: () => api("relaunch"),
+  playAlone: () => api("playAlone"),
   toggleReady: () => api("ready", { ready: String(!(state.room && state.room.myReady)) }),
   quit: async () => {
     const msg = t("quit.done");

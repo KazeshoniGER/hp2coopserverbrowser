@@ -50,12 +50,15 @@ type LobbyInfo struct {
 
 // Signal is the private, encrypted handshake between two launchers.
 type Signal struct {
-	Type      string `json:"type"` // join | answer | reject
+	Type      string `json:"type"` // join | answer | reject | resume | resume-ok | resume-no | probe | probe-state | resume-bye
 	Name      string `json:"name,omitempty"`
 	Character string `json:"character,omitempty"`
 	Password  string `json:"password,omitempty"`
 	SDP       string `json:"sdp,omitempty"`
 	Reason    string `json:"reason,omitempty"`
+	Token     string `json:"token,omitempty"`    // rejoin secret (resume, probe, resume-bye)
+	Map       string `json:"map,omitempty"`      // resume-ok: the host's current map
+	NoRevive  bool   `json:"noRevive,omitempty"` // resume-ok: reviving switched off
 	Version   int    `json:"version"`
 }
 

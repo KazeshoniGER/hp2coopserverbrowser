@@ -1,9 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
-	"net"
 	"sync"
 	"time"
 
@@ -45,10 +45,10 @@ type peerLink struct {
 	game *webrtc.DataChannel
 	ctl  *webrtc.DataChannel
 
-	mu      sync.Mutex
-	udp     *net.UDPConn
-	gameDst *net.UDPAddr // where packets from the peer are delivered locally
-	closed  bool
+	mu     sync.Mutex
+	br     *gameBridge // the local game (set by gameBridge.SetLink)
+	up     bool        // the connection is established
+	closed bool
 
 	onCtl   func(CtlMsg)
 	onState func(connected bool)
@@ -104,10 +104,16 @@ func (l *peerLink) wire() {
 	l.pc.OnConnectionStateChange(func(s webrtc.PeerConnectionState) {
 		switch s {
 		case webrtc.PeerConnectionStateConnected:
+			l.mu.Lock()
+			l.up = true
+			l.mu.Unlock()
 			if l.onState != nil {
 				l.onState(true)
 			}
 		case webrtc.PeerConnectionStateFailed, webrtc.PeerConnectionStateClosed, webrtc.PeerConnectionStateDisconnected:
+			l.mu.Lock()
+			l.up = false
+			l.mu.Unlock()
 			if l.onState != nil {
 				l.onState(false)
 			}
@@ -141,11 +147,15 @@ func (l *peerLink) attachGame(dc *webrtc.DataChannel) {
 		if m.IsString || len(m.Data) == 0 || len(m.Data) > maxGamePacket || !l.gameLimit.allow() {
 			return
 		}
+		// messages between a game and its launcher never come from the partner
+		if bytes.HasPrefix(m.Data, launcherPrefix) {
+			return
+		}
 		l.mu.Lock()
-		udp, dst := l.udp, l.gameDst
+		br := l.br
 		l.mu.Unlock()
-		if udp != nil && dst != nil {
-			_, _ = udp.WriteToUDP(m.Data, dst)
+		if br != nil {
+			br.ToGame(m.Data)
 		}
 	})
 }
@@ -265,55 +275,22 @@ func newHostLink(extra []ICEServer, offer string, setup func(*peerLink)) (*peerL
 	return l, sdp, nil
 }
 
-// StartHostBridge forwards peer packets to the host's game on 127.0.0.1:7777
-// and sends the game's replies back.
-func (l *peerLink) StartHostBridge() error {
-	udp, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
-	if err != nil {
-		return err
-	}
+func (l *peerLink) setBridge(b *gameBridge) {
 	l.mu.Lock()
-	l.udp = udp
-	l.gameDst = &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: hostGamePort}
+	l.br = b
 	l.mu.Unlock()
-	go l.pumpFromGame(udp, false)
-	return nil
 }
 
-// StartClientBridge listens on 127.0.0.1:7780; the joining game connects
-// there as if it were the host.
-func (l *peerLink) StartClientBridge() error {
-	udp, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: clientProxyPort})
-	if err != nil {
-		return fmt.Errorf("Port %d belegt: %w", clientProxyPort, err)
-	}
+// Up: the connection is established right now.
+func (l *peerLink) Up() bool {
 	l.mu.Lock()
-	l.udp = udp
-	l.mu.Unlock()
-	go l.pumpFromGame(udp, true)
-	return nil
+	defer l.mu.Unlock()
+	return l.up && !l.closed
 }
 
-func (l *peerLink) pumpFromGame(udp *net.UDPConn, learnDst bool) {
-	buf := make([]byte, 65536)
-	for {
-		n, from, err := udp.ReadFromUDP(buf)
-		if err != nil {
-			return
-		}
-		if !from.IP.IsLoopback() {
-			continue
-		}
-		if learnDst {
-			l.mu.Lock()
-			l.gameDst = from
-			l.mu.Unlock()
-		} else if from.Port != hostGamePort {
-			continue // host side: only the game's own socket
-		}
-		if l.game != nil && l.game.ReadyState() == webrtc.DataChannelStateOpen {
-			_ = l.game.Send(append([]byte(nil), buf[:n]...))
-		}
+func (l *peerLink) sendGame(p []byte) {
+	if l.game != nil && l.game.ReadyState() == webrtc.DataChannelStateOpen {
+		_ = l.game.Send(append([]byte(nil), p...))
 	}
 }
 
@@ -324,10 +301,7 @@ func (l *peerLink) Close() {
 		return
 	}
 	l.closed = true
-	udp := l.udp
+	l.br = nil
 	l.mu.Unlock()
-	if udp != nil {
-		udp.Close()
-	}
 	l.pc.Close()
 }

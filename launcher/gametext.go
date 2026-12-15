@@ -30,10 +30,15 @@ var gameTextKeys = []string{
 	"DownSelfWaitText", "DownPartnerWaitText", "ReviveReadyText", "CutWaitSelfText", "CutWaitPartnerText",
 	"UnstuckButtonText", "ToFriendButtonText", "UnstuckTipText", "ToFriendTipText", "MsgUnstuckNone", "MsgUnstuckBlocked", "MsgPartnerUnstuck", "MsgPartnerToYou", "MsgUnstuckWait", "CooldownInfoText",
 	"MsgVersion",
+	"RejoinWaitText", "RejoinReconnectText", "AloneButtonText", "AloneTipText", "MsgPlayingAlone",
+	"CutAloneText", "CutSeenText", "RejoinBackText",
 }
 
 var gameTexts = map[string]map[string]string{
 	"en": {
+		"RejoinBackText": "{name} is back and rejoining - the game goes on in a moment",
+		"CutAloneText":   "Only you are watching this cutscene - Skip works right away, without a vote", "CutSeenText": "{name} has already seen this cutscene - Skip works right away, without a vote",
+		"RejoinWaitText": "{name} lost the connection. Wait for them to rejoin, or play on alone? (Play on alone: ESC menu)", "RejoinReconnectText": "Connection to {name} lost - it is being rebuilt ...", "AloneButtonText": "Play on alone", "AloneTipText": "Stop waiting for {name}: they can no longer rejoin this game", "MsgPlayingAlone": "You play on alone",
 		"CutWaitSelfText":    "Waiting for {name} - the cutscene starts when {name} reaches this spot too",
 		"CutWaitPartnerText": "{name} is waiting for you for the next cutscene - go to {name}",
 		"ReviveReadyText":    "Release to revive {name}",
@@ -51,6 +56,9 @@ var gameTexts = map[string]map[string]string{
 		"MsgVersion":       "Your partner has a different version of HP2 Coop - both need the same version",
 	},
 	"de": {
+		"RejoinBackText": "{name} ist zurück und steigt wieder ein - gleich geht es weiter",
+		"CutAloneText":   "Nur du siehst diese Zwischensequenz - Überspringen geht sofort, ohne Abstimmung", "CutSeenText": "{name} kennt diese Zwischensequenz schon - Überspringen geht sofort, ohne Abstimmung",
+		"RejoinWaitText": "{name} hat die Verbindung verloren. Auf den Wiedereinstieg warten oder allein weiterspielen? (Allein weiterspielen: ESC-Menü)", "RejoinReconnectText": "Verbindung zu {name} unterbrochen - sie wird neu aufgebaut ...", "AloneButtonText": "Allein weiterspielen", "AloneTipText": "Nicht mehr auf {name} warten: Ein Wiedereinstieg ist dann nicht mehr möglich", "MsgPlayingAlone": "Du spielst allein weiter",
 		"CutWaitSelfText":    "Warte auf {name} - die Zwischensequenz startet, sobald {name} auch hier ist",
 		"CutWaitPartnerText": "{name} wartet auf dich für die nächste Zwischensequenz - geh zu {name}",
 		"ReviveReadyText":    "Loslassen, um {name} wiederzubeleben",
@@ -68,6 +76,9 @@ var gameTexts = map[string]map[string]string{
 		"MsgVersion":       "Dein Mitspieler hat eine andere Version von HP2 Coop - ihr braucht beide dieselbe",
 	},
 	"fr": {
+		"RejoinBackText": "{name} est de retour et rejoint la partie - ça reprend dans un instant",
+		"CutAloneText":   "Tu es seul à regarder cette cinématique - Passer fonctionne tout de suite, sans vote", "CutSeenText": "{name} a déjà vu cette cinématique - Passer fonctionne tout de suite, sans vote",
+		"RejoinWaitText": "{name} a perdu la connexion. Attendre son retour ou continuer seul ? (Continuer seul : menu Échap)", "RejoinReconnectText": "Connexion avec {name} interrompue - rétablissement en cours ...", "AloneButtonText": "Continuer seul", "AloneTipText": "Ne plus attendre {name} : il ne pourra plus rejoindre cette partie", "MsgPlayingAlone": "Tu continues seul",
 		"CutWaitSelfText":    "En attente de {name} - la cinématique commence quand {name} arrive ici aussi",
 		"CutWaitPartnerText": "{name} t'attend pour la prochaine cinématique - rejoins {name}",
 		"ReviveReadyText":    "Relâche pour réanimer {name}",
@@ -85,6 +96,9 @@ var gameTexts = map[string]map[string]string{
 		"MsgVersion":       "Ton partenaire a une autre version de HP2 Coop - il vous faut la même version",
 	},
 	"es": {
+		"RejoinBackText": "{name} ha vuelto y se está uniendo - la partida sigue en un momento",
+		"CutAloneText":   "Solo tú ves esta escena - Saltar funciona al momento, sin votación", "CutSeenText": "{name} ya ha visto esta escena - Saltar funciona al momento, sin votación",
+		"RejoinWaitText": "{name} ha perdido la conexión. ¿Esperar a que vuelva o seguir jugando solo? (Seguir jugando solo: menú Esc)", "RejoinReconnectText": "Conexión con {name} perdida - se está restableciendo ...", "AloneButtonText": "Seguir jugando solo", "AloneTipText": "Dejar de esperar a {name}: ya no podrá volver a esta partida", "MsgPlayingAlone": "Sigues jugando solo",
 		"CutWaitSelfText":    "Esperando a {name} - la cinemática empieza cuando {name} llegue aquí también",
 		"CutWaitPartnerText": "{name} te espera para la siguiente cinemática - ve con {name}",
 		"ReviveReadyText":    "Suelta para reanimar a {name}",
@@ -102,6 +116,9 @@ var gameTexts = map[string]map[string]string{
 		"MsgVersion":       "Tu compañero tiene otra versión de HP2 Coop - necesitáis la misma versión",
 	},
 	"it": {
+		"RejoinBackText": "{name} è di nuovo qui e sta rientrando - si riprende tra un attimo",
+		"CutAloneText":   "Solo tu stai guardando questa scena - Salta funziona subito, senza voto", "CutSeenText": "{name} ha già visto questa scena - Salta funziona subito, senza voto",
+		"RejoinWaitText": "{name} ha perso la connessione. Aspettare che rientri o continuare da solo? (Continua da solo: menu Esc)", "RejoinReconnectText": "Connessione con {name} interrotta - la sto ristabilendo ...", "AloneButtonText": "Continua da solo", "AloneTipText": "Non aspettare più {name}: non potrà più rientrare in questa partita", "MsgPlayingAlone": "Continui da solo",
 		"CutWaitSelfText":    "In attesa di {name} - la scena inizia quando anche {name} arriva qui",
 		"CutWaitPartnerText": "{name} ti aspetta per la prossima scena - raggiungi {name}",
 		"ReviveReadyText":    "Rilascia per rianimare {name}",
@@ -119,6 +136,9 @@ var gameTexts = map[string]map[string]string{
 		"MsgVersion":       "Il tuo compagno ha un'altra versione di HP2 Coop - serve la stessa versione",
 	},
 	"pl": {
+		"RejoinBackText": "{name} jest z powrotem i dolacza - gra zaraz ruszy dalej",
+		"CutAloneText":   "Tylko ty ogladasz te scenke - Pomin dziala od razu, bez glosowania", "CutSeenText": "{name} widzial juz te scenke - Pomin dziala od razu, bez glosowania",
+		"RejoinWaitText": "{name} utracil polaczenie. Czekac na jego powrot czy grac dalej samemu? (Graj dalej sam: menu Esc)", "RejoinReconnectText": "Polaczenie z {name} przerwane - trwa ponowne laczenie ...", "AloneButtonText": "Graj dalej sam", "AloneTipText": "Nie czekaj juz na {name}: nie bedzie mogl wrocic do tej gry", "MsgPlayingAlone": "Grasz dalej sam",
 		"CutWaitSelfText":    "Czekasz na {name} - scenka zacznie sie, gdy {name} tez tu dotrze",
 		"CutWaitPartnerText": "{name} czeka na ciebie przed nastepna scenka - idz do {name}",
 		"ReviveReadyText":    "Pusc, aby ocucic {name}",
@@ -136,6 +156,9 @@ var gameTexts = map[string]map[string]string{
 		"MsgVersion":       "Twoj partner ma inna wersje HP2 Coop - oboje potrzebujecie tej samej",
 	},
 	"pt": {
+		"RejoinBackText": "{name} voltou e está entrando de novo - o jogo continua em instantes",
+		"CutAloneText":   "Só você está vendo esta cena - Pular funciona na hora, sem votação", "CutSeenText": "{name} já viu esta cena - Pular funciona na hora, sem votação",
+		"RejoinWaitText": "{name} perdeu a conexão. Esperar a volta dele ou continuar jogando sozinho? (Continuar jogando sozinho: menu Esc)", "RejoinReconnectText": "Conexão com {name} perdida - ela está sendo restabelecida ...", "AloneButtonText": "Continuar jogando sozinho", "AloneTipText": "Parar de esperar por {name}: ele não poderá mais voltar para esta partida", "MsgPlayingAlone": "Você continua jogando sozinho",
 		"CutWaitSelfText":    "Esperando {name} - a cena começa quando {name} também chegar aqui",
 		"CutWaitPartnerText": "{name} está esperando você para a próxima cena - vá até {name}",
 		"ReviveReadyText":    "Solte para reanimar {name}",
@@ -153,6 +176,9 @@ var gameTexts = map[string]map[string]string{
 		"MsgVersion":       "Seu parceiro tem outra versão do HP2 Coop - vocês precisam da mesma versão",
 	},
 	"nl": {
+		"RejoinBackText": "{name} is terug en doet weer mee - het spel gaat zo verder",
+		"CutAloneText":   "Alleen jij kijkt naar deze tussenscène - Overslaan werkt meteen, zonder stemming", "CutSeenText": "{name} heeft deze tussenscène al gezien - Overslaan werkt meteen, zonder stemming",
+		"RejoinWaitText": "{name} is de verbinding kwijt. Wachten tot {name} terugkomt of alleen verder spelen? (Alleen verder spelen: Esc-menu)", "RejoinReconnectText": "Verbinding met {name} verbroken - er wordt opnieuw verbonden ...", "AloneButtonText": "Alleen verder spelen", "AloneTipText": "Niet meer op {name} wachten: {name} kan dan niet meer deelnemen aan dit spel", "MsgPlayingAlone": "Je speelt alleen verder",
 		"CutWaitSelfText":    "Wachten op {name} - de tussenscène start zodra {name} ook hier is",
 		"CutWaitPartnerText": "{name} wacht op je voor de volgende tussenscène - ga naar {name}",
 		"ReviveReadyText":    "Loslaten om {name} te reanimeren",
