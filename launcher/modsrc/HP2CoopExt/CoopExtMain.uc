@@ -16,6 +16,7 @@ var CoopExtRevive Revive;
 var CoopExtCutscene Cut;
 var CoopExtSave Save;
 var CoopExtRejoin Rejoin;
+var CoopExtLoadVote LoadVote;
 
 function string Describe()
 {
@@ -102,6 +103,9 @@ function Init(CoopManager m)
     Rejoin = new class'CoopExtRejoin';
     Rejoin.Init(m);
     Menu.Rejoin = Rejoin;
+    LoadVote = new class'CoopExtLoadVote';
+    LoadVote.Init(m);
+    Menu.LoadVote = LoadVote;
 }
 
 function Tick(float dt)
@@ -111,6 +115,7 @@ function Tick(float dt)
     Skip.Tick(dt);
     Cut.Tick(dt);
     Rejoin.Tick(dt);
+    LoadVote.Tick(dt);
 }
 
 function PausedTick(float dt)
@@ -126,12 +131,13 @@ function LevelReset()
     Cut.LevelReset();
     Save.LevelReset();
     Rejoin.LevelReset();
+    LoadVote.LevelReset();
 }
 
 function bool PeerMessage(out string parts[24], int n)
 {
     return Rejoin.PeerMessage(parts, n) || Unstuck.PeerMessage(parts, n) || Skip.PeerMessage(parts, n) || Revive.PeerMessage(parts, n)
-        || Cut.PeerMessage(parts, n) || Save.PeerMessage(parts, n);
+        || Cut.PeerMessage(parts, n) || Save.PeerMessage(parts, n) || LoadVote.PeerMessage(parts, n);
 }
 
 function SkipPressed()

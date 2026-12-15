@@ -1,0 +1,239 @@
+//================================================================================
+// CoopExtLoadVote - "Back to the last save" from the ESC menu (button:
+// CoopExtMenu), for when something hangs that no other button fixes. One
+// player asks, the other agrees within 30 s (ESC, same button), then both
+// games load the last shared save (both have the same one, CoopExtSave).
+// A guest can never make us load alone: a go counts only while our own
+// vote is open. The host may force it: clicking again while the host's own
+// vote is open loads in both games (the guest saw the vote first).
+//================================================================================
+
+class CoopExtLoadVote extends Object;
+
+var CoopManager Mgr;
+
+const VOTE_TIME = 30;         // seconds the other player has to agree (wall clock: runs on in the menu)
+const VOTE_COOLDOWN = 10;     // between two votes of ours
+const PEER_VOTE_EVERY = 5;    // the partner's votes, at most this often
+
+var int MyVoteAt;             // wall clock of our open vote, 0 = none
+var int PeerVoteAt;           // wall clock of the partner's open vote, 0 = none
+var int CooldownUntil;
+var int PeerVoteGotAt;
+var bool bRequest;            // clicked in the menu: done when the game runs again
+var bool bGo;                 // both agreed: load when the game runs again
+var int ShownLeft;
+var string LoadButtonText, LoadTipText, MsgLoadMine, MsgLoadPartner, MsgLoadEnded, MsgLoadGo, MsgLoadBlocked;
+var string LoadForceTipText, MsgLoadForced;
+
+function Init(CoopManager m)
+{
+    Mgr = m;
+    LoadButtonText = Mgr.Text("LoadButtonText");
+    LoadTipText = Mgr.Text("LoadTipText");
+    MsgLoadMine = Mgr.Text("MsgLoadMine");
+    MsgLoadPartner = Mgr.Text("MsgLoadPartner");
+    MsgLoadEnded = Mgr.Text("MsgLoadEnded");
+    MsgLoadGo = Mgr.Text("MsgLoadGo");
+    MsgLoadBlocked = Mgr.Text("MsgUnstuckBlocked");
+    LoadForceTipText = Mgr.Text("LoadForceTipText");
+    MsgLoadForced = Mgr.Text("MsgLoadForced");
+}
+
+// A new level or a loaded save: an open vote was for the old place.
+function LevelReset()
+{
+    MyVoteAt = 0;
+    PeerVoteAt = 0;
+    bRequest = false;
+    bGo = false;
+    ShownLeft = 0;
+}
+
+function bool Possible()
+{
+    return Mgr.bConnected && Mgr.Player != None && Mgr.RemoteMap == Mgr.MapName();
+}
+
+function bool MenuShow()
+{
+    return Mgr.bConnected;
+}
+
+function int CooldownLeft()
+{
+    return Max(0, CooldownUntil - Mgr.WallSeconds());
+}
+
+function bool VoteOpen(int at)
+{
+    return at != 0 && !Mgr.WallPassed(at, VOTE_TIME);
+}
+
+// Seconds left of the open vote (ours or the partner's), 0 = none.
+function int VoteLeft()
+{
+    if (VoteOpen(MyVoteAt))
+        return Max(1, VOTE_TIME - (Mgr.WallSeconds() - MyVoteAt));
+    if (VoteOpen(PeerVoteAt))
+        return Max(1, VOTE_TIME - (Mgr.WallSeconds() - PeerVoteAt));
+    return 0;
+}
+
+// The host can force a load while the host's own vote is open.
+function bool CanForce()
+{
+    return Mgr.bIsHost && VoteOpen(MyVoteAt);
+}
+
+// Grey: on cooldown, or our vote is open already (nothing to click; the
+// host can still force it).
+function bool Greyed()
+{
+    if (CanForce())
+        return false;
+    return VoteOpen(MyVoteAt) || (CooldownLeft() > 0 && !VoteOpen(PeerVoteAt));
+}
+
+function string Tip()
+{
+    local string tip;
+
+    tip = LoadButtonText$" - "$Mgr.StrReplace(LoadTipText, "{n}", string(VOTE_TIME));
+    if (VoteOpen(PeerVoteAt))
+        tip = Mgr.StrReplace(MsgLoadPartner, "{n}", string(VoteLeft()));
+    else if (VoteOpen(MyVoteAt))
+    {
+        tip = Mgr.StrReplace(MsgLoadMine, "{n}", string(VoteLeft()));
+        if (CanForce())
+            tip = tip$" - "$LoadForceTipText;
+    }
+    // the name is inserted last, so it can never add placeholders
+    return Mgr.StrReplace(tip, "{name}", Mgr.RemoteName);
+}
+
+// From the ESC menu; done in the next frame the game runs.
+function MenuRequest()
+{
+    bRequest = true;
+}
+
+function Tick(float dt)
+{
+    local int left;
+
+    if (bGo)
+    {
+        bGo = false;
+        Load();
+        return;
+    }
+    if (bRequest)
+    {
+        bRequest = false;
+        Vote();
+    }
+    if (MyVoteAt != 0 && !VoteOpen(MyVoteAt))
+    {
+        MyVoteAt = 0;
+        Mgr.ShowMsg(MsgLoadEnded);
+    }
+    if (PeerVoteAt != 0 && !VoteOpen(PeerVoteAt))
+        PeerVoteAt = 0;
+    // the hint again every 5 s while a vote is open
+    left = VoteLeft();
+    if (left > 0 && (ShownLeft == 0 || ShownLeft - left >= 5))
+    {
+        ShownLeft = left;
+        if (VoteOpen(MyVoteAt))
+            Mgr.ShowMsg(Mgr.StrReplace(MsgLoadMine, "{n}", string(left)), Mgr.RemoteName);
+        else
+            Mgr.ShowMsg(Mgr.StrReplace(MsgLoadPartner, "{n}", string(left)), Mgr.RemoteName);
+    }
+    if (left == 0)
+        ShownLeft = 0;
+}
+
+function Vote()
+{
+    if (!Possible())
+    {
+        Mgr.ShowMsg(MsgLoadBlocked);
+        return;
+    }
+    // the partner asked already: this is the second vote
+    if (VoteOpen(PeerVoteAt))
+    {
+        Mgr.SendPeer("LOADGO|"$Mgr.MapName());
+        Load();
+        return;
+    }
+    // the host clicks again: load in both games without waiting
+    if (CanForce())
+    {
+        Mgr.SendPeer("LOADFORCE|"$Mgr.MapName());
+        Mgr.LogMsg("load vote: forced by us (host)");
+        Load();
+        return;
+    }
+    if (VoteOpen(MyVoteAt) || CooldownLeft() > 0)
+        return;
+    MyVoteAt = Mgr.WallSeconds();
+    CooldownUntil = MyVoteAt + VOTE_COOLDOWN;
+    ShownLeft = 0;
+    Mgr.LogMsg("load vote: asking "$Mgr.RemoteName);
+    Mgr.SendPeer("LOADVOTE|"$Mgr.MapName());
+}
+
+// LOADVOTE / LOADGO from the partner. True if it was one of ours.
+function bool PeerMessage(out string parts[24], int n)
+{
+    if (parts[2] == "LOADVOTE")
+    {
+        if (n < 4 || parts[3] != Mgr.MapName() || Mgr.Player == None)
+            return true;
+        if (PeerVoteGotAt != 0 && !Mgr.WallPassed(PeerVoteGotAt, PEER_VOTE_EVERY))
+            return true;
+        PeerVoteGotAt = Mgr.WallSeconds();
+        // both asked at once: both load
+        if (VoteOpen(MyVoteAt))
+        {
+            Mgr.SendPeer("LOADGO|"$Mgr.MapName());
+            bGo = true;
+            return true;
+        }
+        PeerVoteAt = Mgr.WallSeconds();
+        ShownLeft = 0;
+        Mgr.LogMsg("load vote: "$Mgr.RemoteName$" asks");
+    }
+    else if (parts[2] == "LOADFORCE")
+    {
+        // only from the host, and only while the host's vote is open here
+        if (n >= 4 && !Mgr.bIsHost && parts[3] == Mgr.MapName() && VoteOpen(PeerVoteAt))
+        {
+            Mgr.LogMsg("load vote: forced by "$Mgr.RemoteName$" (host)");
+            Mgr.ShowMsg(MsgLoadForced, Mgr.RemoteName);
+            bGo = true;
+        }
+    }
+    else if (parts[2] == "LOADGO")
+    {
+        // only as the answer to our own open vote
+        if (n >= 4 && parts[3] == Mgr.MapName() && VoteOpen(MyVoteAt))
+            bGo = true;
+    }
+    else
+        return false;
+    return true;
+}
+
+function Load()
+{
+    MyVoteAt = 0;
+    PeerVoteAt = 0;
+    if (Mgr.Player == None)
+        return;
+    Mgr.LogMsg("load vote: both agree, loading the last save");
+    Mgr.ShowMsg(MsgLoadGo);
+    Mgr.Player.ConsoleCommand("LoadGame 0");
+}

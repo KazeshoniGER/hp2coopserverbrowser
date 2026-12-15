@@ -166,3 +166,44 @@ func TestRemoveEditPackages(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+// Drives without junctions (exFAT, FAT): the instance gets copies that
+// follow later changes of the game's files.
+func TestEnsureInstanceCopiesWithoutLinks(t *testing.T) {
+	forceCopies = true
+	defer func() { forceCopies = false }()
+	g := fakeM212(t)
+	writeT(t, filepath.Join(modDir(g), "System", "HGame.u"), "ours")
+	sys, err := ensureInstance(g, "P1", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Dir(sys)
+	for p, want := range map[string]string{
+		filepath.Join(root, "Maps", "Adv1Willow.unr"):                     "map",
+		filepath.Join(sys, "Help", "readme.txt"):                          "help",
+		filepath.Join(sys, "HGame.u"):                                     "game HGame.u",
+		filepath.Join(root, "ModFolders", "HP2Coop", "System", "HGame.u"): "ours",
+	} {
+		if readT(t, p) != want {
+			t.Fatalf("%s: got %q", p, readT(t, p))
+		}
+		if l, err := os.Readlink(filepath.Dir(p)); err == nil {
+			t.Fatalf("%s is a link to %s, want a copy", filepath.Dir(p), l)
+		}
+	}
+	// A new build of the mod and a changed map reach the copies.
+	writeT(t, filepath.Join(modDir(g), "System", "HGame.u"), "ours, newer")
+	writeT(t, filepath.Join(g, "Maps", "Adv1Willow.unr"), "map, patched")
+	if _, err := ensureInstance(g, "P1", true); err != nil {
+		t.Fatal(err)
+	}
+	if readT(t, filepath.Join(root, "ModFolders", "HP2Coop", "System", "HGame.u")) != "ours, newer" ||
+		readT(t, filepath.Join(root, "Maps", "Adv1Willow.unr")) != "map, patched" {
+		t.Fatal("copies not brought up to date")
+	}
+	// The game's own files stay untouched.
+	if readT(t, filepath.Join(g, "System", "HGame.u")) != "game HGame.u" {
+		t.Fatal("game file changed")
+	}
+}

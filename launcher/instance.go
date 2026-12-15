@@ -4,10 +4,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"golang.org/x/sys/windows"
 )
@@ -62,16 +64,17 @@ func ensureInstance(gameRoot, name string, withMod bool) (string, error) {
 	if err := os.MkdirAll(sys, 0o755); err != nil {
 		return "", fmt.Errorf("%s: %w", root, err)
 	}
+	links := linksWork(root)
 	for _, d := range contentDirs {
 		src := filepath.Join(gameRoot, d)
 		if fi, err := os.Stat(src); err != nil || !fi.IsDir() {
 			continue
 		}
-		if err := ensureJunction(filepath.Join(root, d), src); err != nil {
+		if err := ensureDirLink(filepath.Join(root, d), src, links); err != nil {
 			return "", err
 		}
 	}
-	if err := syncSystem(base, sys); err != nil {
+	if err := syncSystem(base, sys, links); err != nil {
 		return "", err
 	}
 	if err := ensureIniFiles(base, sys, name); err != nil {
@@ -84,7 +87,7 @@ func ensureInstance(gameRoot, name string, withMod bool) (string, error) {
 		if err := os.MkdirAll(filepath.Join(root, "ModFolders"), 0o755); err != nil {
 			return "", err
 		}
-		if err := ensureJunction(filepath.Join(root, "ModFolders", "HP2Coop"), modDir(gameRoot)); err != nil {
+		if err := ensureDirLink(filepath.Join(root, "ModFolders", "HP2Coop"), modDir(gameRoot), links); err != nil {
 			return "", err
 		}
 	}
@@ -94,8 +97,9 @@ func ensureInstance(gameRoot, name string, withMod bool) (string, error) {
 // syncSystem links every file of the game's System folder into sys (a
 // copy where the drive has no hard links) and replaces links that an
 // update of the game or M212 left pointing at an old file. Sub folders
-// become junctions. The instance's own files stay.
-func syncSystem(base, sys string) error {
+// become junctions (copies too without links). The instance's own files
+// stay.
+func syncSystem(base, sys string, links bool) error {
 	ents, err := os.ReadDir(base)
 	if err != nil {
 		return err
@@ -104,7 +108,7 @@ func syncSystem(base, sys string) error {
 		src := filepath.Join(base, e.Name())
 		dst := filepath.Join(sys, e.Name())
 		if e.IsDir() {
-			if err := ensureJunction(dst, src); err != nil {
+			if err := ensureDirLink(dst, src, links); err != nil {
 				return err
 			}
 			continue
@@ -118,7 +122,7 @@ func syncSystem(base, sys string) error {
 			}
 			continue
 		}
-		if err := ensureLinked(src, dst); err != nil {
+		if err := ensureLinked(src, dst, links); err != nil {
 			return err
 		}
 	}
@@ -144,20 +148,20 @@ func copyIniOnce(name, src, dst string) error {
 
 // ensureLinked makes dst the same file as src: a hard link, or a copy
 // with the same size and time.
-func ensureLinked(src, dst string) error {
+func ensureLinked(src, dst string, links bool) error {
 	si, err := os.Stat(src)
 	if err != nil {
 		return err
 	}
 	if di, err := os.Stat(dst); err == nil {
-		if os.SameFile(si, di) || (di.Size() == si.Size() && di.ModTime().Equal(si.ModTime())) {
+		if os.SameFile(si, di) || (di.Size() == si.Size() && sameTime(di.ModTime(), si.ModTime())) {
 			return nil
 		}
 		if err := os.Remove(dst); err != nil {
 			return fmt.Errorf("%s is in use (close the game): %w", dst, err)
 		}
 	}
-	if os.Link(src, dst) == nil {
+	if links && os.Link(src, dst) == nil {
 		return nil
 	}
 	if err := copyPlain(src, dst); err != nil {
@@ -270,6 +274,68 @@ func instanceDefaultIni(text, name string) string {
 		}
 	}
 	return strings.Join(lines, "\r\n")
+}
+
+// sameTime: exFAT and FAT keep file times less exactly than NTFS (FAT in
+// 2 s steps), so a copy's time is only close to the original's.
+func sameTime(a, b time.Time) bool {
+	d := a.Sub(b)
+	return d < 2*time.Second && d > -2*time.Second
+}
+
+// ---- folders: junctions, or copies where the drive has none ----------------
+
+// linksWork: whether the drive of dir has junctions and hard links. NTFS
+// has; exFAT and FAT (USB drives, some external disks) do not. There the
+// instances get copies of the game's folders instead (about 1 GB each).
+func linksWork(dir string) bool {
+	if forceCopies {
+		return false
+	}
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return true
+	}
+	root, err := windows.UTF16PtrFromString(filepath.VolumeName(abs) + `\`)
+	if err != nil {
+		return true
+	}
+	var flags uint32
+	fsName := make([]uint16, 32)
+	if err := windows.GetVolumeInformation(root, nil, 0, nil, nil, &flags, &fsName[0], uint32(len(fsName))); err != nil {
+		return true // unknown: try links, they report their own error
+	}
+	if flags&windows.FILE_SUPPORTS_REPARSE_POINTS == 0 {
+		log.Printf("instance: %s is %s (no junctions), the instances get copies", abs, windows.UTF16ToString(fsName))
+		return false
+	}
+	return true
+}
+
+// forceCopies: tests take the copy way on an NTFS drive.
+var forceCopies bool
+
+// ensureDirLink makes link show target's files: a junction, or without
+// links a copy that is brought up to date (changed and new files; files
+// that left the target stay, the game only reads files it knows).
+func ensureDirLink(link, target string, links bool) error {
+	if links {
+		return ensureJunction(link, target)
+	}
+	return filepath.WalkDir(target, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(target, p)
+		if err != nil {
+			return err
+		}
+		dst := filepath.Join(link, rel)
+		if d.IsDir() {
+			return os.MkdirAll(dst, 0o755)
+		}
+		return ensureLinked(p, dst, false)
+	})
 }
 
 // ---- junctions -------------------------------------------------------------

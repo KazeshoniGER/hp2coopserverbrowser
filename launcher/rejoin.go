@@ -65,7 +65,8 @@ type rejoinRecord struct {
 	LobbyName string `json:"lobby"`
 	Token     string `json:"token"`
 	Character string `json:"character"`
-	At        int64  `json:"at"` // last time the session was known to run
+	At        int64  `json:"at"`    // last time the session was known to run
+	Since     int64  `json:"since"` // when the host started the game
 }
 
 func rejoinPath() string {
@@ -296,7 +297,7 @@ func (a *App) onResumed(r *room, l *peerLink) {
 	a.status = M("status.reconnected", "name", r.peerName)
 	if !r.isHost {
 		saveRejoin(rejoinRecord{HostPK: r.hostPK, HostName: r.peerName, LobbyName: r.info.Name,
-			Token: r.token, Character: r.myChar, At: time.Now().Unix()})
+			Token: r.token, Character: r.myChar, At: time.Now().Unix(), Since: r.startedAt.Unix()})
 	}
 	a.mu.Unlock()
 	log.Println("rejoin: connected again")
@@ -493,7 +494,8 @@ func (a *App) Rejoin() error {
 	}
 	r := &room{info: LobbyInfo{ID: rec.HostPK, Name: rec.LobbyName, HostName: rec.HostName}, hostPK: rec.HostPK,
 		peerPK: rec.HostPK, peerName: cleanName(rec.HostName, 20), myChar: rec.Character,
-		token: rec.Token, started: true, lost: true, rejoin: true, myReady: true, peerReady: true}
+		token: rec.Token, started: true, lost: true, rejoin: true, myReady: true, peerReady: true,
+		startedAt: time.Unix(rec.Since, 0)}
 	if !validCharacter(r.myChar) {
 		r.myChar = a.settings.Get().Character
 	}
@@ -526,9 +528,15 @@ func (a *App) RelaunchGame() error {
 }
 
 // rejoinSave: the joiner's last shared save, loaded when coming back.
-func rejoinSaveExists() bool {
+// rejoinSaveExists: a save of this session (written since the host
+// started the game). An older one is from another game: loading it would
+// put the joiner somewhere else (the next level change syncs them, a save
+// of another story stays wrong). Without one the joiner starts on the
+// host's map.
+func rejoinSaveExists(since time.Time) bool {
 	for _, docs := range documentsDirs() {
-		if _, err := os.Stat(filepath.Join(docs, "HP2Coop-P2", "Save", "Save0.usa")); err == nil {
+		st, err := os.Stat(filepath.Join(docs, "HP2Coop-P2", "Save", "Save0.usa"))
+		if err == nil && !since.IsZero() && since.Unix() > 0 && !st.ModTime().Before(since) {
 			return true
 		}
 	}

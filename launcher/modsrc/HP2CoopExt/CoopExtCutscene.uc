@@ -24,6 +24,8 @@ var CutScene DeferredCut;     // our held cutscene, plays after the partner's
 const CUT_NEAR = 100.0;      // right beside, in sight (PartnerNear)
 var CutScene PendingCut;      // held here, we wait (frozen)
 var float PendingCutSentAt;
+var float PendingCutSince;
+const PENDING_MAX = 20.0;     // partner did not come: start anyway, they are put beside us
 var bool bCutPlayNow;         // play without holding
 var string PartnerWaitCut;    // the partner waits for us at this cutscene
 var float PartnerWaitAt;
@@ -167,7 +169,13 @@ function SyncTick()
     {
         c = DeferredCut;
         DeferredCut = None;
-        if (!c.bPlaying && !(c.bPlayOnce && c.nPlayedCount > 0))
+        // One a player walked into while the partner's played is not
+        // played afterwards: the partner's may have moved the story on
+        // (Willow: Ron's call for help after he was freed, both stuck).
+        // Walking into it again plays it, if it still can.
+        if (c.bBumpStarts)
+            Mgr.LogMsg("cutscene "$string(c.Name)$": not played afterwards (touched while another played)");
+        else if (!c.bPlaying && !(c.bPlayOnce && c.nPlayedCount > 0))
             PlayCutNow(c);
     }
     // a partner's cutscene that arrived while one of ours was playing
@@ -191,7 +199,7 @@ function SyncTick()
             CutWasPlaying[i] = 0;
             CutSeenCount++;
         }
-        if (c.bPlaying && CutWasPlaying[i] == 0 && Mgr.bConnected)
+        if (c.bPlaying && CutWasPlaying[i] == 0 && Mgr.bConnected && !OwnOutcome(c))
         {
             Mgr.SendPeer("CUTSTART|"$Mgr.MapName()$"|"$string(c.Name));
             Mgr.LogMsg("cutscene "$string(c.Name)$" started: told "$Mgr.RemoteName);
@@ -229,7 +237,7 @@ function bool HoldCutscene(CutScene c)
 {
     local bool bLoading;
 
-    if (bCutPlayNow || c.bPlaying || (c.bPlayOnce && c.nPlayedCount > 0))
+    if (bCutPlayNow || c.bPlaying || (c.bPlayOnce && c.nPlayedCount > 0) || OwnOutcome(c))
         return false;
     // a new co-op game: hold it until the partner has joined
     if (FirstJoinPending() && Mgr.Player != None)
@@ -261,6 +269,7 @@ function bool HoldCutscene(CutScene c)
         {
             PendingCut = c;
             PendingCutSentAt = 0;
+            PendingCutSince = Mgr.Level.TimeSeconds;
             Mgr.Player.CoopFreeze(true);
             Mgr.LogMsg("cutscene "$string(c.Name)$": waiting for "$Mgr.RemoteName);
         }
@@ -298,7 +307,7 @@ function PeerReady(string map, string cutName)
     if (map != Mgr.MapName())
         return;
     c = FindCut(cutName);
-    if (c == None)
+    if (c == None || OwnOutcome(c))
     {
         Mgr.SendPeer("CUTNO|"$map$"|"$cutName);
         return;
@@ -490,13 +499,34 @@ function BarrierCut_PlayAlone(string why)
     PlayCutNow(c);
 }
 
+// The end of a duel, a Quidditch match or a challenge shows this game's
+// own result (won, lost, score). The partner's game may have another
+// result, so it is not held, not announced and not played from the
+// partner: the partner's game, waiting for its own match or duel to end,
+// would stop for good. Both end with a level change, the guest follows.
+function bool OwnOutcome(CutScene c)
+{
+    local string f;
+
+    f = c.FileName;
+    return f ~= "120000Duel01HarryWins" || f ~= "120000Duel01HarryLoses"
+        || f ~= "07070DuelSnake"
+        || f ~= "00308QuidditchWIN" || f ~= "00308QuidditchLOSS_Seeker"
+        || f ~= "00308Quidditch_HarryDie" || f ~= "00308Quidditch_LeaveTrenchRun";
+}
+
 // We watch this cutscene without the partner: skipping needs no vote.
 // Also when the partner already waits for us at another cutscene (we are
 // behind them): they do not watch this one and cannot vote.
 function bool PlayingAlone()
 {
+    local CutScene c;
+
     if (AloneCut != None && AloneCut.bPlaying)
         return true;
+    foreach Mgr.AllActors(class'CutScene', c)
+        if (c.bPlaying && OwnOutcome(c))
+            return true;
     return PartnerAhead() || PartnerBehind();
 }
 
@@ -578,6 +608,15 @@ function WaitTick()
         StartBarrier(c);
         return;
     }
+    // The partner cannot get here (a gap, a door open only here): start
+    // anyway, the partner's game puts them beside us (JoinPeerCut).
+    if (Mgr.Level.TimeSeconds - PendingCutSince > PENDING_MAX)
+    {
+        PendingCut = None;
+        Mgr.LogMsg("cutscene "$string(c.Name)$": "$Mgr.RemoteName$" did not come, starting");
+        StartBarrier(c);
+        return;
+    }
     if (Mgr.Level.TimeSeconds - PendingCutSentAt > 1.0)
     {
         PendingCutSentAt = Mgr.Level.TimeSeconds;
@@ -621,7 +660,7 @@ function PlayPeerCutscene(string cutName)
         if (string(c.Name) ~= cutName)
         {
             // seen here already: the partner is behind us
-            if (c.bPlaying || c.nPlayedCount > 0)
+            if (c.bPlaying || c.nPlayedCount > 0 || OwnOutcome(c))
                 return;
             Mgr.LogMsg("playing "$Mgr.RemoteName$"'s cutscene "$cutName);
             // the cutscene expects to start where the partner triggered it

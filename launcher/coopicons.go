@@ -19,14 +19,18 @@ var coopIcons = map[string]func(x, y float64) (rgba [4]float64, ok bool){
 	"CoopIconUnstuck.png": iconUnstuck,
 	"CoopIconFriend.png":  iconFriend,
 	"CoopIconAlone.png":   iconAlone,
+	"CoopIconLoad.png":    iconLoad,
 }
 
-// Each icon also as <name>Off.png: grey, for a button on cooldown.
+// Each icon also as <name>Off.png: grey, for a button on cooldown, and as
+// <name>Over.png: the symbol larger and brighter, shown while the mouse is
+// over the button (the game's own icons have animated ones).
 func writeCoopIcons(dir string) error {
 	for name, sym := range coopIcons {
 		img := drawIcon(sym)
 		base := strings.TrimSuffix(name, ".png")
-		for file, im := range map[string]*image.NRGBA{base + ".png": img, base + "Off.png": greyed(img)} {
+		over := brightened(drawIcon(func(x, y float64) ([4]float64, bool) { return sym(x/1.15, y/1.15) }))
+		for file, im := range map[string]*image.NRGBA{base + ".png": img, base + "Off.png": greyed(img), base + "Over.png": over} {
 			var buf bytes.Buffer
 			if err := png.Encode(&buf, im); err != nil {
 				return err
@@ -48,6 +52,17 @@ func greyed(src *image.NRGBA) *image.NRGBA {
 	for i := 0; i+3 < len(src.Pix); i += 4 {
 		l := (0.3*float64(src.Pix[i]) + 0.59*float64(src.Pix[i+1]) + 0.11*float64(src.Pix[i+2])) * 0.6
 		out.Pix[i], out.Pix[i+1], out.Pix[i+2], out.Pix[i+3] = uint8(l), uint8(l), uint8(l), src.Pix[i+3]
+	}
+	return out
+}
+
+func brightened(src *image.NRGBA) *image.NRGBA {
+	out := image.NewNRGBA(src.Rect)
+	for i := 0; i+3 < len(src.Pix); i += 4 {
+		for k := 0; k < 3; k++ {
+			out.Pix[i+k] = uint8(math.Min(255, float64(src.Pix[i+k])*1.3+12))
+		}
+		out.Pix[i+3] = src.Pix[i+3]
 	}
 	return out
 }
@@ -181,6 +196,49 @@ func iconAlone(x, y float64) ([4]float64, bool) {
 		return gold(y), true
 	}
 	if person(1.6) || arrow(1.6) {
+		return iconOutline, true
+	}
+	return [4]float64{}, false
+}
+
+// An open book, like the game's save books (back to the last save).
+func iconLoad(x, y float64) ([4]float64, bool) {
+	// two pages meeting at a spine, the outer edges a little higher
+	page := func(side, g float64) bool {
+		px := x * side
+		if px < -g || px > 16+g {
+			return false
+		}
+		top := 9 + px*0.25 + g
+		bottom := -11 + px*0.25 - g
+		return y < top && y > bottom
+	}
+	lines := func() bool {
+		px := math.Abs(x)
+		if px < 3.5 || px > 13 {
+			return false
+		}
+		for _, l := range []float64{4, -1, -6} {
+			if math.Abs(y-(l+px*0.25)) < 0.9 {
+				return true
+			}
+		}
+		return false
+	}
+	if lines() && (page(1, 0) || page(-1, 0)) {
+		return iconOutline, true
+	}
+	if math.Abs(x) < 0.9 && y < 9 && y > -11 {
+		return iconOutline, true
+	}
+	if page(1, 0) {
+		return gold(y), true
+	}
+	if page(-1, 0) {
+		c := gold(y)
+		return [4]float64{c[0] * 0.85, c[1] * 0.85, c[2] * 0.85, 1}, true
+	}
+	if page(1, 1.6) || page(-1, 1.6) {
 		return iconOutline, true
 	}
 	return [4]float64{}, false

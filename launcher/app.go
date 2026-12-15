@@ -55,6 +55,7 @@ type room struct {
 	br           *gameBridge
 	started      bool      // the host started the game in this session
 	token        string    // rejoin secret of this session
+	startedAt    time.Time // joiner: when the host started the game (saves from before are not this game's)
 	lost         bool      // the link broke during the game: waiting / reconnecting
 	lostAt       time.Time //
 	alone        bool      // host: plays on alone, no rejoin
@@ -669,8 +670,9 @@ func (a *App) onCtl(r *room, m CtlMsg) {
 			if validToken(m.Text) {
 				r.token = m.Text
 				r.started = true
+				r.startedAt = time.Now()
 				saveRejoin(rejoinRecord{HostPK: r.hostPK, HostName: r.peerName, LobbyName: r.info.Name,
-					Token: r.token, Character: r.myChar, At: time.Now().Unix()})
+					Token: r.token, Character: r.myChar, At: time.Now().Unix(), Since: r.startedAt.Unix()})
 			}
 			go a.launchGame(r)
 		}
@@ -982,7 +984,7 @@ func (a *App) launchGame(r *room) error {
 				ini.Map = r.rejoinMap + ".unr"
 			}
 		}
-		if rejoinSaveExists() {
+		if rejoinSaveExists(r.startedAt) {
 			ini.StartGState = "LOADSAVE"
 		}
 	}

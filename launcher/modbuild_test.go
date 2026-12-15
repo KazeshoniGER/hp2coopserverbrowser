@@ -118,3 +118,24 @@ func TestWriteCoopModDiff(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestEnsureEditPackageBefore(t *testing.T) {
+	plain := "[Editor.EditorEngine]\r\nEditPackages=Core\r\nEditPackages=HProps\r\nEditPackages=HGame\r\nEditPackages=M212Share\r\n"
+	for name, c := range map[string]struct{ in, want string }{
+		"missing (plain M212)": {plain, "[Editor.EditorEngine]\r\nEditPackages=Core\r\nEditPackages=HProps\r\nEditPackages=IpDrv\r\nEditPackages=HGame\r\nEditPackages=M212Share\r\n"},
+		"already before":       {"EditPackages=IpDrv\r\nEditPackages=HGame\r\n", "EditPackages=IpDrv\r\nEditPackages=HGame\r\n"},
+		"after HGame":          {"EditPackages=HGame\r\nEditPackages=IpDrv\r\nEditPackages=X\r\n", "EditPackages=IpDrv\r\nEditPackages=HGame\r\nEditPackages=X\r\n"},
+		"no HGame":             {"EditPackages=Core\r\n", "EditPackages=Core\r\nEditPackages=IpDrv\r\n"},
+	} {
+		ini := filepath.Join(t.TempDir(), "Default.ini")
+		if err := os.WriteFile(ini, []byte(c.in), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := ensureEditPackageBefore(ini, "IpDrv", "HGame"); err != nil {
+			t.Fatal(name, err)
+		}
+		if got, _ := os.ReadFile(ini); string(got) != c.want {
+			t.Errorf("%s: got %q", name, got)
+		}
+	}
+}

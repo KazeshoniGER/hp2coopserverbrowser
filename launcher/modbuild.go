@@ -36,6 +36,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf16"
 	"sync"
 	"time"
 )
@@ -767,6 +768,34 @@ func ensureEditPackage(ini, pkg string) error {
 	return os.WriteFile(ini, []byte(text), 0o644)
 }
 
+// ensureEditPackageBefore puts EditPackages=pkg right before
+// EditPackages=before (the compiler builds them in that order), moving an
+// entry that stands after it.
+func ensureEditPackageBefore(ini, pkg, before string) error {
+	b, err := os.ReadFile(ini)
+	if err != nil {
+		return err
+	}
+	text := string(b)
+	line := func(name string) *regexp.Regexp {
+		return regexp.MustCompile(`(?mi)^EditPackages=` + regexp.QuoteMeta(name) + `[ \t]*(\r?\n|$)`)
+	}
+	at := line(before).FindStringIndex(text)
+	if at == nil {
+		return ensureEditPackage(ini, pkg)
+	}
+	if own := line(pkg).FindStringIndex(text); own != nil && own[0] < at[0] {
+		return nil
+	}
+	if _, err := os.Stat(ini + ".bak-hp2coop"); err != nil {
+		_ = os.WriteFile(ini+".bak-hp2coop", b, 0o644)
+	}
+	text = line(pkg).ReplaceAllString(text, "")
+	at = line(before).FindStringIndex(text)
+	text = text[:at[0]] + "EditPackages=" + pkg + "\r\n" + text[at[0]:]
+	return os.WriteFile(ini, []byte(text), 0o644)
+}
+
 // ---- the whole build -------------------------------------------------------
 
 // modStamp identifies what the mod was built from.
@@ -918,6 +947,11 @@ func BuildMod(ctx context.Context, gameRoot string, progress func(step string, d
 	// After HGame (the extension extends HGame.CoopExt). The compiler reads
 	// them from the build instance's settings (its own copies).
 	for _, ini := range buildInis(sys) {
+		// The co-op classes use IpDrv's UdpLink; a plain M212 does not
+		// list IpDrv (the co-op mod's own installer added it).
+		if err := ensureEditPackageBefore(ini, "IpDrv", "HGame"); err != nil {
+			return err
+		}
 		for _, p := range []string{draconiaPkg, extPkg} {
 			if err := ensureEditPackage(ini, p); err != nil {
 				return err
@@ -940,6 +974,9 @@ func BuildMod(ctx context.Context, gameRoot string, progress func(step string, d
 		}
 	}
 	if uccErr != nil {
+		if why := uccLogErrors(); why != "" {
+			return fmt.Errorf("compile failed: %s (UCC.log in Documents\\HP2Coop-Build)", why)
+		}
 		return fmt.Errorf("compile failed (see UCC.log in Documents\\HP2Coop-Build): %w", uccErr)
 	}
 	// The animation files (~27 MB each) are only needed to compile.
@@ -960,11 +997,46 @@ func BuildMod(ctx context.Context, gameRoot string, progress func(step string, d
 		if err := os.Remove(dst); err != nil && !os.IsNotExist(err) {
 			return fmt.Errorf("%s is in use (close the game): %w", dst, err)
 		}
-		if err := ensureLinked(filepath.Join(sys, n), dst); err != nil {
+		if err := ensureLinked(filepath.Join(sys, n), dst, linksWork(out)); err != nil {
 			return err
 		}
 	}
 	return os.WriteFile(stampFile(gameRoot), []byte(builtStamp(gameRoot)), 0o644)
+}
+
+// uccLogErrors: the compiler's own reasons from the build instance's
+// UCC.log (UTF-16 or plain), so a failed build says what is wrong
+// instead of only "exit status 1".
+func uccLogErrors() string {
+	for _, d := range documentsDirs() {
+		b, err := os.ReadFile(filepath.Join(d, "HP2Coop-Build", "UCC.log"))
+		if err != nil {
+			continue
+		}
+		text := string(b)
+		if len(b) >= 2 && b[0] == 0xFF && b[1] == 0xFE {
+			u := make([]uint16, (len(b)-2)/2)
+			for i := range u {
+				u[i] = uint16(b[2+2*i]) | uint16(b[3+2*i])<<8
+			}
+			text = string(utf16.Decode(u))
+		}
+		var why []string
+		for _, ln := range strings.Split(text, "\n") {
+			ln = strings.TrimSpace(ln)
+			l := strings.ToLower(ln)
+			if strings.Contains(l, "error") && !strings.Contains(l, "exiting due to error") ||
+				strings.HasPrefix(l, "critical:") && !strings.Contains(l, "apperror called") ||
+				strings.Contains(l, "invalid parent") {
+				why = append(why, ln)
+			}
+			if len(why) == 3 {
+				break
+			}
+		}
+		return strings.Join(why, " / ")
+	}
+	return ""
 }
 
 // buildInis: the settings files the build instance's compiler may read its

@@ -1,6 +1,7 @@
 //================================================================================
 // CoopExtMenu - our round buttons on the right of the ESC menu in a co-op
-// session: "Unstuck" and "To <partner>" (CoopExtUnstuck), and for a host
+// session: "Unstuck" and "To <partner>" (CoopExtUnstuck), "Back to the last
+// save" (CoopExtLoadVote), and for a host
 // whose partner dropped out "Play on alone" (CoopExtRejoin). Their names show
 // at the bottom like the other buttons'; grey with the seconds left while
 // on cooldown. The buttons are kept by the page (HGame.CoopInGamePage).
@@ -12,16 +13,25 @@ class CoopExtMenu extends Object;
 #exec Texture Import File=Textures\CoopIconFriend.png GROUP=Icons Name=CoopIconFriend COMPRESSION=3 UPSCALE=1 Mips=0 Flags=536870914
 #exec Texture Import File=Textures\CoopIconUnstuckOff.png GROUP=Icons Name=CoopIconUnstuckOff COMPRESSION=3 UPSCALE=1 Mips=0 Flags=536870914
 #exec Texture Import File=Textures\CoopIconFriendOff.png GROUP=Icons Name=CoopIconFriendOff COMPRESSION=3 UPSCALE=1 Mips=0 Flags=536870914
+#exec Texture Import File=Textures\CoopIconLoad.png GROUP=Icons Name=CoopIconLoad COMPRESSION=3 UPSCALE=1 Mips=0 Flags=536870914
+#exec Texture Import File=Textures\CoopIconLoadOff.png GROUP=Icons Name=CoopIconLoadOff COMPRESSION=3 UPSCALE=1 Mips=0 Flags=536870914
 #exec Texture Import File=Textures\CoopIconAlone.png GROUP=Icons Name=CoopIconAlone COMPRESSION=3 UPSCALE=1 Mips=0 Flags=536870914
+
+#exec Texture Import File=Textures\CoopIconUnstuckOver.png GROUP=Icons Name=CoopIconUnstuckOver COMPRESSION=3 UPSCALE=1 Mips=0 Flags=536870914
+#exec Texture Import File=Textures\CoopIconFriendOver.png GROUP=Icons Name=CoopIconFriendOver COMPRESSION=3 UPSCALE=1 Mips=0 Flags=536870914
+#exec Texture Import File=Textures\CoopIconAloneOver.png GROUP=Icons Name=CoopIconAloneOver COMPRESSION=3 UPSCALE=1 Mips=0 Flags=536870914
+#exec Texture Import File=Textures\CoopIconLoadOver.png GROUP=Icons Name=CoopIconLoadOver COMPRESSION=3 UPSCALE=1 Mips=0 Flags=536870914
 
 const BTN_UNSTUCK = 0;
 const BTN_FRIEND = 1;
 const BTN_ALONE = 2;
+const BTN_LOAD = 3;
 
 var CoopManager Mgr;
 var CoopExtUnstuck Unstuck;
 var CoopExtRejoin Rejoin;
-var Texture IconOn[3], IconOff[3];
+var CoopExtLoadVote LoadVote;
+var Texture IconOn[4], IconOff[4], IconOver[4];
 
 function Init(CoopManager m, CoopExtUnstuck u)
 {
@@ -33,6 +43,12 @@ function Init(CoopManager m, CoopExtUnstuck u)
     IconOff[1] = Texture(DynamicLoadObject("HP2CoopExt.Icons.CoopIconFriendOff", class'Texture'));
     IconOn[2] = Texture(DynamicLoadObject("HP2CoopExt.Icons.CoopIconAlone", class'Texture'));
     IconOff[2] = IconOn[2];
+    IconOn[3] = Texture(DynamicLoadObject("HP2CoopExt.Icons.CoopIconLoad", class'Texture'));
+    IconOff[3] = Texture(DynamicLoadObject("HP2CoopExt.Icons.CoopIconLoadOff", class'Texture'));
+    IconOver[0] = Texture(DynamicLoadObject("HP2CoopExt.Icons.CoopIconUnstuckOver", class'Texture'));
+    IconOver[1] = Texture(DynamicLoadObject("HP2CoopExt.Icons.CoopIconFriendOver", class'Texture'));
+    IconOver[2] = Texture(DynamicLoadObject("HP2CoopExt.Icons.CoopIconAloneOver", class'Texture'));
+    IconOver[3] = Texture(DynamicLoadObject("HP2CoopExt.Icons.CoopIconLoadOver", class'Texture'));
 }
 
 // The page lives as long as the menu book; the buttons are made once.
@@ -42,17 +58,43 @@ function HGameButton Button(FEInGamePage P, int i)
 
     if (P.CoopButton[i] != None)
         return P.CoopButton[i];
-    // "Play on alone" shows only while the other two are hidden: first place
-    if (i == BTN_ALONE)
-        b = HGameButton(P.CreateAlignedControl(class'HGameButton', 552.0, 150.0, 64.0, 64.0,, AT_Right));
-    else
-        b = HGameButton(P.CreateAlignedControl(class'HGameButton', 552.0, 150.0 + 82.0 * i, 64.0, 64.0,, AT_Right));
+    b = HGameButton(P.CreateAlignedControl(class'HGameButton', 552.0, Top(i), 64.0, 64.0,, AT_Right));
     if (b == None)
         return None;
     b.DownSound = P.soundBottomClick;
     b.HideWindow();
     P.CoopButton[i] = b;
     return b;
+}
+
+// In the page's 640x480 units, in a column on the right: Unstuck, To
+// partner, Last save (above the icons at the bottom). "Play on alone"
+// shows only while the others are hidden: first place.
+function float Top(int i)
+{
+    if (i == BTN_ALONE)
+        return 120.0;
+    if (i == BTN_LOAD)
+        return 120.0 + 78.0 * 2;
+    return 120.0 + 78.0 * i;
+}
+
+// The page moves aligned controls again on every resize of the game
+// window, and hidden ones miss some of it: the buttons drifted apart
+// (minimised and back). Placed here before every paint instead, from the
+// game's own Secrets button at the top right (552 vs. its 532, top 16).
+function Place(FEInGamePage P, HGameButton b, int i)
+{
+    local float sx, sy;
+
+    if (P.SecretsButton == None || P.SecretsButton.WinWidth <= 0)
+        return;
+    sx = P.SecretsButton.WinWidth / 64.0;
+    sy = P.SecretsButton.WinHeight / 64.0;
+    b.WinWidth = P.SecretsButton.WinWidth;
+    b.WinHeight = P.SecretsButton.WinHeight;
+    b.WinLeft = P.SecretsButton.WinLeft + (552.0 - 532.0) * sx;
+    b.WinTop = P.SecretsButton.WinTop + (Top(i) - 16.0) * sy;
 }
 
 // The game is paused while the menu is open: the cooldown counts on here
@@ -91,6 +133,14 @@ function BeforePaint(FEInGamePage P)
     }
     else if (b != None)
         b.HideWindow();
+    b = Button(P, BTN_LOAD);
+    if (b != None && !bWait && LoadVote != None && LoadVote.MenuShow())
+    {
+        SetButton(P, b, 3, LoadVote.Greyed(), LoadVote.Tip());
+        b.ShowWindow();
+    }
+    else if (b != None)
+        b.HideWindow();
     b = Button(P, BTN_ALONE);
     if (b != None && Rejoin != None && Rejoin.MenuShowAlone())
     {
@@ -103,11 +153,17 @@ function BeforePaint(FEInGamePage P)
 
 function SetButton(FEInGamePage P, HGameButton b, int i, bool bCool, string tip)
 {
+    Place(P, b, i);
     if (bCool)
+    {
         b.UpTexture = IconOff[i];
+        b.OverTexture = b.UpTexture;
+    }
     else
+    {
         b.UpTexture = IconOn[i];
-    b.OverTexture = b.UpTexture;
+        b.OverTexture = IconOver[i];   // larger and brighter under the mouse
+    }
     b.DownTexture = b.UpTexture;
     b.ToolTipString = tip;
     if (P.CurrRollover.Button == b)
@@ -120,17 +176,32 @@ function PaintCount(FEInGamePage P, Canvas Canvas, float fScaleFactor)
     local int n, i;
 
     n = Unstuck.UnstuckCooldownLeft();
-    if (n <= 0)
+    if (n > 0)
+        for (i = 0; i < 2; i++)
+            if (P.CoopButton[i] != None && P.CoopButton[i].bWindowVisible)
+                P.DrawCount(Canvas, fScaleFactor, P.CoopButton[i].WinLeft, P.CoopButton[i].WinTop, string(n)$"s");
+    // the vote's seconds left, else its cooldown
+    if (LoadVote == None || P.CoopButton[BTN_LOAD] == None || !P.CoopButton[BTN_LOAD].bWindowVisible)
         return;
-    for (i = 0; i < 2; i++)
-        if (P.CoopButton[i] != None && P.CoopButton[i].bWindowVisible)
-            P.DrawCount(Canvas, fScaleFactor, P.CoopButton[i].WinLeft, P.CoopButton[i].WinTop, string(n)$"s");
+    n = LoadVote.VoteLeft();
+    if (n <= 0)
+        n = LoadVote.CooldownLeft();
+    if (n > 0)
+        P.DrawCount(Canvas, fScaleFactor, P.CoopButton[BTN_LOAD].WinLeft, P.CoopButton[BTN_LOAD].WinTop, string(n)$"s");
 }
 
 function bool Notify(FEInGamePage P, UWindowDialogControl C, int Kind)
 {
-    if (C == None || (C != P.CoopButton[BTN_UNSTUCK] && C != P.CoopButton[BTN_FRIEND] && C != P.CoopButton[BTN_ALONE]))
+    if (C == None || (C != P.CoopButton[BTN_UNSTUCK] && C != P.CoopButton[BTN_FRIEND] && C != P.CoopButton[BTN_ALONE] && C != P.CoopButton[BTN_LOAD]))
         return false;
+    if (Kind == 1 && C == P.CoopButton[BTN_LOAD])
+    {
+        if (LoadVote == None || LoadVote.Greyed() || (Rejoin != None && Rejoin.Waiting()))
+            return true;   // grey: nothing happens, the menu stays open
+        LoadVote.MenuRequest();
+        FEBook(P.book).CloseBook();
+        return true;
+    }
     if (Kind == 1 && C == P.CoopButton[BTN_ALONE])
     {
         if (Rejoin != None && Rejoin.MenuShowAlone())
