@@ -110,3 +110,23 @@ func TestUpdateCheck(t *testing.T) {
 		t.Fatalf("missing release state %+v", st)
 	}
 }
+
+func TestRestartArgs(t *testing.T) {
+	got := strings.Join(restartArgs([]string{"-profile", "a", "-updated-from", "0.0.9", "--updated-from=0.0.8", "-no-browser"}, "0.1.2"), " ")
+	if want := "-profile a -no-browser -updated-from 0.1.2"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+func TestSetUpdatedFrom(t *testing.T) {
+	old := version
+	defer func() { version = old }()
+	version = "0.1.3"
+	for in, want := range map[string]string{"0.1.2": "0.1.2", "0.1.3": "", "0.2.0": "", "<b>x</b>": "", "": ""} {
+		u := &updater{}
+		u.SetUpdatedFrom(in)
+		if u.st.UpdatedFrom != want {
+			t.Errorf("%q: got %q, want %q", in, u.st.UpdatedFrom, want)
+		}
+	}
+}

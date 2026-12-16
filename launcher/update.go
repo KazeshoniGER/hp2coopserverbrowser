@@ -143,6 +143,8 @@ type UpdateState struct {
 	Available  bool   `json:"available"`        // newer than ours
 	Error      *Msg   `json:"error,omitempty"`
 	Checked    int64  `json:"checked,omitempty"` // unix time of the last answer
+	// The version this launcher replaced, for "updated to …" right after an update.
+	UpdatedFrom string `json:"updatedFrom,omitempty"`
 }
 
 type updater struct {
@@ -190,6 +192,35 @@ func (u *updater) get(ctx context.Context, url string, limit int64) ([]byte, err
 		return nil, errTooLarge
 	}
 	return data, nil
+}
+
+// SetUpdatedFrom takes the version the updater passed to the new launcher;
+// anything that is not an older x.y.z is ignored.
+func (u *updater) SetUpdatedFrom(old string) {
+	if parseVersion(old) == [3]int{} || !newerVersion(version, old) {
+		return
+	}
+	u.mu.Lock()
+	u.st.UpdatedFrom = old
+	u.mu.Unlock()
+}
+
+// restartArgs are our own arguments for the new launcher, with
+// -updated-from set to the version it replaces.
+func restartArgs(args []string, from string) []string {
+	out := make([]string, 0, len(args)+2)
+	for i := 0; i < len(args); i++ {
+		a := strings.TrimLeft(args[i], "-")
+		if a == "updated-from" {
+			i++ // its value
+			continue
+		}
+		if strings.HasPrefix(a, "updated-from=") {
+			continue
+		}
+		out = append(out, args[i])
+	}
+	return append(out, "-updated-from", from)
 }
 
 // Check asks for latest.json. Quiet: a launcher without internet or

@@ -44,7 +44,11 @@ function renderUpdateBar() {
   $("updateBarSub").textContent = t("update.sub", { version: state.version || "?" });
   $("updateBarBtn").disabled = !!up.installing;
   $("updateBarBtn").textContent = t(up.installing ? "update.installing" : "update.title", { version: up.latest || "?" });
+  // Once, right after an update: the new launcher says so in green.
+  $("updatedBar").hidden = !up.updatedFrom || updatedClosed || !!up.available;
+  $("updatedBarText").textContent = t("update.done", { version: state.version || "?" });
 }
+let updatedClosed = false;
 
 function renderModBuild() {
   const mb = state.modBuild || { state: "ready" };
@@ -307,10 +311,19 @@ function renderOptions() {
   const up = state.update || {};
   $("updateOptions").hidden = !up.enabled;
   if (!optionsDirty) $("optionsUpdateCheck").checked = !state.settings.noUpdateCheck;
+  // One button: "Check now", or "Install version …" once a newer one is known.
+  const btn = $("optionsUpdateBtn");
+  btn.dataset.action = up.available ? "installUpdate" : "checkUpdate";
+  btn.className = up.available ? "" : "secondary";
+  btn.disabled = !!(up.checking || up.installing);
+  btn.textContent = up.installing ? t("update.installing", { version: up.latest || "?" })
+    : up.available ? t("update.title", { version: up.latest }) : t("btn.checkUpdate");
+  const done = up.updatedFrom && !up.available && !up.checking && !up.error;
+  $("updateStatus").className = done ? "hint ok" : up.error ? "hint bad" : "hint";
   $("updateStatus").textContent = up.checking ? t("update.checking")
     : up.error ? tMsg(up.error)
-    : up.available ? t("update.title", { version: up.latest })
-    : up.checked ? t("update.current") : "";
+    : done ? t("update.done", { version: state.version })
+    : up.available ? "" : up.checked ? t("update.current") : "";
 }
 
 function renderBrowse() {
@@ -615,10 +628,9 @@ const actions = {
   toggleReady: () => api("ready", { ready: String(!(state.room && state.room.myReady)) }),
   checkUpdate: () => api("checkUpdate"),
   installUpdate: async () => {
-    const up = state.update || {};
-    if (!confirm(t("update.confirm", { version: up.latest || "?" }))) return;
     if (await api("installUpdate")) updating = true;
   },
+  closeUpdated: () => { updatedClosed = true; render(); },
   quit: async () => {
     const msg = t("quit.done");
     await api("quit");

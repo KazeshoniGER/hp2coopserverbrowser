@@ -109,7 +109,7 @@ func (a *App) routes(quit func()) http.Handler {
 			return err
 		}
 		go func() {
-			if updates.Install(context.Background(), os.Args[1:]) == nil {
+			if updates.Install(context.Background(), restartArgs(os.Args[1:], version)) == nil {
 				time.Sleep(300 * time.Millisecond)
 				quit()
 			}

@@ -11,6 +11,10 @@
   <span><b id="updateBarText"></b> <span id="updateBarSub"></span></span>
   <button id="updateBarBtn" data-action="installUpdate"></button>
 </div>
+<div id="updatedBar" class="update-bar done" hidden>
+  <b id="updatedBarText"></b>
+  <button class="link" data-action="closeUpdated" data-i18n="btn.close"></button>
+</div>
 <header>
   <h1>HP2 Coop</h1>
   <div id="who" class="who"></div>
@@ -134,7 +138,7 @@
       <label class="check"><input type="checkbox" id="optionsUpdateCheck"> <span data-i18n="options.updateCheck"></span></label>
       <p class="hint" data-i18n="options.updateHint"></p>
       <div class="row">
-        <button class="secondary" data-action="checkUpdate" data-i18n="btn.checkUpdate"></button>
+        <button id="optionsUpdateBtn"></button>
         <span id="updateStatus" class="hint"></span>
       </div>
     </div>

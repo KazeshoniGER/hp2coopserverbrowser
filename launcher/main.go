@@ -27,7 +27,9 @@ func main() {
 	keyFile := flag.String("key", "", "maintainer: release key file")
 	relVer := flag.String("release-version", "", "maintainer: version of the signed exe (x.y.z)")
 	outFile := flag.String("out", "latest.json", "maintainer: where latest.json goes")
+	updatedFrom := flag.String("updated-from", "", "set by the updater: the version this launcher replaced")
 	flag.Parse()
+	updates.SetUpdatedFrom(*updatedFrom)
 
 	if *genKey != "" || *protectKey != "" || *signExe != "" {
 		var err error

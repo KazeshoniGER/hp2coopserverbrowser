@@ -12,7 +12,7 @@ $key = Join-Path $root "release.key"
 $exe = Join-Path $root "dist\HP2Coop.exe"
 $pwEnv = "HP2COOP_KEY_PASSWORD"
 $ghRepo = "KazeshoniGER/hp2coopserverbrowser"
-$relRaw = "https://github.com/$ghRepo/releases/latest/download/latest.json"
+$changelog = Join-Path $root "CHANGELOG.md"
 
 function Stop-Release([string]$msg) {
     Write-Host ""
@@ -94,23 +94,35 @@ if (@(git -C $root --no-pager log --oneline origin/main..HEAD).Count) { Stop-Rel
 if (git -C $root ls-remote --tags origin "refs/tags/v$Version") { Stop-Release "GitHub already has the tag v$Version. Raise the number in VERSION first." }
 
 # Each release must be newer than the one online; launchers refuse older ones anyway.
-$lastTag = ""
-try {
-    $ProgressPreference = "SilentlyContinue"
-    $online = (Invoke-WebRequest $relRaw -UseBasicParsing).Content | ConvertFrom-Json
-    $onlineVer = (($online.info) | ConvertFrom-Json).version
-    if ($onlineVer -and ([version]$onlineVer -ge [version]$Version)) {
-        Stop-Release "Version $Version is not newer than the release online ($onlineVer). Raise the number in VERSION first."
-    }
-    $lastTag = "v$onlineVer"
-} catch {
-    Write-Host "No release online yet (or not reachable) - going on."
+# gh writes "release not found" to stderr; Windows PowerShell would stop on that with "Stop".
+$ErrorActionPreference = "Continue"
+$lastTag = (& $gh release view -R $ghRepo --json tagName -q .tagName 2>&1 | Out-String).Trim()
+$ghExit = $LASTEXITCODE
+$ErrorActionPreference = "Stop"
+if ($ghExit) {
+    if ($lastTag -notmatch "release not found") { Stop-Release "Could not ask GitHub for the newest release: $lastTag" }
+    Write-Host "No release on GitHub yet - this is the first one."
+    $lastTag = ""
+} elseif ([version]$lastTag.TrimStart("v") -ge [version]$Version) {
+    Stop-Release "Version $Version is not newer than the release online ($($lastTag.TrimStart('v'))). Raise the number in VERSION first."
 }
+
+# What players read on GitHub: the section "## <version>" of CHANGELOG.md.
+$section = @(); $inSection = $false
+foreach ($line in (Get-Content -Encoding utf8 $changelog)) {
+    if ($line -match '^## ') { $inSection = ($line.Trim() -eq "## $Version"); continue }
+    if ($inSection) { $section += $line }
+}
+$section = ($section -join "`n").Trim()
+if (-not $section) { Stop-Release "CHANGELOG.md has no section '## $Version'. Write there what is new for players (commit and push it), then release." }
 
 Write-Host ""
 Write-Host "These commits go into release $($Version):" -ForegroundColor Cyan
 $range = "HEAD"
-if ($lastTag -and (git -C $root tag -l $lastTag)) { $range = "$lastTag..HEAD" }
+if ($lastTag) {
+    git -C $root fetch -q origin "refs/tags/$($lastTag):refs/tags/$lastTag"
+    $range = "$lastTag..HEAD"
+}
 $commits = @(git -C $root --no-pager log --reverse --format="%h %ad %an: %s" --date=short -n 30 $range)
 Write-Host (($commits | ForEach-Object { "  $_" }) -join "`n")
 $ok = Read-Host "Are all of these yours, and do you know what they change? Type yes"
@@ -135,7 +147,8 @@ git -C $root tag -f "v$Version" | Out-Null
 git -C $root push -q origin "v$Version"
 if ($LASTEXITCODE) { Stop-Release "Could not push the tag v$Version. The release is signed but not online; run release.bat again." }
 $notes = Join-Path $out "notes.md"
-(@("Changes:") + ($commits | ForEach-Object { "- $_" }) + @("", "Download HP2Coop-$Version.exe once and put it into your game folder; after that the launcher updates itself.")) | Set-Content -Encoding utf8 $notes
+$notesText = "## What's new`n`n$section`n`n## Install`n`nNew here: download HP2Coop-$Version.exe below, put it into your game folder next to System and start it. Already have the launcher: it offers this version itself; one click installs it."
+[IO.File]::WriteAllText($notes, $notesText, (New-Object Text.UTF8Encoding $false))
 & $gh release create "v$Version" $relExe (Join-Path $out "latest.json") -R $ghRepo --verify-tag --title "HP2 Coop $Version" --notes-file $notes
 if ($LASTEXITCODE) { Stop-Release "Could not create the GitHub release. The release is signed but not online; run release.bat again." }
 

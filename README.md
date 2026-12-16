@@ -57,7 +57,7 @@ Or build it yourself from this repository ([Building](#building) shows every ste
 
 On first start you choose your player name. The game folder is detected automatically if the exe is inside it.
 
-**Updates with one click.** At start, and every 6 hours while it stays open, the launcher asks this repository's newest release whether there is a newer version. If so, a bar across the top of every page shows *Install version …*: one click downloads it, checks it, puts it in place of `HP2Coop.exe` and restarts the launcher (only while you are not in a lobby and the game is closed). A new version is installed only if it carries the maintainer's signature, see [Security](#security). *Options* has *Look for a new version at start* (on by default) and *Check now*. Host and guest need the same version: the lobby list shows a host's other version, and joining tells who has to update.
+**Updates with one click.** At start, and every 6 hours while it stays open, the launcher asks this repository's newest release whether there is a newer version. If so, a bar across the top of every page shows *Install version …*: one click downloads it, checks it, puts it in place of `HP2Coop.exe` and restarts the launcher (only while you are not in a lobby and the game is closed). A new version is installed only if it carries the maintainer's signature, see [Security](#security). *Options* has *Look for a new version at start* (on by default) and *Check now*, which turns into *Install version …* once a newer one is found. After an update, the new launcher shows *Updated to version …* in green. Host and guest need the same version: the lobby list shows a host's other version, and joining tells who has to update.
 
 You do **not** need to install the co-op mod ([hp2-coop-multiplayer](https://github.com/jenyaalexanov/hp2-coop-multiplayer)) yourself: its classes are part of the launcher (see below).
 
@@ -225,13 +225,14 @@ If the window shows a red "Build failed" message, copy its whole text and ask fo
 
 Needs `release.key` in the repository folder: the key that signs releases, encrypted with the maintainer's password. It is ignored by Git and must never be committed or sent anywhere.
 
-1. Raise the number in `VERSION`, commit and push. Every release needs a higher number than the one online: the last digit for fixes (`0.1.0` → `0.1.1`), the middle one for new features (`0.1.0` → `0.2.0`). `VERSION` is the only place the number lives.
+1. Raise the number in `VERSION`, commit and push. Every release needs a higher number than the one online: the last digit for fixes (`0.1.0` → `0.1.1`), the middle one for new features (`0.1.0` → `0.2.0`). `VERSION` is the only place the number lives. In the same commit, add a section `## <version>` to [CHANGELOG.md](CHANGELOG.md): what is new for players since the last release, in plain words (no commit hashes, nothing they do not notice).
 2. Double-click `release.bat`. Before it builds anything it checks:
    - you are on `main`, nothing is uncommitted, and your PC and GitHub hold exactly the same commits. If GitHub has commits your PC does not know, it stops: someone else may have pushed code. Look at them before anything else;
-   - the version is newer than the release online.
+   - the version is newer than the release online;
+   - `CHANGELOG.md` has a section for this version.
 
    Then it lists the commits that go into the release (oldest first, the newest at the bottom) and asks you to confirm with `yes` that all of them are yours. It builds the launcher, asks for the key password (three tries) and writes `dist\release-<version>\HP2Coop-<version>.exe` and `latest.json`, the signed description of that exe.
-3. It publishes both files: it tags the commit (`v<version>`), pushes the tag and creates the GitHub release `v<version>` with the exe and `latest.json` attached and the commit list as notes. The next release lists only what is new since then.
+3. It publishes both files: it tags the commit (`v<version>`), pushes the tag and creates the GitHub release `v<version>` with the exe and `latest.json` attached. Its notes are the version's section of `CHANGELOG.md` plus a short install hint, so players read only what is new. The commit list is only for you, to confirm.
 
 It needs the official [GitHub CLI](https://cli.github.com), signed in once:
 
