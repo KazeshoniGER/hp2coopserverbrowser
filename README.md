@@ -7,20 +7,23 @@ Lobby browser and online connection for the co-op mode of **Harry Potter and the
 Start it → pick your name → **Solo**, **Host game** or **Join game** → play together.
 No port forwarding, no IP addresses to type in, no router settings. Connections are peer-to-peer, so the other player can see your IP address (see [Security](#security)).
 
-- Main menu: Solo · Host game · Join game · Profile · Options · Quit
+- Main menu: Solo · Host game · Join game · Profile · Options · Quit (plus *Rejoin* after a drop-out and *Install version …* when an update is out)
 - Lobby browser with lobby name, host and player count
 - Lobby password; hosting without one asks again first, because then anyone can join and see your IP address
 - Player name is set once (Profile)
 - Character choice in your profile and in the lobby: 36 characters (Harry, Ron, Hermione, Ginny, the Weasley twins, Percy, Oliver, Draco, Draconia, Crabbe, Goyle, the Slytherin prefect, Lucius, Tom Riddle twice, Dumbledore, McGonagall, Snape, Lockhart, Sprout, Pomfrey, Flitwick, Filch, Hagrid, the ghosts Myrtle, Nick, the Fat Friar, the Bloody Baron and the Pink Lady, Dobby, Peeves and students), with a 3D preview that shows the character standing with its wand. In the game you play as the chosen character, with Harry's movements on the character's own skeleton (the mouth stays closed, Harry's lip movements do not fit other faces) and a wand in the right hand, a bigger one for grown-ups; your partner sees it too. A character the partner's game does not know is shown as Harry.
-- Interface in English (default), German, French, Spanish, Italian, Polish, Portuguese and Dutch. The choice is saved locally.
-- The game's text follows the launcher language if your copy of the game has that text (otherwise English, then its installed language). Voices always stay in the language your copy has, so none go missing (e.g. English text with German voices). The co-op messages always follow the launcher language: they use Unreal's own localization: the mod reads them with `Localize()` from its own files `System\HP2Coop.<ext>`, which the launcher writes into each game copy for the text language the game runs with, plus English in `HP2Coop.int` as the engine's fallback. A file the launcher did not write is never overwritten.
+- Interface in English (default), German, French, Spanish, Italian, Polish, Portuguese, Dutch and Simplified Chinese. The choice is saved locally.
+- The game's text follows the launcher language if your copy of the game has that text (otherwise English, then its installed language). Voices always stay in the language your copy has, so none go missing (e.g. English text with German voices). The co-op messages always follow the launcher language: they use Unreal's own localization: the mod reads them with `Localize()` from its own files `System\HP2Coop.<ext>`, which the launcher writes into each game copy for the text language the game runs with, plus English in `HP2Coop.int` as the engine's fallback. For Chinese the game's own fonts have no characters, so the mod draws these messages with a Windows font. A file the launcher did not write is never overwritten.
 - Harry's shouts (spells, hits, jumps) are pitched to match the character: girl, woman or man (the engine's own pitch, no extra sound files).
-- Solo and the lobby host pick the start with two buttons: Campaign (new game, chapters) or Custom map (extra maps in the game's Maps folder).
+- Solo and the lobby host pick the start with two buttons: Campaign (new game, chapters, the last shared save) or Custom map (extra maps in the game's Maps folder).
 - Cutscenes play in both games. If both players are up and one reaches a cutscene, they wait there (frozen, cannot be hurt) until the partner walks into the same spot ("Kaze is waiting for you for the next cutscene"); if the partner has not come after 20 s (a gap, or a door open only in one game), the cutscene starts anyway and the partner's game puts them beside the waiting player; if the partner is unconscious, the cutscene starts at once and wakes them. Every cutscene, also each one of a chain and the ones at a level start, starts in both games at the same moment: both games get ready at it, the host gives the go and starts half a ping later. Whoever is ready first waits frozen; without an answer the cutscene plays alone after 10 s (25 s after a level change, up to 60 s while the partner is still in another cutscene). Only a cutscene name is sent; the game plays only cutscenes of its own current map that are still allowed to play. If both walk into different cutscenes at the same time, one of them plays for both; the cutscene a player walked into meanwhile is not played afterwards (the other one may have moved the story on), walking into it again plays it if it still can. The result cutscenes of a duel, a Quidditch match and the Quidditch trench run are never started from the partner's game: in a duel or match only one player plays (see *Duels and Quidditch*), and the watcher's game ends its match with the player's result itself.
 - At 0 health in co-op you lie unconscious instead of loading a save game. The host decides in the lobby whether the partner can revive you: hold a spell on you for 4 s, release, and when it hits you get up with 30 % health; otherwise you get up when either player's next cutscene starts, beside the partner (50 % health; 30 % when reviving is on, since you could have been revived anyway). Both unconscious: as in the solo game, the last save is loaded, in both games, and both start with 30 % health. Saves are shared: a save book (or a new level) saves both games. Dying in a boss fight loads the save for both, so the whole fight starts again. In solo everything works as in the original game.
 - **Unstuck** (ESC menu, co-op only): round buttons on the right. *Unstuck* puts you back where you stood safely a few seconds ago; *To <partner>* puts you beside your partner (same level, not in a boss fight). Parts of a level that the map shows or hides as you walk (such as the Whomping Willow seen from the tunnel) are set as they were at that place. 10 s cooldown: the buttons turn grey and show the seconds left, also in their tooltip; under the mouse they light up like the game's own icons; only positions and that show/hide state are sent.
 - **Last save** (ESC menu, co-op only, third round button with the book): for when something hangs that nothing else fixes. One player asks, the other has 30 s to agree with the same button (both see the seconds left); then both games load the last shared save. If needed, the host can force it: clicking the button again while the host's own request is open loads in both games at once. A guest's request never loads anything by itself: the go counts only while your own vote is open, and only the host can force. 10 s cooldown between two requests; only possible on the same level.
 - Health display: under your own lightning bolt a smaller one shows your partner's health; both show the player names.
+- **Duels and Quidditch:** one player plays, chosen in the ESC menu; the other watches live (see [Playing](#playing)).
+- **Rejoin** after a crash or drop-out, and **Last shared save** to go on another day (see [Playing](#playing)).
+- **One-click updates**, signed by the maintainer (see [Installation](#3-hp2-coop-launcher)).
 - Skipping a cutscene is a vote: one player starts it ("Kaze wants to skip the cutscene (1/2)"), the cutscene is skipped in both games when the other agrees. Votes and the go name the cutscene: a vote for an earlier cutscene does not skip the next one, and a go that arrives a moment before the cutscene runs in the other game (between two cutscenes of a chain) is carried out as soon as it does. A skip that arrives while the game is still fast-forwarding the previous cutscene is tried again for a few seconds; if the partner votes for a cutscene this game has already passed, the partner may skip it alone.
 
 This repository contains the launcher and the co-op mod's original classes (MIT, see [Credits](#credits)). Game files and the M212 engine are **not** included. Install them from their original sources as described below.
@@ -72,7 +75,7 @@ If the game is in `Program Files`, start the launcher once as administrator, so 
 
 1. It gets the game's script sources (about 28 MB, from [HP2UScriptDecompile](https://github.com/metallicafan212/HP2UScriptDecompile) at a fixed commit, the same the co-op mod uses). Every file is checked against a SHA-256 list built into the launcher; a file that does not match is rejected.
 2. It takes the co-op mod's classes from [hp2-coop-multiplayer](https://github.com/jenyaalexanov/hp2-coop-multiplayer) at a fixed commit; they are part of the launcher (`launcher/modsrc/coopmod`, with their license) and checked the same way, so nothing is downloaded for them. Our files replace the ones we changed (`launcher/modsrc/coopmod-changes.diff` shows every change against the original) and our own classes are added. Then it compiles `HGame.u` with M212's compiler in its build folder; if compiling fails, the previous build stays in use.
-3. It compiles our own package `HP2CoopExt.u` (`launcher/modsrc/HP2CoopExt`). The mod loads it at runtime through a small docking class (`HGame.CoopExt`); if it is missing, the game plays like the plain co-op mod (everyone as Harry). Already in it: the HUD parts, the characters (list, models, animations, wand size, voice pitch) the ESC menu's Unstuck / To-partner / Last save buttons, the vote to skip cutscenes and reviving the partner, shared cutscenes (sync, waiting for the partner, waking up in them, "both unconscious") and shared saves. HGame keeps only what must live in the game's own classes: the figures' states (unconscious, getting up, waiting) and small hooks in the cutscene, save book, HUD and ESC menu. It also shows our messages ("... revived you", "Connected with ...") readably in the middle of the screen. Without the extension nobody falls unconscious: players die as in the plain co-op mod, and messages go to the console line. Our features move into this package step by step, so updates of the co-op mod or M212 touch as little of our work as possible.
+3. It compiles our own package `HP2CoopExt.u` (`launcher/modsrc/HP2CoopExt`). The mod loads it at runtime through a small docking class (`HGame.CoopExt`); if it is missing, the game plays like the plain co-op mod (everyone as Harry). Already in it: the HUD parts, the characters (list, models, animations, wand size, voice pitch, brooms), the ESC menu's Unstuck / To-partner / Last save buttons, the vote to skip cutscenes and reviving the partner, shared cutscenes (sync, waiting for the partner, waking up in them, "both unconscious"), shared saves, rejoining, and duels and Quidditch (who plays, watching). HGame keeps only what must live in the game's own classes: the figures' states (unconscious, getting up, waiting) and small hooks in the cutscene, save book, HUD and ESC menu. It also shows our messages ("... revived you", "Connected with ...") readably in the middle of the screen. Without the extension nobody falls unconscious: players die as in the plain co-op mod, and messages go to the console line. Our features move into this package step by step, so updates of the co-op mod or M212 touch as little of our work as possible.
 4. It generates the character models (`HP2CoopDraconia.u`, about 40 MB) from your own game files:
    - Draconia Malfoy: our own body on Harry's skeleton, with Draco's head and Hermione's hands.
    - Every other character gets its own skeleton with Harry's movements (`launcher/retarget.go`) and a wand bone, so faces, arm lengths and the wand in the hand fit each model. Skeletons with their own bone names (the Bloody Baron) are renamed to Harry's; objects carried in the story (Filch's broom) are left out of the playable copy; Dobby keeps the head pose of his own idle animation. The camera follows at the character's size (further back for Hagrid, closer for Dobby), only while walking around. Characters marked `ownSkeleton` are offered in the game only when their own skeleton could be built; otherwise whoever picks them plays Harry.
@@ -158,8 +161,8 @@ Goal: playing with strangers must not put anyone at risk.
 
 **What the launcher guarantees**
 
-- **Nothing from other players is ever downloaded or executed.** The launcher only starts the `game.exe` in your own game folder. Other players cannot send files, maps or commands.
-- **The only download is fixed in advance.** When preparing the characters, the launcher downloads the game's script sources from one pinned GitHub commit and accepts each file only if its SHA-256 matches the list built into the launcher, so nobody can change what gets compiled.
+- **Nothing from other players is ever downloaded or executed.** The launcher only starts the `game.exe` in your own game folder and, for an update, its own signed new version. Other players cannot send files, maps or commands.
+- **Only two downloads, both checked.** When preparing the characters, the launcher downloads the game's script sources from one pinned GitHub commit and accepts each file only if its SHA-256 matches the list built into the launcher, so nobody can change what gets compiled. The update check reads the release repository and installs only what carries the maintainer's signature (see *Updates must be signed*).
 - **Lobby and player data are treated as plain text only.** Names are sanitized, length-limited and never inserted as HTML. The interface uses a strict Content Security Policy.
 - **The local control interface is locked down.** It only listens on `127.0.0.1`. Other websites cannot control the launcher, not even via DNS rebinding: host, origin and content-type checks.
 - **Remote game data only reaches the game.** Packets from the other player are delivered only to the game's co-op port (`127.0.0.1:7777`), limited in size (max. 1500 bytes) and rate. No other program or port on your PC is reachable through the launcher.
@@ -192,7 +195,7 @@ Please do not post security issues publicly. Report them to the repository owner
 
 ## Building
 
-You don't need to install anything. Takes about five minutes the first time.
+Optional: most players simply download the finished `HP2Coop.exe` (see [Installation](#3-hp2-coop-launcher)). Build it yourself if you want to be sure the exe is made from exactly this code. You don't need to install anything. Takes about five minutes the first time.
 
 1. **Download this repository:** on this page, click **Downloads** in the left menu, then **Download repository**. You get a `.zip` file.
 2. **Unpack it:** right-click the `.zip` file → **Extract All…** → **Extract**.
@@ -222,7 +225,7 @@ If the window shows a red "Build failed" message, copy its whole text and ask fo
 
 Needs `release.key` in the repository folder: the key that signs releases, encrypted with the maintainer's password. It is ignored by Git and must never be committed or sent anywhere.
 
-1. Raise the number in `VERSION` (for example `0.1.0` → `0.2.0`), commit and push.
+1. Raise the number in `VERSION`, commit and push. Every release needs a higher number than the one online: the last digit for fixes (`0.1.0` → `0.1.1`), the middle one for new features (`0.1.0` → `0.2.0`). `VERSION` is the only place the number lives.
 2. Double-click `release.bat`. Before it builds anything it checks:
    - you are on `main`, nothing is uncommitted, and your PC and Bitbucket hold exactly the same commits. If Bitbucket has commits your PC does not know, it stops: someone else may have pushed code. Look at them before anything else;
    - the version is newer than the release online.
@@ -236,7 +239,7 @@ Launchers find the new version at their next start or with *Check now*. Both rep
 
 Whoever has `release.key` **and** its password can put a program on every player's PC. So:
 
-- **Password:** at least 20 characters (a sentence is fine), kept only in a password manager. The key file is encrypted with it (Argon2id and AES-256-GCM): a copy of the file alone cannot sign anything, and each guess at the password costs about a second. `release.bat` asks for it each time; it never appears on a command line.
+- **Password:** at least 20 characters (a sentence is fine), kept in your head, on paper or in a password manager, but never next to the key file (not in a file beside it, not on the same USB stick). The key file is encrypted with it (Argon2id and AES-256-GCM): a copy of the file alone cannot sign anything, and each guess at the password costs about a second. `release.bat` asks for it each time; it never appears on a command line.
 - **Backup:** keep a copy of the protected `release.key` on a USB stick or in the password manager. Without the file (or without the password) no launcher out there will accept a new version, and a new key would only work for launchers built after it. Never put it into a cloud folder, a chat or an email.
 - **Accounts:** two-step sign-in on the Google account used to log in to Bitbucket (best with a passkey, plus printed backup codes). The repository's `main` branch only accepts pushes from the maintainer, and its history cannot be rewritten or deleted (Repository settings → Branch restrictions).
 - **Only sign what you know:** never release commits you did not write or check; `release.bat` stops if Bitbucket and your PC differ.
@@ -261,10 +264,14 @@ Copy the `en` block in `launcher/web/i18n.js`, translate the values, and add the
 
 ```
 launcher/
-  main.go     startup, local server, window
+  main.go     startup, local server, window, maintainer commands
   app.go      lobby state, host/join, solo, character choice
   nostr.go    lobby list and encrypted handshake
-  tunnel.go   WebRTC connection and UDP bridge to the game
+  tunnel.go   WebRTC connection to the partner
+  bridge.go   UDP bridge between that connection and the game
+  rejoin.go   getting back into a running co-op game
+  sharedsave.go  last shared save, to go on later
+  startpoint.go  start points (new game, chapters, custom maps, save)
   game.go     game folder detection, co-op settings, game language, launch
   instance.go the launcher's own game copies (links, settings, M212 mod
               folder), cleanup of older setups
@@ -275,8 +282,15 @@ launcher/
   modbuild.go builds HGame.u (sources, "injects", UCC) and our packages in the
               build copy
   modstate.go runs the build in the background, shown in the UI
+  characters.go  reads characters.json, generates the mod's character list
   draconia.go generates the Draconia Malfoy model and textures
   retarget.go gives every character its own skeleton with Harry's movements
+  broom.go    puts every character on Harry's broom (Quidditch)
+  preview.go, pose.go  3D character previews in the interface
+  coopicons.go icons of the co-op buttons in the ESC menu
+  update.go   one-click updates, signature check
+  keyfile.go  the maintainer's password-protected release key
+  picker.go   Windows folder dialog; uiwatch.go ends the launcher when its window closes
   modsrc/     UnrealScript: our changed co-op mod classes + our own classes,
               Draconia import, hash lists of the game and co-op mod sources,
               coopmod-changes.diff (our changes against the original;
