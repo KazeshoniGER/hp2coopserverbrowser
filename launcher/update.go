@@ -24,22 +24,22 @@ import (
 
 // One-click updates, signed.
 //
-// A release is two files in the Downloads of the Bitbucket repository:
+// A release is two files attached to a GitHub release of this repository:
 // HP2Coop-<version>.exe and latest.json. latest.json names the version,
 // the exe file, its size and SHA-256, and carries an Ed25519 signature
 // over exactly those bytes. The launcher holds only the public key
 // (releasePubKey); the private key is a file on the maintainer's PC
 // (release.key, never in the repository). So whoever can change the
-// Downloads - a stolen Bitbucket login included - still cannot make a
+// releases - a stolen GitHub login included - still cannot make a
 // launcher install anything: without the key file the signature does not
 // match, and the launcher refuses. A release can also never go back to an
 // older version (the signed version must be newer than ours).
 
-// updateBase: where releases are, the public repository kaze/hp2coop-releases
-// (Bitbucket's Downloads take no uploads on the free plan). A var only so a
+// updateBase: where releases are: the newest GitHub release of
+// KazeshoniGER/hp2coopserverbrowser (GitHub redirects to the files). A var only so a
 // test build can point it at a local server; the signature check stays the
 // same either way, so where the files are hosted does not matter for safety.
-var updateBase = "https://bitbucket.org/kaze/hp2coop-releases/raw/main/"
+var updateBase = "https://github.com/KazeshoniGER/hp2coopserverbrowser/releases/latest/download/"
 
 const (
 	updateIndex   = "latest.json"
@@ -137,7 +137,7 @@ func releaseKey() ed25519.PublicKey {
 
 type UpdateState struct {
 	Enabled    bool   `json:"enabled"`  // this build can update itself
-	Checking   bool   `json:"checking"` // asking Bitbucket
+	Checking   bool   `json:"checking"` // asking GitHub
 	Installing bool   `json:"installing"`
 	Latest     string `json:"latest,omitempty"` // newest signed version found
 	Available  bool   `json:"available"`        // newer than ours

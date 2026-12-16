@@ -2,17 +2,17 @@
 # Needs release.key in this folder (password-protected; never commit or share it).
 # Usage: .\release.ps1              (version from the VERSION file)
 #        .\release.ps1 -ProtectKey  (encrypt a plain release.key with a password, once)
-# Result: dist\release-<version>\HP2Coop-<version>.exe and latest.json, pushed to
-# the public repository kaze/hp2coop-releases, where launchers look for updates.
+# Result: dist\release-<version>\HP2Coop-<version>.exe and latest.json, published as
+# the GitHub release v<version>, where launchers look for updates.
+# Needs the GitHub CLI, signed in once: winget install --id GitHub.cli, then gh auth login
 param([string]$Version = "", [switch]$ProtectKey)
 $ErrorActionPreference = "Stop"
 $root = $PSScriptRoot
 $key = Join-Path $root "release.key"
 $exe = Join-Path $root "dist\HP2Coop.exe"
 $pwEnv = "HP2COOP_KEY_PASSWORD"
-$relUrl = "https://bitbucket.org/kaze/hp2coop-releases.git"
-$relRaw = "https://bitbucket.org/kaze/hp2coop-releases/raw/main/latest.json"
-$relRepo = Join-Path $root "dist\releases-repo"
+$ghRepo = "KazeshoniGER/hp2coopserverbrowser"
+$relRaw = "https://github.com/$ghRepo/releases/latest/download/latest.json"
 
 function Stop-Release([string]$msg) {
     Write-Host ""
@@ -71,41 +71,27 @@ if ((Get-Content $key -TotalCount 1) -notlike "hp2coop-release-key-v1*") {
 if (-not $Version) { $Version = (Get-Content (Join-Path $root "VERSION") -TotalCount 1).Trim() }
 if ($Version -notmatch '^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$') { Stop-Release "VERSION must look like 1.2.3, not '$Version'" }
 
-# Only sign exactly what is on Bitbucket, and only code you know.
-Write-Host "Comparing with Bitbucket ..."
+# The GitHub CLI publishes the release; check it first, not after signing.
+$gh = (Get-Command gh -ErrorAction SilentlyContinue).Source
+if (-not $gh -and (Test-Path "$env:ProgramFiles\GitHub CLI\gh.exe")) { $gh = "$env:ProgramFiles\GitHub CLI\gh.exe" }
+if (-not $gh) { Stop-Release "The GitHub CLI is missing. Install it: winget install --id GitHub.cli, then gh auth login" }
+& $gh auth status *> $null
+if ($LASTEXITCODE) { Stop-Release "The GitHub CLI is not signed in. Run: gh auth login" }
+
+# Only sign exactly what is on GitHub, and only code you know.
+Write-Host "Comparing with GitHub ..."
 $branch = (git -C $root rev-parse --abbrev-ref HEAD).Trim()
 if ($branch -ne "main") { Stop-Release "You are on branch '$branch'. Releases are made from main." }
 git -C $root fetch -q origin
-if ($LASTEXITCODE) { Stop-Release "Could not reach Bitbucket (git fetch failed). No release without comparing first." }
+if ($LASTEXITCODE) { Stop-Release "Could not reach GitHub (git fetch failed). No release without comparing first." }
 if (git -C $root status --porcelain) { Stop-Release "There are uncommitted changes. Commit and push them first, then release." }
 $foreign = @(git -C $root --no-pager log --format="%h %an: %s" HEAD..origin/main)
 if ($foreign.Count) {
     Write-Host ($foreign -join "`n")
-    Stop-Release "Bitbucket has commits that are not on this PC (above). If you did not make them, someone else did: check them before anything else. Do not release."
+    Stop-Release "GitHub has commits that are not on this PC (above). If you did not make them, someone else did: check them before anything else. Do not release."
 }
-if (@(git -C $root --no-pager log --oneline origin/main..HEAD).Count) { Stop-Release "This PC has commits that are not on Bitbucket yet. Push first, then release." }
-
-# The release repository: a local copy in dist\releases-repo, always equal to Bitbucket.
-if (-not (Test-Path (Join-Path $relRepo ".git"))) {
-    git clone -q $relUrl $relRepo
-    if ($LASTEXITCODE) { Stop-Release "Could not get $relUrl. Create it on Bitbucket first (public, empty)." }
-}
-git -C $relRepo config user.name Kaze
-git -C $relRepo config user.email kaze@users.noreply.bitbucket.org
-git -C $relRepo fetch -q origin
-if ($LASTEXITCODE) { Stop-Release "Could not reach the release repository (git fetch failed)." }
-if (git -C $relRepo status --porcelain) { Stop-Release "dist\releases-repo has changes nobody committed. Delete that folder and run again." }
-if (git -C $relRepo rev-parse -q --verify origin/main) {
-    $relForeign = @(git -C $relRepo --no-pager log --format="%h %an: %s" HEAD..origin/main)
-    $relMine = @(git -C $relRepo --no-pager log --oneline origin/main..HEAD)
-    if ($relMine.Count) { Stop-Release "dist\releases-repo has commits that are not on Bitbucket. Delete that folder and run again." }
-    if ($relForeign.Count) {
-        Write-Host "New on Bitbucket in hp2coop-releases:"; Write-Host ($relForeign -join "`n")
-        $relOk = Read-Host "Did you make all of these releases yourself? Type yes"
-        if ($relOk -ne "yes") { Stop-Release "Stopped. Check hp2coop-releases on Bitbucket before anything else." }
-        git -C $relRepo merge -q --ff-only origin/main
-    }
-}
+if (@(git -C $root --no-pager log --oneline origin/main..HEAD).Count) { Stop-Release "This PC has commits that are not on GitHub yet. Push first, then release." }
+if (git -C $root ls-remote --tags origin "refs/tags/v$Version") { Stop-Release "GitHub already has the tag v$Version. Raise the number in VERSION first." }
 
 # Each release must be newer than the one online; launchers refuse older ones anyway.
 $lastTag = ""
@@ -125,7 +111,8 @@ Write-Host ""
 Write-Host "These commits go into release $($Version):" -ForegroundColor Cyan
 $range = "HEAD"
 if ($lastTag -and (git -C $root tag -l $lastTag)) { $range = "$lastTag..HEAD" }
-git -C $root --no-pager log --format="  %h %ad %an: %s" --date=short -n 30 $range
+$commits = @(git -C $root --no-pager log --format="%h %ad %an: %s" --date=short -n 30 $range)
+Write-Host (($commits | ForEach-Object { "  $_" }) -join "`n")
 $ok = Read-Host "Are all of these yours, and do you know what they change? Type yes"
 if ($ok -ne "yes") { Stop-Release "Stopped. Nothing was signed." }
 
@@ -143,21 +130,16 @@ for ($try = 1; $try -le 3 -and -not $signed; $try++) {
 }
 if (-not $signed) { Stop-Release "Signing failed. Nothing to upload." }
 
-# Publish: only the newest exe stays in the release repository's files.
-Get-ChildItem $relRepo -Filter "HP2Coop-*.exe" | Remove-Item -Force
-# Stored byte for byte: no line-ending conversion on any PC.
-Set-Content -Encoding ascii (Join-Path $relRepo ".gitattributes") "* -text"
-Copy-Item $relExe, (Join-Path $out "latest.json") $relRepo -Force
-git -C $relRepo add -A
-git -C $relRepo commit -q -m "Release $Version"
-git -C $relRepo push -q origin HEAD:main
-if ($LASTEXITCODE) { Stop-Release "Could not push to hp2coop-releases. The release is signed but not online; run release.bat again later." }
-
-# Marks what this release contains, for the next release's commit list.
+# Publish: tag this commit, push the tag, and attach both files to its GitHub release.
 git -C $root tag -f "v$Version" | Out-Null
 git -C $root push -q origin "v$Version"
+if ($LASTEXITCODE) { Stop-Release "Could not push the tag v$Version. The release is signed but not online; run release.bat again." }
+$notes = Join-Path $out "notes.md"
+(@("Changes:") + ($commits | ForEach-Object { "- $_" }) + @("", "Download HP2Coop-$Version.exe once and put it into your game folder; after that the launcher updates itself.")) | Set-Content -Encoding utf8 $notes
+& $gh release create "v$Version" $relExe (Join-Path $out "latest.json") -R $ghRepo --verify-tag --title "HP2 Coop $Version" --notes-file $notes
+if ($LASTEXITCODE) { Stop-Release "Could not create the GitHub release. The release is signed but not online; run release.bat again." }
 
 Write-Host ""
 Write-Host "Release $Version is online." -ForegroundColor Green
 Write-Host "Launchers offer it at their next start or with Check now."
-Write-Host "New players download HP2Coop-$Version.exe from https://bitbucket.org/kaze/hp2coop-releases/src/main/"
+Write-Host "New players download HP2Coop-$Version.exe from https://github.com/$ghRepo/releases/latest"

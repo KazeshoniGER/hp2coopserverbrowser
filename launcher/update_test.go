@@ -34,7 +34,7 @@ func TestVerifyIndex(t *testing.T) {
 	if _, err := verifyIndex(signedFor(t, priv, good), pub); err != nil {
 		t.Fatalf("good release refused: %v", err)
 	}
-	// someone else's key (a stolen Bitbucket login without our key file)
+	// someone else's key (a stolen GitHub login without our key file)
 	if _, err := verifyIndex(signedFor(t, otherPriv, good), pub); err == nil {
 		t.Fatal("foreign signature accepted")
 	}
