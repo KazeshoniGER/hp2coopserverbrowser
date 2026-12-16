@@ -2,6 +2,10 @@
 
 What is new for players in each release. `release.bat` takes the section of the version it publishes as the release notes on GitHub, so each section lists only what changed since the version before, in plain words.
 
+## 0.1.4
+
+- If the host has a newer launcher, the message when joining now tells you to click *Update now* at the top.
+
 ## 0.1.3
 
 - The launcher now looks for a new version at start and every 30 minutes. When one is ready, the bar at the top has an *Update now* button: one click and it updates itself.

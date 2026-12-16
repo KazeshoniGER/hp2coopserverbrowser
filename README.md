@@ -267,6 +267,12 @@ For development only. Normal players always run one launcher with one game.
 
 This starts two launchers with separate profiles (`host` and `client`). Host a lobby in one window and join it from the other.
 
+### Rules for changes
+
+- **Every text a player sees exists in every language the launcher offers** (now 9): launcher texts in `launcher/web/i18n.js`, in-game texts in `launcher/gametext.go`. Never write a visible text in only one language; a text that names a button uses that button's exact label in each language. The tests fail when a language misses a key.
+- **Every change a player notices goes into [CHANGELOG.md](CHANGELOG.md)**, under the next version, in plain words.
+- **This README changes in the same commit** when features, setup, security or layout change.
+
 ### Adding a language
 
 Copy the `en` block in `launcher/web/i18n.js`, translate the values, and add the language code to `LANGUAGES` (same file) and to `languages` in `launcher/i18n.go`. The game's own language is chosen separately (see `gameLanguage` in `launcher/game.go`): a language counts only if both its text (`System\HPMenu.<ext>`) and speech (`Sounds\AllDialog.<EXT>_uax`, English: `AllDialog.uax`) exist, because the game's language setting also selects the speech file. The co-op messages in the game are in `gameTexts` in `launcher/gametext.go`; add the new language there too. For a language whose letters the game's fonts lack (Chinese), also name a Windows font in `nativeFont`: the mod then draws with that font (as the game does for its own Asian versions) and the text files are written as UTF-16.
