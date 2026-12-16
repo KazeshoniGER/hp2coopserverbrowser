@@ -4,6 +4,7 @@ What is new for players in each release. `release.bat` takes the section of the 
 
 ## 0.1.3
 
+- The launcher now looks for a new version at start and every 30 minutes. When one is ready, the bar at the top has an *Update now* button: one click and it updates itself.
 - In *Options*, *Check now* turns into *Install version …* as soon as a new version is found. One click installs it, without asking again.
 - After an update, the new launcher says in green which version you now have.
 

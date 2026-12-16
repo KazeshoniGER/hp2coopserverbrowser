@@ -43,7 +43,7 @@ function renderUpdateBar() {
   $("updateBarText").textContent = t("update.banner", { version: up.latest || "?" });
   $("updateBarSub").textContent = t("update.sub", { version: state.version || "?" });
   $("updateBarBtn").disabled = !!up.installing;
-  $("updateBarBtn").textContent = t(up.installing ? "update.installing" : "update.title", { version: up.latest || "?" });
+  $("updateBarBtn").textContent = up.installing ? t("update.installing", { version: up.latest || "?" }) : t("update.now");
   // Once, right after an update: the new launcher says so in green.
   $("updatedBar").hidden = !up.updatedFrom || updatedClosed || !!up.available;
   $("updatedBarText").textContent = t("update.done", { version: state.version || "?" });

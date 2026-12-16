@@ -89,9 +89,9 @@ func main() {
 		fatal("Startup failed: %v", err)
 	}
 	app.Refresh()
-	// At start, then every few hours for launchers that stay open.
+	// At start, then every 30 minutes, so an open launcher offers a new version soon.
 	go func() {
-		tick := time.NewTicker(6 * time.Hour)
+		tick := time.NewTicker(30 * time.Minute)
 		defer tick.Stop()
 		for {
 			if !st.Get().NoUpdateCheck {
