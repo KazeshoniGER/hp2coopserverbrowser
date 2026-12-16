@@ -7,7 +7,7 @@ Lobby browser and online connection for the co-op mode of **Harry Potter and the
 Start it → pick your name → **Solo**, **Host game** or **Join game** → play together.
 No port forwarding, no IP addresses to type in, no router settings. Connections are peer-to-peer, so the other player can see your IP address (see [Security](#security)).
 
-- Main menu: Solo · Host game · Join game · Profile · Options · Quit (plus *Rejoin* after a drop-out and *Install version …* when an update is out)
+- Main menu: Solo · Host game · Join game · Profile · Options · Quit (plus *Rejoin* after a drop-out). A bar across the top of every page announces a new version; the bottom line shows who made the launcher and its version.
 - Lobby browser with lobby name, host and player count
 - Lobby password; hosting without one asks again first, because then anyone can join and see your IP address
 - Player name is set once (Profile)
@@ -57,7 +57,7 @@ Or build it yourself from this repository ([Building](#building) shows every ste
 
 On first start you choose your player name. The game folder is detected automatically if the exe is inside it.
 
-**Updates with one click.** At start the launcher asks this repository's newest release whether there is a newer version. If so, the main menu shows *Install version …*: one click downloads it, checks it, puts it in place of `HP2Coop.exe` and restarts the launcher (only while you are not in a lobby and the game is closed). A new version is installed only if it carries the maintainer's signature, see [Security](#security). *Options* has *Look for a new version at start* (on by default) and *Check now*. Host and guest need the same version: the lobby list shows a host's other version, and joining tells who has to update.
+**Updates with one click.** At start, and every 6 hours while it stays open, the launcher asks this repository's newest release whether there is a newer version. If so, a bar across the top of every page shows *Install version …*: one click downloads it, checks it, puts it in place of `HP2Coop.exe` and restarts the launcher (only while you are not in a lobby and the game is closed). A new version is installed only if it carries the maintainer's signature, see [Security](#security). *Options* has *Look for a new version at start* (on by default) and *Check now*. Host and guest need the same version: the lobby list shows a host's other version, and joining tells who has to update.
 
 You do **not** need to install the co-op mod ([hp2-coop-multiplayer](https://github.com/jenyaalexanov/hp2-coop-multiplayer)) yourself: its classes are part of the launcher (see below).
 

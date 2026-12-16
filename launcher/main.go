@@ -12,6 +12,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"syscall"
+	"time"
 )
 
 var version = "dev"
@@ -86,9 +87,21 @@ func main() {
 		fatal("Startup failed: %v", err)
 	}
 	app.Refresh()
-	if !st.Get().NoUpdateCheck {
-		go updates.Check(ctx)
-	}
+	// At start, then every few hours for launchers that stay open.
+	go func() {
+		tick := time.NewTicker(6 * time.Hour)
+		defer tick.Stop()
+		for {
+			if !st.Get().NoUpdateCheck {
+				updates.Check(ctx)
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+			}
+		}
+	}()
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

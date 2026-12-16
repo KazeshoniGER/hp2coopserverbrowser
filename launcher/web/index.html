@@ -7,6 +7,10 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<div id="updateBar" class="update-bar" hidden>
+  <span><b id="updateBarText"></b> <span id="updateBarSub"></span></span>
+  <button id="updateBarBtn" data-action="installUpdate"></button>
+</div>
 <header>
   <h1>HP2 Coop</h1>
   <div id="who" class="who"></div>
@@ -52,10 +56,6 @@
       <button class="menu-item" data-action="showSolo">
         <span class="big-title" data-i18n="menu.solo"></span>
         <span class="big-sub" data-i18n="menu.solo.sub"></span>
-      </button>
-      <button id="updateBtn" class="menu-item" data-action="installUpdate" hidden>
-        <span id="updateTitle" class="big-title"></span>
-        <span id="updateSub" class="big-sub"></span>
       </button>
       <button id="rejoinBtn" class="menu-item" data-action="rejoin" hidden>
         <span class="big-title" data-i18n="menu.rejoin"></span>
@@ -237,7 +237,11 @@
   </section>
 </main>
 
-<footer id="status" class="status"></footer>
+<footer>
+  <span id="createdBy"></span>
+  <span id="status" class="status"></span>
+  <span id="footerVersion"></span>
+</footer>
 
 <dialog id="pwDialog">
   <form method="dialog">
@@ -263,6 +267,6 @@
 
 <script src="i18n.js"></script>
 <script src="viewer.js"></script>
-  <script src="app.js"></script>
+<script src="app.js"></script>
 </body>
 </html>

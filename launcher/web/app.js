@@ -36,6 +36,16 @@ function renderError() {
 
 // First start / new game folder: the launcher builds the game-side mod
 // (characters, Draconia). Game starts wait until it is done.
+// Shown on every page as soon as the launcher knows of a newer signed version.
+function renderUpdateBar() {
+  const up = state.update || {};
+  $("updateBar").hidden = !(up.enabled && up.available);
+  $("updateBarText").textContent = t("update.banner", { version: up.latest || "?" });
+  $("updateBarSub").textContent = t("update.sub", { version: state.version || "?" });
+  $("updateBarBtn").disabled = !!up.installing;
+  $("updateBarBtn").textContent = t(up.installing ? "update.installing" : "update.title", { version: up.latest || "?" });
+}
+
 function renderModBuild() {
   const mb = state.modBuild || { state: "ready" };
   const box = $("modBuild");
@@ -113,6 +123,9 @@ function render() {
 
   renderError();
   renderModBuild();
+  renderUpdateBar();
+  $("createdBy").textContent = t("footer.createdBy", { name: "Kazeshoni" });
+  $("footerVersion").textContent = t("options.version", { version: state.version || "?" });
   $("status").textContent = tMsg(state.status);
 
   if (v === "setup") renderSetup();
@@ -124,11 +137,6 @@ function render() {
   if (v === "menu") {
     // only while the host of our last game still waits for us
     $("rejoinBtn").hidden = !state.rejoin;
-  const up = state.update || {};
-  $("updateBtn").hidden = !(up.enabled && up.available);
-  $("updateBtn").disabled = !!up.installing;
-  $("updateTitle").textContent = t(up.installing ? "update.installing" : "update.title", { version: up.latest || "?" });
-  $("updateSub").textContent = t("update.sub", { version: state.version || "?" });
     $("rejoinSub").textContent = state.rejoin ? t("menu.rejoin.sub", { name: state.rejoin }) : "";
   }
 }
