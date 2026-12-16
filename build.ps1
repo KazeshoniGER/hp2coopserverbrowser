@@ -1,11 +1,18 @@
 # Builds dist\HP2Coop.exe and prints its SHA-256 checksum.
 # Usage: .\build.ps1 [-Version 0.1.0] [-Interactive]
+# Without -Version the version comes from the VERSION file, so a launcher
+# built from the downloaded repository matches the signed release of it.
 # Without Go installed it downloads the official Go zip once (checksum
 # checked) into .tools\go inside this folder; nothing is installed.
-# -Interactive (used by build.cmd): offers to copy the exe into the game
+# -Interactive (used by build.bat): offers to copy the exe into the game
 # folder and waits for a key at the end.
-param([string]$Version = "dev", [switch]$Interactive)
+param([string]$Version = "", [switch]$Interactive)
 $ErrorActionPreference = "Stop"
+if (-not $Version) {
+    $vf = Join-Path $PSScriptRoot "VERSION"
+    $Version = if (Test-Path $vf) { (Get-Content $vf -TotalCount 1).Trim() } else { "dev" }
+}
+if ($Version -notmatch '^(dev|[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4})$') { throw "Version must look like 1.2.3" }
 
 # Official Go release used when Go is not installed (from go.dev/dl).
 $goVersion = "go1.27.5"
@@ -51,7 +58,7 @@ function Copy-ToGame([string]$exe) {
         Copy-Item $exe (Join-Path $dir "HP2Coop.exe") -Force
         Write-Host "Copied. Start HP2Coop.exe in $dir" -ForegroundColor Green
     } catch {
-        Write-Host "Could not copy (no permission). Right-click build.cmd and choose 'Run as administrator', or copy dist\HP2Coop.exe there yourself." -ForegroundColor Yellow
+        Write-Host "Could not copy (no permission). Right-click build.bat and choose 'Run as administrator', or copy dist\HP2Coop.exe there yourself." -ForegroundColor Yellow
     }
 }
 

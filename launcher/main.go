@@ -20,7 +20,26 @@ func main() {
 	profile := flag.String("profile", "", "separate settings profile (for testing two launchers on one PC)")
 	noBrowser := flag.Bool("no-browser", false, "do not open the UI window")
 	buildMod := flag.String("build-mod", "", "build the game-side mod (HGame.u, Draconia) for this game folder and exit")
+	genKey := flag.String("gen-release-key", "", "maintainer: write a new release key file and print its public key")
+	signExe := flag.String("sign-release", "", "maintainer: write latest.json for this exe (with -key, -release-version, -out)")
+	keyFile := flag.String("key", "", "maintainer: release key file")
+	relVer := flag.String("release-version", "", "maintainer: version of the signed exe (x.y.z)")
+	outFile := flag.String("out", "latest.json", "maintainer: where latest.json goes")
 	flag.Parse()
+
+	if *genKey != "" || *signExe != "" {
+		var err error
+		if *genKey != "" {
+			err = genReleaseKey(*genKey)
+		} else {
+			err = signRelease(*keyFile, *signExe, *relVer, *outFile)
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "error:", err)
+			os.Exit(1)
+		}
+		return
+	}
 
 	if *buildMod != "" {
 		log.SetFlags(0)
@@ -48,6 +67,7 @@ func main() {
 		defer f.Close()
 	}
 	log.Printf("HP2 Coop Launcher %s starting", version)
+	go cleanupOldExe()
 
 	st, err := loadSettings()
 	if err != nil {
@@ -62,6 +82,9 @@ func main() {
 		fatal("Startup failed: %v", err)
 	}
 	app.Refresh()
+	if !st.Get().NoUpdateCheck {
+		go updates.Check(ctx)
+	}
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

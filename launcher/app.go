@@ -210,7 +210,7 @@ func (a *App) Host(name, password string) error {
 		myChar:   s.Character,
 		info: LobbyInfo{
 			Name: name, HostName: s.PlayerName, Locked: password != "",
-			Players: 1, Max: 2, Version: protoVersion,
+			Players: 1, Max: 2, Version: protoVersion, App: version,
 		},
 	}
 	a.room = r
@@ -284,6 +284,14 @@ func (a *App) Join(hostPK, password string) error {
 	if info.ID == "" {
 		a.mu.Unlock()
 		return E("err.lobbyGone")
+	}
+	// Both need the same launcher (the mod's packets change between versions).
+	if info.App != "" && info.App != version {
+		a.mu.Unlock()
+		if newerVersion(info.App, version) {
+			return E("err.hostNewer", "version", info.App, "mine", version)
+		}
+		return E("err.hostOlder", "version", info.App, "mine", version)
 	}
 	a.mode = "joining"
 	a.errMsg = nil
@@ -1189,6 +1197,7 @@ type UIState struct {
 	ModBuild    ModBuildState `json:"modBuild"`
 	Starts      []StartOption `json:"starts"`           // start points for solo
 	Rejoin      string        `json:"rejoin,omitempty"` // host of a session that waits for us
+	Update      UpdateState   `json:"update"`
 }
 
 type UIRoom struct {
@@ -1225,7 +1234,7 @@ func (a *App) State() UIState {
 		Settings: s, GameFound: isGameRoot(s.GamePath), Mode: a.mode,
 		Status: a.status, Error: a.errMsg, Lobbies: a.lobbies,
 		Refreshing: a.refreshing, Characters: characters, GameRunning: a.game.Running(),
-		Version: version, Starts: startOptions(s.GamePath),
+		Version: version, Starts: startOptions(s.GamePath), Update: updates.State(),
 	}
 	if !a.lastScan.IsZero() {
 		st.LastScan = a.lastScan.Unix()
@@ -1275,4 +1284,14 @@ func (a *App) ClearError() {
 	a.mu.Lock()
 	a.errMsg = nil
 	a.mu.Unlock()
+}
+
+// CanUpdate: the launcher may only replace itself while nothing runs.
+func (a *App) CanUpdate() error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.mode != "idle" || a.game.Running() {
+		return E("update.notNow")
+	}
+	return nil
 }

@@ -52,6 +52,8 @@ There is no ready-made download yet. Build `HP2Coop.exe` yourself from this repo
 
 On first start you choose your player name. The game folder is detected automatically if the exe is inside it.
 
+**Updates with one click.** At start the launcher asks the repository's Downloads whether there is a newer version. If so, the main menu shows *Install version …*: one click downloads it, checks it, puts it in place of `HP2Coop.exe` and restarts the launcher (only while you are not in a lobby and the game is closed). A new version is installed only if it carries the maintainer's signature, see [Security](#security). *Options* has *Look for a new version at start* (on by default) and *Check now*. Host and guest need the same version: the lobby list shows a host's other version, and joining tells who has to update.
+
 You do **not** need to install the co-op mod ([hp2-coop-multiplayer](https://github.com/jenyaalexanov/hp2-coop-multiplayer)) yourself: its classes are part of the launcher (see below).
 
 **The game's own files stay untouched** (why, see [How it is put together](#how-it-is-put-together)). Everything the co-op needs lives in one folder of its own, `HP2CoopLauncher` inside your game folder:
@@ -169,6 +171,7 @@ Goal: playing with strangers must not put anyone at risk.
 - **Custom maps are never transferred.** The host only names a map; it is loaded from your own `Maps` folder. Be careful where you get maps from: an Unreal map can contain scripts, so only install maps from people you trust.
 - **Rejoining needs a secret of that session.** The host gives the guest a random code when the game starts; only the guest's launcher with that code, from the same player key, can come back, and only while the host waits. No save files are ever transferred: a returning player loads their own last save, and *Last shared save* only exchanges the level name and the time.
 - **Lobby chat is plain text.** Control and direction-override characters are removed, messages are limited to 200 characters and 2 per second; the host can kick a player, who then cannot rejoin that lobby.
+- **Updates must be signed.** The one-click update installs a new `HP2Coop.exe` only if `latest.json` in the Downloads carries an Ed25519 signature that matches the public key built into the launcher, and the downloaded file has exactly the signed size and SHA-256. The private key is a file on the maintainer's PC (`release.key`, 256 random bits, never in the repository). So even someone who took over the Bitbucket account could not push anything onto your PC: without that file there is no valid signature, and the launcher refuses. A release can never go back to an older version, and the launcher only replaces itself, nothing else. Checking only reads two files from bitbucket.org (which sees your IP address, as with any website); switch it off in *Options*.
 - **No account, no passwords on servers, no telemetry.** Settings are stored locally in `%APPDATA%\HP2CoopLauncher`.
 
 **What you should know**
@@ -200,11 +203,11 @@ You don't need to install anything. Takes about five minutes the first time.
 
 If the window shows a red "Build failed" message, copy its whole text and ask for help.
 
-**A newer version:** download and unpack the repository again (steps 1–2) and double-click `build.bat` again.
+**A newer version:** the launcher installs it itself (see [Updates with one click](#3-hp2-coop-launcher)). Or download and unpack the repository again (steps 1–2) and double-click `build.bat` again: the version number comes from the `VERSION` file, so your own build counts as that release.
 
 ### For developers
 
-- `build.bat 0.1.0` (or `.\build.ps1 -Version 0.1.0` in PowerShell) sets the version number shown in the options. The result is `dist\HP2Coop.exe` plus `dist\HP2Coop.exe.sha256`. `build.ps1` uses an installed Go if there is one.
+- `build.bat` takes the version number from the `VERSION` file; `build.bat 0.1.0` (or `.\build.ps1 -Version 0.1.0` in PowerShell) sets another one. The result is `dist\HP2Coop.exe` plus `dist\HP2Coop.exe.sha256`. `build.ps1` uses an installed Go if there is one.
 - With Git: `git clone https://bitbucket.org/kaze/hp2coopserverbrowser.git`, later `git pull`.
 - Tests: `cd launcher` and `go test ./...`.
 - Build only the game side of the mod, without the interface (for example after changing `launcher/modsrc`):
@@ -212,6 +215,18 @@ If the window shows a red "Build failed" message, copy its whole text and ask fo
   ```cmd
   dist\HP2Coop.exe --build-mod "C:\Program Files (x86)\Harry Potter\Chamber of Secrets"
   ```
+
+### Making a release (maintainer only)
+
+Needs `release.key` in the repository folder. It is ignored by Git and must never be committed or sent anywhere. **Keep a backup of it in a safe place** (a USB stick, a password manager): without it no launcher out there will accept a new version, and a new key would only work for launchers built after it.
+
+1. Raise the number in `VERSION` (for example `0.1.0` → `0.2.0`), commit and push.
+2. Double-click `release.bat`. It checks that the version is newer than the one online, builds the launcher and writes `dist\release-<version>\HP2Coop-<version>.exe` and `latest.json` (the signed description of that exe).
+3. On Bitbucket: **Downloads** → **Add files** → upload both files. `latest.json` replaces the old one. If Bitbucket refuses because the name exists, delete the old `latest.json` first.
+
+Launchers find the new version at their next start or with *Check now*. The repository must be public, otherwise Bitbucket does not hand out the Downloads.
+
+The key was made once with `dist\HP2Coop.exe -gen-release-key release.key`; its public half is `releasePubKey` in `launcher/update.go`.
 
 ### Testing two players on one PC
 

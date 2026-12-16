@@ -14,3 +14,7 @@ Thumbs.db
 
 # Go downloaded by build.ps1
 .tools/
+
+# Release signing key: only on the maintainer PC, never commit
+release.key
+*.key

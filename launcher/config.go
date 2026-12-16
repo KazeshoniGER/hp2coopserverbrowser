@@ -21,6 +21,8 @@ type Settings struct {
 	SecretKey string `json:"secretKey"`
 	// Optional extra ICE servers (e.g. a TURN relay) for hard NATs.
 	ExtraICE []ICEServer `json:"extraIce,omitempty"`
+	// Do not ask Bitbucket for a newer launcher at start.
+	NoUpdateCheck bool `json:"noUpdateCheck,omitempty"`
 }
 
 type ICEServer struct {

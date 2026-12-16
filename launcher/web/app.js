@@ -124,6 +124,11 @@ function render() {
   if (v === "menu") {
     // only while the host of our last game still waits for us
     $("rejoinBtn").hidden = !state.rejoin;
+  const up = state.update || {};
+  $("updateBtn").hidden = !(up.enabled && up.available);
+  $("updateBtn").disabled = !!up.installing;
+  $("updateTitle").textContent = t(up.installing ? "update.installing" : "update.title", { version: up.latest || "?" });
+  $("updateSub").textContent = t("update.sub", { version: state.version || "?" });
     $("rejoinSub").textContent = state.rejoin ? t("menu.rejoin.sub", { name: state.rejoin }) : "";
   }
 }
@@ -291,6 +296,13 @@ function renderOptions() {
   }
   setPathHint("optionsPathHint");
   $("versionInfo").textContent = t("options.version", { version: state.version || "?" });
+  const up = state.update || {};
+  $("updateOptions").hidden = !up.enabled;
+  if (!optionsDirty) $("optionsUpdateCheck").checked = !state.settings.noUpdateCheck;
+  $("updateStatus").textContent = up.checking ? t("update.checking")
+    : up.error ? tMsg(up.error)
+    : up.available ? t("update.title", { version: up.latest })
+    : up.checked ? t("update.current") : "";
 }
 
 function renderBrowse() {
@@ -303,6 +315,7 @@ function renderBrowse() {
     const host = el("td", l.hostName);
     host.title = t("browse.hostId", { id: shortId(l.id) });
     host.append(el("span", " #" + shortId(l.id).slice(0, 4), "hint"));
+    if (l.app && l.app !== state.version) host.append(el("div", t("browse.otherVersion", { version: l.app }), "hint bad"));
     tr.append(host);
     tr.append(el("td", l.players + "/" + l.max));
     const td = document.createElement("td");
@@ -562,7 +575,10 @@ const actions = {
   },
   showOptions: () => { optionsDirty = false; view = "options"; },
   saveOptions: async () => {
-    const ok = await api("settings", { gamePath: $("optionsPath").value, language: $("optionsLang").value });
+    const ok = await api("settings", {
+      gamePath: $("optionsPath").value, language: $("optionsLang").value,
+      updateCheck: String($("optionsUpdateCheck").checked),
+    });
     if (ok) { optionsDirty = false; view = "menu"; }
   },
   showHost: () => {
@@ -589,6 +605,12 @@ const actions = {
   relaunch: () => api("relaunch"),
   playAlone: () => api("playAlone"),
   toggleReady: () => api("ready", { ready: String(!(state.room && state.room.myReady)) }),
+  checkUpdate: () => api("checkUpdate"),
+  installUpdate: async () => {
+    const up = state.update || {};
+    if (!confirm(t("update.confirm", { version: up.latest || "?" }))) return;
+    if (await api("installUpdate")) updating = true;
+  },
   quit: async () => {
     const msg = t("quit.done");
     await api("quit");
@@ -610,6 +632,7 @@ document.addEventListener("click", async (e) => {
 for (const id of ["setupName", "setupPath"]) $(id).addEventListener("input", () => { setupDirty = true; });
 $("profileName").addEventListener("input", () => { profileDirty = true; });
 $("optionsPath").addEventListener("input", () => { optionsDirty = true; });
+$("optionsUpdateCheck").addEventListener("change", () => { optionsDirty = true; });
 let previewLang = null;
 for (const id of ["optionsLang", "setupLang"]) {
   $(id).addEventListener("change", () => {
@@ -623,6 +646,7 @@ for (const id of ["optionsLang", "setupLang"]) {
   });
 }
 
+let updating = false;
 async function poll() {
   try {
     const res = await fetch("/api/state", { cache: "no-store" });
@@ -634,6 +658,11 @@ async function poll() {
     }
     render();
   } catch (_) {
+    if (updating) { // the old launcher is gone, the new one opens its own window
+      document.body.textContent = t("update.restarting");
+      setTimeout(() => window.close(), 1500);
+      return;
+    }
     $("status").textContent = t("unreachable");
   }
 }

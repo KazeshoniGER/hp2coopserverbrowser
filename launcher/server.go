@@ -1,12 +1,14 @@
 package main
 
 import (
+	"context"
 	"embed"
 	"encoding/json"
 	"io/fs"
 	"log"
 	"net"
 	"net/http"
+	"os"
 	"time"
 )
 
@@ -80,6 +82,9 @@ func (a *App) routes(quit func()) http.Handler {
 			if v, ok := b["language"]; ok && languages[v] {
 				s.Language = v
 			}
+			if v, ok := b["updateCheck"]; ok {
+				s.NoUpdateCheck = v != "true"
+			}
 		})
 	})
 	post("/api/character", func(b map[string]string) error { return a.SetCharacter(b["character"]) })
@@ -98,6 +103,19 @@ func (a *App) routes(quit func()) http.Handler {
 	post("/api/rejoin", func(b map[string]string) error { return a.Rejoin() })
 	post("/api/relaunch", func(b map[string]string) error { return a.RelaunchGame() })
 	post("/api/playAlone", func(b map[string]string) error { return a.PlayAlone() })
+	post("/api/checkUpdate", func(b map[string]string) error { go updates.Check(context.Background()); return nil })
+	post("/api/installUpdate", func(b map[string]string) error {
+		if err := a.CanUpdate(); err != nil {
+			return err
+		}
+		go func() {
+			if updates.Install(context.Background(), os.Args[1:]) == nil {
+				time.Sleep(300 * time.Millisecond)
+				quit()
+			}
+		}()
+		return nil
+	})
 	post("/api/retryModBuild", func(b map[string]string) error { mods.Retry(); return nil })
 	post("/api/clearError", func(b map[string]string) error { a.ClearError(); return nil })
 	post("/api/bye", func(b map[string]string) error { log.Println("ui: window closed"); ui.Bye(); return nil })
