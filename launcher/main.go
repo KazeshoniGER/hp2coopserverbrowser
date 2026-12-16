@@ -20,18 +20,22 @@ func main() {
 	profile := flag.String("profile", "", "separate settings profile (for testing two launchers on one PC)")
 	noBrowser := flag.Bool("no-browser", false, "do not open the UI window")
 	buildMod := flag.String("build-mod", "", "build the game-side mod (HGame.u, Draconia) for this game folder and exit")
-	genKey := flag.String("gen-release-key", "", "maintainer: write a new release key file and print its public key")
+	genKey := flag.String("gen-release-key", "", "maintainer: write a new password-protected release key file and print its public key")
+	protectKey := flag.String("protect-release-key", "", "maintainer: encrypt a plain release key file with a password")
 	signExe := flag.String("sign-release", "", "maintainer: write latest.json for this exe (with -key, -release-version, -out)")
 	keyFile := flag.String("key", "", "maintainer: release key file")
 	relVer := flag.String("release-version", "", "maintainer: version of the signed exe (x.y.z)")
 	outFile := flag.String("out", "latest.json", "maintainer: where latest.json goes")
 	flag.Parse()
 
-	if *genKey != "" || *signExe != "" {
+	if *genKey != "" || *protectKey != "" || *signExe != "" {
 		var err error
-		if *genKey != "" {
+		switch {
+		case *genKey != "":
 			err = genReleaseKey(*genKey)
-		} else {
+		case *protectKey != "":
+			err = protectReleaseKey(*protectKey)
+		default:
 			err = signRelease(*keyFile, *signExe, *relVer, *outFile)
 		}
 		if err != nil {

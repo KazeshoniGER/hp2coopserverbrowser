@@ -5,6 +5,7 @@ go 1.26.0
 require (
 	github.com/nbd-wtf/go-nostr v0.52.3
 	github.com/pion/webrtc/v4 v4.2.30
+	golang.org/x/crypto v0.48.0
 	golang.org/x/sys v0.51.0
 	golang.org/x/text v0.45.0
 )
@@ -48,7 +49,6 @@ require (
 	github.com/twitchyliquid64/golang-asm v0.15.1 // indirect
 	github.com/wlynxg/anet v0.0.5 // indirect
 	golang.org/x/arch v0.15.0 // indirect
-	golang.org/x/crypto v0.48.0 // indirect
 	golang.org/x/exp v0.0.0-20250305212735-054e65f0b394 // indirect
 	golang.org/x/net v0.50.0 // indirect
 	golang.org/x/time v0.14.0 // indirect

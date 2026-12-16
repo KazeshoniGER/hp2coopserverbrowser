@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"crypto/ed25519"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -324,35 +323,6 @@ func cleanupOldExe() {
 
 // genReleaseKey writes a new private key file and prints the public key
 // to put into releasePubKey. It never overwrites an existing key.
-func genReleaseKey(path string) error {
-	if _, err := os.Stat(path); err == nil {
-		return fmt.Errorf("%s already exists; a new key would lock out every launcher that has the old one", path)
-	}
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		return err
-	}
-	if err := os.WriteFile(path, []byte(base64.StdEncoding.EncodeToString(priv.Seed())+"\n"), 0o600); err != nil {
-		return err
-	}
-	fmt.Println("Key written to", path)
-	fmt.Println("Public key (goes into releasePubKey in launcher/update.go):")
-	fmt.Println(base64.StdEncoding.EncodeToString(pub))
-	return nil
-}
-
-func loadReleaseKey(path string) (ed25519.PrivateKey, error) {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	seed, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(b)))
-	if err != nil || len(seed) != ed25519.SeedSize {
-		return nil, errors.New("not a release key file")
-	}
-	return ed25519.NewKeyFromSeed(seed), nil
-}
-
 // signRelease writes latest.json for exe next to it.
 func signRelease(keyPath, exe, ver, out string) error {
 	priv, err := loadReleaseKey(keyPath)
