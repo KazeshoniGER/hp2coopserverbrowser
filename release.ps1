@@ -2,14 +2,17 @@
 # Needs release.key in this folder (password-protected; never commit or share it).
 # Usage: .\release.ps1              (version from the VERSION file)
 #        .\release.ps1 -ProtectKey  (encrypt a plain release.key with a password, once)
-# Result: dist\release-<version>\HP2Coop-<version>.exe and latest.json.
-# Upload both to the repository's Downloads; launchers then offer the update.
+# Result: dist\release-<version>\HP2Coop-<version>.exe and latest.json, pushed to
+# the public repository kaze/hp2coop-releases, where launchers look for updates.
 param([string]$Version = "", [switch]$ProtectKey)
 $ErrorActionPreference = "Stop"
 $root = $PSScriptRoot
 $key = Join-Path $root "release.key"
 $exe = Join-Path $root "dist\HP2Coop.exe"
 $pwEnv = "HP2COOP_KEY_PASSWORD"
+$relUrl = "https://bitbucket.org/kaze/hp2coop-releases.git"
+$relRaw = "https://bitbucket.org/kaze/hp2coop-releases/raw/main/latest.json"
+$relRepo = Join-Path $root "dist\releases-repo"
 
 function Stop-Release([string]$msg) {
     Write-Host ""
@@ -75,18 +78,40 @@ if ($branch -ne "main") { Stop-Release "You are on branch '$branch'. Releases ar
 git -C $root fetch -q origin
 if ($LASTEXITCODE) { Stop-Release "Could not reach Bitbucket (git fetch failed). No release without comparing first." }
 if (git -C $root status --porcelain) { Stop-Release "There are uncommitted changes. Commit and push them first, then release." }
-$foreign = @(git -C $root log --format="%h %an: %s" HEAD..origin/main)
+$foreign = @(git -C $root --no-pager log --format="%h %an: %s" HEAD..origin/main)
 if ($foreign.Count) {
     Write-Host ($foreign -join "`n")
     Stop-Release "Bitbucket has commits that are not on this PC (above). If you did not make them, someone else did: check them before anything else. Do not release."
 }
-if (@(git -C $root log --oneline origin/main..HEAD).Count) { Stop-Release "This PC has commits that are not on Bitbucket yet. Push first, then release." }
+if (@(git -C $root --no-pager log --oneline origin/main..HEAD).Count) { Stop-Release "This PC has commits that are not on Bitbucket yet. Push first, then release." }
+
+# The release repository: a local copy in dist\releases-repo, always equal to Bitbucket.
+if (-not (Test-Path (Join-Path $relRepo ".git"))) {
+    git clone -q $relUrl $relRepo
+    if ($LASTEXITCODE) { Stop-Release "Could not get $relUrl. Create it on Bitbucket first (public, empty)." }
+}
+git -C $relRepo config user.name Kaze
+git -C $relRepo config user.email kaze@users.noreply.bitbucket.org
+git -C $relRepo fetch -q origin
+if ($LASTEXITCODE) { Stop-Release "Could not reach the release repository (git fetch failed)." }
+if (git -C $relRepo status --porcelain) { Stop-Release "dist\releases-repo has changes nobody committed. Delete that folder and run again." }
+if (git -C $relRepo rev-parse -q --verify origin/main) {
+    $relForeign = @(git -C $relRepo --no-pager log --format="%h %an: %s" HEAD..origin/main)
+    $relMine = @(git -C $relRepo --no-pager log --oneline origin/main..HEAD)
+    if ($relMine.Count) { Stop-Release "dist\releases-repo has commits that are not on Bitbucket. Delete that folder and run again." }
+    if ($relForeign.Count) {
+        Write-Host "New on Bitbucket in hp2coop-releases:"; Write-Host ($relForeign -join "`n")
+        $relOk = Read-Host "Did you make all of these releases yourself? Type yes"
+        if ($relOk -ne "yes") { Stop-Release "Stopped. Check hp2coop-releases on Bitbucket before anything else." }
+        git -C $relRepo merge -q --ff-only origin/main
+    }
+}
 
 # Each release must be newer than the one online; launchers refuse older ones anyway.
 $lastTag = ""
 try {
     $ProgressPreference = "SilentlyContinue"
-    $online = (Invoke-WebRequest "https://bitbucket.org/kaze/hp2coopserverbrowser/downloads/latest.json" -UseBasicParsing).Content | ConvertFrom-Json
+    $online = (Invoke-WebRequest $relRaw -UseBasicParsing).Content | ConvertFrom-Json
     $onlineVer = (($online.info) | ConvertFrom-Json).version
     if ($onlineVer -and ([version]$onlineVer -ge [version]$Version)) {
         Stop-Release "Version $Version is not newer than the release online ($onlineVer). Raise the number in VERSION first."
@@ -100,7 +125,7 @@ Write-Host ""
 Write-Host "These commits go into release $($Version):" -ForegroundColor Cyan
 $range = "HEAD"
 if ($lastTag -and (git -C $root tag -l $lastTag)) { $range = "$lastTag..HEAD" }
-git -C $root log --format="  %h %ad %an: %s" --date=short -n 30 $range
+git -C $root --no-pager log --format="  %h %ad %an: %s" --date=short -n 30 $range
 $ok = Read-Host "Are all of these yours, and do you know what they change? Type yes"
 if ($ok -ne "yes") { Stop-Release "Stopped. Nothing was signed." }
 
@@ -118,14 +143,21 @@ for ($try = 1; $try -le 3 -and -not $signed; $try++) {
 }
 if (-not $signed) { Stop-Release "Signing failed. Nothing to upload." }
 
+# Publish: only the newest exe stays in the release repository's files.
+Get-ChildItem $relRepo -Filter "HP2Coop-*.exe" | Remove-Item -Force
+# Stored byte for byte: no line-ending conversion on any PC.
+Set-Content -Encoding ascii (Join-Path $relRepo ".gitattributes") "* -text"
+Copy-Item $relExe, (Join-Path $out "latest.json") $relRepo -Force
+git -C $relRepo add -A
+git -C $relRepo commit -q -m "Release $Version"
+git -C $relRepo push -q origin HEAD:main
+if ($LASTEXITCODE) { Stop-Release "Could not push to hp2coop-releases. The release is signed but not online; run release.bat again later." }
+
 # Marks what this release contains, for the next release's commit list.
-git -C $root tag "v$Version" 2>$null
+git -C $root tag -f "v$Version" | Out-Null
+git -C $root push -q origin "v$Version"
 
 Write-Host ""
-Write-Host "Release $Version is ready in $out" -ForegroundColor Green
-Write-Host "Upload these two files under Downloads -> Add files:"
-Write-Host "  HP2Coop-$Version.exe"
-Write-Host "  latest.json   (replaces the old one)"
-Write-Host "Then push the tag: git push origin v$Version"
-Start-Process "https://bitbucket.org/kaze/hp2coopserverbrowser/downloads/"
-Start-Process $out
+Write-Host "Release $Version is online." -ForegroundColor Green
+Write-Host "Launchers offer it at their next start or with Check now."
+Write-Host "New players download HP2Coop-$Version.exe from https://bitbucket.org/kaze/hp2coop-releases/src/main/"

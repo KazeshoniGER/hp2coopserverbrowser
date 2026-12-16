@@ -35,9 +35,11 @@ import (
 // match, and the launcher refuses. A release can also never go back to an
 // older version (the signed version must be newer than ours).
 
-// updateBase: where releases are. A var only so a test build can point it
-// at a local server; the signature check stays the same either way.
-var updateBase = "https://bitbucket.org/kaze/hp2coopserverbrowser/downloads/"
+// updateBase: where releases are, the public repository kaze/hp2coop-releases
+// (Bitbucket's Downloads take no uploads on the free plan). A var only so a
+// test build can point it at a local server; the signature check stays the
+// same either way, so where the files are hosted does not matter for safety.
+var updateBase = "https://bitbucket.org/kaze/hp2coop-releases/raw/main/"
 
 const (
 	updateIndex   = "latest.json"

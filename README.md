@@ -44,15 +44,17 @@ PS: Please do not share any binaries or executables related to the editor/engine
 
 ### 3. HP2 Coop Launcher
 
-There is no ready-made download yet. Build `HP2Coop.exe` yourself from this repository: download it, unpack it and double-click `build.bat` ([Building](#building) shows every step; nothing to install). Never run an `HP2Coop.exe` someone sends you, see [Security](#security).
+Download it only from the release repository **[kaze/hp2coop-releases](https://bitbucket.org/kaze/hp2coop-releases/src/main/)**, or build it yourself. Never run an `HP2Coop.exe` someone sends you, see [Security](#security).
 
-1. Build `HP2Coop.exe` as described in [Building](#building).
-2. Put it into your game folder, next to the `System` folder (`build.bat` offers to do that for you).
-3. Run `HP2Coop.exe`.
+1. Open [kaze/hp2coop-releases](https://bitbucket.org/kaze/hp2coop-releases/src/main/), click `HP2Coop-<version>.exe` and then **Download** (or **View raw**). You only need to do this once: after that the launcher updates itself.
+2. Put it into your game folder, next to the `System` folder. You may rename it to `HP2Coop.exe`.
+3. Run it.
+
+Or build it yourself from this repository ([Building](#building) shows every step; nothing to install).
 
 On first start you choose your player name. The game folder is detected automatically if the exe is inside it.
 
-**Updates with one click.** At start the launcher asks the repository's Downloads whether there is a newer version. If so, the main menu shows *Install version …*: one click downloads it, checks it, puts it in place of `HP2Coop.exe` and restarts the launcher (only while you are not in a lobby and the game is closed). A new version is installed only if it carries the maintainer's signature, see [Security](#security). *Options* has *Look for a new version at start* (on by default) and *Check now*. Host and guest need the same version: the lobby list shows a host's other version, and joining tells who has to update.
+**Updates with one click.** At start the launcher asks the release repository whether there is a newer version. If so, the main menu shows *Install version …*: one click downloads it, checks it, puts it in place of `HP2Coop.exe` and restarts the launcher (only while you are not in a lobby and the game is closed). A new version is installed only if it carries the maintainer's signature, see [Security](#security). *Options* has *Look for a new version at start* (on by default) and *Check now*. Host and guest need the same version: the lobby list shows a host's other version, and joining tells who has to update.
 
 You do **not** need to install the co-op mod ([hp2-coop-multiplayer](https://github.com/jenyaalexanov/hp2-coop-multiplayer)) yourself: its classes are part of the launcher (see below).
 
@@ -77,7 +79,7 @@ If the game is in `Program Files`, start the launcher once as administrator, so 
 
 Both players need the same launcher version: the mod speaks its own protocol version, and a partner with another version gets a message instead of silent errors.
 
-Windows may show a SmartScreen warning on first start because the file has no paid code signature. If you built it yourself or checked the checksum (see [Security](#security)), click "More info → Run anyway".
+Windows may show a SmartScreen warning on first start because the file has no paid code signature. If you downloaded it from the release repository, built it yourself or checked the checksum (see [Security](#security)), click "More info → Run anyway".
 
 ---
 
@@ -171,16 +173,16 @@ Goal: playing with strangers must not put anyone at risk.
 - **Custom maps are never transferred.** The host only names a map; it is loaded from your own `Maps` folder. Be careful where you get maps from: an Unreal map can contain scripts, so only install maps from people you trust.
 - **Rejoining needs a secret of that session.** The host gives the guest a random code when the game starts; only the guest's launcher with that code, from the same player key, can come back, and only while the host waits. No save files are ever transferred: a returning player loads their own last save, and *Last shared save* only exchanges the level name and the time.
 - **Lobby chat is plain text.** Control and direction-override characters are removed, messages are limited to 200 characters and 2 per second; the host can kick a player, who then cannot rejoin that lobby.
-- **Updates must be signed.** The one-click update installs a new `HP2Coop.exe` only if `latest.json` in the Downloads carries an Ed25519 signature that matches the public key built into the launcher, and the downloaded file has exactly the signed size and SHA-256. The private key is a file on the maintainer's PC (`release.key`, 256 random bits, encrypted with a long password, never in the repository). So even someone who took over the Bitbucket account could not push anything onto your PC: without that file and its password there is no valid signature, and the launcher refuses. A release can never go back to an older version, and the launcher only replaces itself, nothing else. Checking only reads two files from bitbucket.org (which sees your IP address, as with any website); switch it off in *Options*.
+- **Updates must be signed.** The one-click update installs a new `HP2Coop.exe` only if `latest.json` in the release repository carries an Ed25519 signature that matches the public key built into the launcher, and the downloaded file has exactly the signed size and SHA-256. The private key is a file on the maintainer's PC (`release.key`, 256 random bits, encrypted with a long password, never in the repository). So even someone who took over the Bitbucket account could not push anything onto your PC: without that file and its password there is no valid signature, and the launcher refuses. A release can never go back to an older version, and the launcher only replaces itself, nothing else. Checking only reads two files from bitbucket.org (which sees your IP address, as with any website); switch it off in *Options*.
 - **No account, no passwords on servers, no telemetry.** Settings are stored locally in `%APPDATA%\HP2CoopLauncher`.
 
 **What you should know**
 
 - **The other player sees your IP address.** Every connection runs directly between the two PCs (peer-to-peer), as in many other online games. The launcher says so when you host or join, and hosting without a password shows an extra warning first. Only open lobbies with a password, share it only with people you trust, and only join lobbies of people you know.
 - The game (2002) and the co-op mod process the other player's game data. The launcher limits this data, but it cannot rule out bugs in the game or the mod itself.
-- **Build `HP2Coop.exe` yourself from this repository** (see [Building](#building)). Once there are releases, only download it from the Downloads of this repository and compare the SHA-256 checksum (`HP2Coop.exe.sha256`):
+- **Only download `HP2Coop.exe` from [kaze/hp2coop-releases](https://bitbucket.org/kaze/hp2coop-releases/src/main/)**, or build it yourself (see [Building](#building)). To check a download, compare its checksum with the `sha256` in that repository's `latest.json`:
   ```powershell
-  Get-FileHash .\HP2Coop.exe -Algorithm SHA256
+  Get-FileHash .\HP2Coop-0.1.0.exe -Algorithm SHA256
   ```
   Never run exe files someone sends you in a chat.
 
@@ -225,11 +227,10 @@ Needs `release.key` in the repository folder: the key that signs releases, encry
    - you are on `main`, nothing is uncommitted, and your PC and Bitbucket hold exactly the same commits. If Bitbucket has commits your PC does not know, it stops: someone else may have pushed code. Look at them before anything else;
    - the version is newer than the release online.
 
-   Then it lists the commits that go into the release and asks you to confirm with `yes` that all of them are yours. It builds the launcher, asks for the key password (three tries) and writes `dist\release-<version>\HP2Coop-<version>.exe` and `latest.json`, the signed description of that exe. It also tags the commit (`v<version>`), so the next release lists only what is new.
-3. On Bitbucket: **Downloads** → **Add files** → upload both files. `latest.json` replaces the old one. If Bitbucket refuses because the name exists, delete the old `latest.json` first.
-4. `git push origin v<version>` (the script shows the command).
+   Then it lists the commits that go into the release and asks you to confirm with `yes` that all of them are yours. It builds the launcher, asks for the key password (three tries) and writes `dist\release-<version>\HP2Coop-<version>.exe` and `latest.json`, the signed description of that exe.
+3. It publishes both files: it commits them to the public repository [kaze/hp2coop-releases](https://bitbucket.org/kaze/hp2coop-releases/src/main/) (a copy lives in `dist\releases-repo`; only the newest exe is kept there) and pushes. If that repository has commits your PC does not know, it asks first. Then it tags this repository's commit (`v<version>`) and pushes the tag, so the next release lists only what is new.
 
-Launchers find the new version at their next start or with *Check now*. The repository must be public, otherwise Bitbucket does not hand out the Downloads.
+Launchers find the new version at their next start or with *Check now*. Both repositories must be public. The release files live in their own repository because Bitbucket's Downloads take no uploads on the free plan; that `main` branch gets the same branch restrictions. Where the files are hosted does not matter for safety: the launcher checks the signature.
 
 #### Keeping the release key safe
 
