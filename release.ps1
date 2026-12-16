@@ -85,7 +85,7 @@ if ($branch -ne "main") { Stop-Release "You are on branch '$branch'. Releases ar
 git -C $root fetch -q origin
 if ($LASTEXITCODE) { Stop-Release "Could not reach GitHub (git fetch failed). No release without comparing first." }
 if (git -C $root status --porcelain) { Stop-Release "There are uncommitted changes. Commit and push them first, then release." }
-$foreign = @(git -C $root --no-pager log --format="%h %an: %s" HEAD..origin/main)
+$foreign = @(git -C $root --no-pager log --reverse --format="%h %an: %s" HEAD..origin/main)
 if ($foreign.Count) {
     Write-Host ($foreign -join "`n")
     Stop-Release "GitHub has commits that are not on this PC (above). If you did not make them, someone else did: check them before anything else. Do not release."
@@ -111,7 +111,7 @@ Write-Host ""
 Write-Host "These commits go into release $($Version):" -ForegroundColor Cyan
 $range = "HEAD"
 if ($lastTag -and (git -C $root tag -l $lastTag)) { $range = "$lastTag..HEAD" }
-$commits = @(git -C $root --no-pager log --format="%h %ad %an: %s" --date=short -n 30 $range)
+$commits = @(git -C $root --no-pager log --reverse --format="%h %ad %an: %s" --date=short -n 30 $range)
 Write-Host (($commits | ForEach-Object { "  $_" }) -join "`n")
 $ok = Read-Host "Are all of these yours, and do you know what they change? Type yes"
 if ($ok -ne "yes") { Stop-Release "Stopped. Nothing was signed." }

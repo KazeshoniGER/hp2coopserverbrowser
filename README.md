@@ -230,7 +230,7 @@ Needs `release.key` in the repository folder: the key that signs releases, encry
    - you are on `main`, nothing is uncommitted, and your PC and GitHub hold exactly the same commits. If GitHub has commits your PC does not know, it stops: someone else may have pushed code. Look at them before anything else;
    - the version is newer than the release online.
 
-   Then it lists the commits that go into the release and asks you to confirm with `yes` that all of them are yours. It builds the launcher, asks for the key password (three tries) and writes `dist\release-<version>\HP2Coop-<version>.exe` and `latest.json`, the signed description of that exe.
+   Then it lists the commits that go into the release (oldest first, the newest at the bottom) and asks you to confirm with `yes` that all of them are yours. It builds the launcher, asks for the key password (three tries) and writes `dist\release-<version>\HP2Coop-<version>.exe` and `latest.json`, the signed description of that exe.
 3. It publishes both files: it tags the commit (`v<version>`), pushes the tag and creates the GitHub release `v<version>` with the exe and `latest.json` attached and the commit list as notes. The next release lists only what is new since then.
 
 It needs the official [GitHub CLI](https://cli.github.com), signed in once:
