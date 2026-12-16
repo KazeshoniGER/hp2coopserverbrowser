@@ -42,6 +42,12 @@ function bool ApplyChar(Actor A, string id, Mesh HarryMesh, optional bool bForce
     return false;
 }
 
+// Quidditch: put the character's broom model on the broom figure A.
+function bool ApplyBroom(Actor A, string id)
+{
+    return false;
+}
+
 // The animation set for a model.
 function Animation AnimsFor(Mesh M)
 {

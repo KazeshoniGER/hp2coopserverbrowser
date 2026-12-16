@@ -328,6 +328,14 @@ function ApplyLocalCharacter()
     // pitch, so the actor's default sound pitch applies (64 = unchanged).
     if (GetExt() != None)
         Player.TransientSoundPitch = 64.0 * Ext.VoicePitch(MyChar());
+    // Quidditch: the character's broom model (the walking model has no
+    // broom moves)
+    if (Player.IsA('BroomHarry'))
+    {
+        if (Ext != None && Ext.ApplyBroom(Player, MyChar()))
+            LogMsg("flying as "$MyChar());
+        return;
+    }
     if (ApplyChar(Player, MyChar(), bRelinkLocal))
     {
         bRelinkLocal = false;

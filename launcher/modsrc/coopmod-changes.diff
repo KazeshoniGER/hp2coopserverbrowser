@@ -320,7 +320,7 @@ index 838be1d..72e764a 100644
 +    bAlwaysTick=True
 +}
 diff --git a/a/CoopManager.uc b/b/CoopManager.uc
-index fde2c92..54e3bbc 100644
+index fde2c92..ed6303f 100644
 --- a/a/CoopManager.uc
 +++ b/b/CoopManager.uc
 @@ -5,8 +5,8 @@
@@ -422,7 +422,7 @@ index fde2c92..54e3bbc 100644
  var bool bApplyingRemote;
  
  var string RemoteName;
-@@ -65,40 +121,283 @@ var vector RLoc;
+@@ -65,40 +121,291 @@ var vector RLoc;
  var rotator RRot;
  var vector RVel;
  var name RAnim;
@@ -523,8 +523,8 @@ index fde2c92..54e3bbc 100644
 +function bool InCutscene()
 +{
 +    return Player != None && HPHud(Player.myHUD) != None && HPHud(Player.myHUD).bCutSceneMode;
- }
- 
++}
++
 +function ApplyChapterStart()
 +{
 +    local string gs, spells, one;
@@ -633,6 +633,14 @@ index fde2c92..54e3bbc 100644
 +    // pitch, so the actor's default sound pitch applies (64 = unchanged).
 +    if (GetExt() != None)
 +        Player.TransientSoundPitch = 64.0 * Ext.VoicePitch(MyChar());
++    // Quidditch: the character's broom model (the walking model has no
++    // broom moves)
++    if (Player.IsA('BroomHarry'))
++    {
++        if (Ext != None && Ext.ApplyBroom(Player, MyChar()))
++            LogMsg("flying as "$MyChar());
++        return;
++    }
 +    if (ApplyChar(Player, MyChar(), bRelinkLocal))
 +    {
 +        bRelinkLocal = false;
@@ -649,8 +657,8 @@ index fde2c92..54e3bbc 100644
 +        Puppet.CharId = RemoteChar;
 +    if (Puppet != None && ApplyChar(Puppet, RemoteChar))
 +        Puppet.ClearSpineChan();
-+}
-+
+ }
+ 
 +// Technical messages: log only.
  function LogMsg(coerce string msg)
  {
@@ -709,7 +717,7 @@ index fde2c92..54e3bbc 100644
  }
  
  static function int StrSplit(coerce string Text, string delim, out string parts[24])
-@@ -140,7 +439,8 @@ function string CurrentMapFile()
+@@ -140,7 +447,8 @@ function string CurrentMapFile()
  {
      local string s;
      s = Caps(Level.GetURLMap());
@@ -719,7 +727,7 @@ index fde2c92..54e3bbc 100644
          s = MapName();
      return StrReplace(s, ".UNR", "");
  }
-@@ -152,6 +452,11 @@ function string CurrentMapFile()
+@@ -152,6 +460,11 @@ function string CurrentMapFile()
  function OnPlayerReady()
  {
      LogMsg("ready on map "$MapName());
@@ -731,7 +739,7 @@ index fde2c92..54e3bbc 100644
      JustTraveledUntil = Level.TimeSeconds + TRAVEL_GUARD;
      if (bSessionActive)
      {
-@@ -163,10 +468,37 @@ function OnPlayerReady()
+@@ -163,10 +476,37 @@ function OnPlayerReady()
      }
      else
      {
@@ -770,7 +778,7 @@ index fde2c92..54e3bbc 100644
  function Host(optional int port)
  {
      if (port == 0)
-@@ -177,6 +509,7 @@ function Host(optional int port)
+@@ -177,6 +517,7 @@ function Host(optional int port)
      Link.Init(Self);
      bIsHost = true;
      bConnected = false;
@@ -778,7 +786,7 @@ index fde2c92..54e3bbc 100644
      ResetStats();
  
      if (Link.StartHost(port))
-@@ -204,6 +537,7 @@ function ConnectTo(string ip, optional int port)
+@@ -204,6 +545,7 @@ function ConnectTo(string ip, optional int port)
      Link.Init(Self);
      bIsHost = false;
      bConnected = false;
@@ -786,7 +794,7 @@ index fde2c92..54e3bbc 100644
      HelloAccum = 0.0;
      ResetStats();
  
-@@ -230,7 +564,7 @@ function DisconnectNow()
+@@ -230,7 +572,7 @@ function DisconnectNow()
      bSessionActive = false;
      SaveConfig();
      DisconnectLink();
@@ -795,7 +803,7 @@ index fde2c92..54e3bbc 100644
  }
  
  function DisconnectLink()
-@@ -241,6 +575,7 @@ function DisconnectLink()
+@@ -241,6 +583,7 @@ function DisconnectLink()
          Link = None;
      }
      bConnected = false;
@@ -803,7 +811,7 @@ index fde2c92..54e3bbc 100644
      HidePuppet();
  }
  
-@@ -259,20 +594,20 @@ function PrintStatus()
+@@ -259,20 +602,20 @@ function PrintStatus()
  {
      if (Link == None)
      {
@@ -828,7 +836,7 @@ index fde2c92..54e3bbc 100644
  }
  
  // ---------------------------------------------------------------------------
-@@ -284,6 +619,15 @@ function OnPeerFound(string addr)
+@@ -284,6 +627,15 @@ function OnPeerFound(string addr)
      LogMsg("incoming player from "$addr);
  }
  
@@ -844,7 +852,7 @@ index fde2c92..54e3bbc 100644
  function OnPacket(string Text)
  {
      local string parts[24];
-@@ -297,7 +641,24 @@ function OnPacket(string Text)
+@@ -297,7 +649,24 @@ function OnPacket(string Text)
      if (n < 3)
          return;
      if ((parts[0] $ "|" $ parts[1]) != PROTO)
@@ -869,7 +877,7 @@ index fde2c92..54e3bbc 100644
  
      LastRecvTime = Level.TimeSeconds;
      RecvCount++;
-@@ -305,22 +666,30 @@ function OnPacket(string Text)
+@@ -305,22 +674,30 @@ function OnPacket(string Text)
      if (parts[2] == "HELLO")
      {
          if (n >= 4)
@@ -907,7 +915,7 @@ index fde2c92..54e3bbc 100644
          }
      }
      else if (parts[2] == "PING")
-@@ -353,25 +722,35 @@ function OnPacket(string Text)
+@@ -353,25 +730,35 @@ function OnPacket(string Text)
              LogMsg("player state stream started");
          }
          RemoteMap = parts[3];
@@ -953,7 +961,7 @@ index fde2c92..54e3bbc 100644
              bRChanLoop = (int(parts[17]) != 0);
          }
          UpdatePuppet();
-@@ -385,24 +764,24 @@ function OnPacket(string Text)
+@@ -385,24 +772,24 @@ function OnPacket(string Text)
      {
          if (n < 14)
              return;
@@ -988,7 +996,7 @@ index fde2c92..54e3bbc 100644
          ApplyRemotePickup(parts[3], parts[4], sloc);
      }
      else if (parts[2] == "LTRIG")
-@@ -413,34 +792,158 @@ function OnPacket(string Text)
+@@ -413,34 +800,158 @@ function OnPacket(string Text)
      else if (parts[2] == "BYE")
      {
          LogMsg(RemoteName$" left the game");
@@ -1116,14 +1124,14 @@ index fde2c92..54e3bbc 100644
 +    if (InStr(","$Caps(FollowMaps)$",", ","$Caps(peerMap)$",") < 0)
 +    {
 +        LogMsg("ignoring map "$peerMap$" from "$RemoteName$" (not one of ours)");
-+        return;
+         return;
 +    }
 +    // at most one map change per FOLLOW_GUARD: a partner cannot throw us
 +    // from map to map (followed later, see FollowTick)
 +    if (Level.TimeSeconds - ReadyAt < FOLLOW_GUARD)
 +    {
 +        PendingFollowMap = peerMap;
-         return;
++        return;
 +    }
      // Anti ping-pong: right after our own travel the host keeps his map.
      if (bIsHost && Level.TimeSeconds < JustTraveledUntil)
@@ -1148,7 +1156,7 @@ index fde2c92..54e3bbc 100644
  // ---------------------------------------------------------------------------
  // World state sync (spells / pickups / lumos triggers)
  // ---------------------------------------------------------------------------
-@@ -482,7 +985,19 @@ function ApplyRemoteSpell(string clsPath, vector loc, rotator rrot, float charge
+@@ -482,7 +993,19 @@ function ApplyRemoteSpell(string clsPath, vector loc, rotator rrot, float charge
      local Actor t;
      local Actor own;
  
@@ -1169,7 +1177,7 @@ index fde2c92..54e3bbc 100644
          return;
      c = class<baseSpell>(DynamicLoadObject(clsPath, class'Class'));
      if (c == None)
-@@ -491,6 +1006,8 @@ function ApplyRemoteSpell(string clsPath, vector loc, rotator rrot, float charge
+@@ -491,6 +1014,8 @@ function ApplyRemoteSpell(string clsPath, vector loc, rotator rrot, float charge
          return;
      }
      t = FindActorByName(targetName);
@@ -1178,7 +1186,7 @@ index fde2c92..54e3bbc 100644
      own = Player;
      if (Puppet != None && !Puppet.bHidden)
          own = Puppet;
-@@ -499,7 +1016,10 @@ function ApplyRemoteSpell(string clsPath, vector loc, rotator rrot, float charge
+@@ -499,7 +1024,10 @@ function ApplyRemoteSpell(string clsPath, vector loc, rotator rrot, float charge
      if (s != None)
      {
          s.Instigator = Pawn(own);
@@ -1190,7 +1198,7 @@ index fde2c92..54e3bbc 100644
      }
      bApplyingRemote = false;
  }
-@@ -533,7 +1053,9 @@ function ApplyRemotePickup(string aname, string clsPath, vector loc)
+@@ -533,7 +1061,9 @@ function ApplyRemotePickup(string aname, string clsPath, vector loc)
      else
      {
          // fallback: nearest pickup-able prop of the same class at that spot
@@ -1201,7 +1209,7 @@ index fde2c92..54e3bbc 100644
          best = None;
          bestd = 300.0;
          foreach RadiusActors(class'HProp', p, 300.0, loc)
-@@ -575,6 +1097,7 @@ function ApplyRemoteLumosTrig(string trigName)
+@@ -575,6 +1105,7 @@ function ApplyRemoteLumosTrig(string trigName)
      if (t == None || t.bFirstEventSent)
          return;
      LogMsg("lumos secret "$trigName$" activated by peer");
@@ -1209,7 +1217,7 @@ index fde2c92..54e3bbc 100644
      bApplyingRemote = true;
      t.bFirstEventSent = true;
      t.TriggerEvent(t.Event, t, None);
-@@ -587,7 +1110,7 @@ function ApplyRemoteLumosTrig(string trigName)
+@@ -587,7 +1118,7 @@ function ApplyRemoteLumosTrig(string trigName)
  
  function UpdatePuppet()
  {
@@ -1218,7 +1226,7 @@ index fde2c92..54e3bbc 100644
      {
          HidePuppet();
          return;
-@@ -600,6 +1123,7 @@ function UpdatePuppet()
+@@ -600,6 +1131,7 @@ function UpdatePuppet()
              LogMsg("failed to spawn puppet!");
              return;
          }
@@ -1226,7 +1234,7 @@ index fde2c92..54e3bbc 100644
          if (Player != None)
          {
              Puppet.SetOwner(Player);
-@@ -607,11 +1131,175 @@ function UpdatePuppet()
+@@ -607,11 +1139,175 @@ function UpdatePuppet()
          }
          else
              Puppet.PlaceFirstTime(RLoc, RRot, RLoc, RRot);
@@ -1402,7 +1410,7 @@ index fde2c92..54e3bbc 100644
  }
  
  function HidePuppet()
-@@ -626,17 +1314,52 @@ function HidePuppet()
+@@ -626,17 +1322,52 @@ function HidePuppet()
  
  event Tick(float dt)
  {
@@ -1458,7 +1466,7 @@ index fde2c92..54e3bbc 100644
          }
      }
  
-@@ -691,7 +1414,9 @@ event Tick(float dt)
+@@ -691,7 +1422,9 @@ event Tick(float dt)
          if (Level.TimeSeconds - LastRecvTime > DROP_TIMEOUT)
          {
              LogMsg("connection to "$RemoteName$" timed out");
@@ -1468,7 +1476,7 @@ index fde2c92..54e3bbc 100644
              HidePuppet();
              if (!bIsHost)
                  HelloAccum = 0.0;
-@@ -739,7 +1464,10 @@ function SendState()
+@@ -739,7 +1472,10 @@ function SendState()
          $"|"$Player.Health
          $"|"$chanAnim
          $"|"$chanRate
@@ -1480,7 +1488,7 @@ index fde2c92..54e3bbc 100644
  
      Link.SendTo(s);
      SentCount++;
-@@ -757,15 +1485,20 @@ function OnPreTravel()
+@@ -757,15 +1493,20 @@ function OnPreTravel()
  
  event Destroyed()
  {

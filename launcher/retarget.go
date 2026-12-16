@@ -131,14 +131,27 @@ func retargetData(harryPSK, harryPSA, charPSK string) (psk, psa []byte, mats int
 	mats = char.ch["MATT0000"].count
 
 	// ---- animations: Harry's rotations, the character's lengths ----
-	anim, err := os.ReadFile(harryPSA)
+	out, err := retargetAnim(harry, harryPSA, char, filepath.Base(charPSK), legRatio, armRatio, nil)
 	if err != nil {
 		return nil, nil, 0, err
+	}
+	return psk, out, mats, nil
+}
+
+// retargetAnim makes an animation set for the character from one of
+// Harry's: his rotations on the character's own bone lengths. The root bone
+// is scaled by legRatio, the wand bones by armRatio; bones named in keep
+// (lower case) move exactly as Harry's.
+func retargetAnim(harry *skeleton, harryPSA string, char *skeleton, charFile string, legRatio, armRatio float64, keep map[string]bool) ([]byte, error) {
+	ref := char.ch["REFSKELT"]
+	anim, err := os.ReadFile(harryPSA)
+	if err != nil {
+		return nil, err
 	}
 	ach := readChunks(anim)
 	bn, keys := ach["BONENAMES"], ach["ANIMKEYS"]
 	if bn.size != 120 || keys.size != 32 || bn.count == 0 || keys.count%bn.count != 0 {
-		return nil, nil, 0, fmt.Errorf("%s: unexpected layout", filepath.Base(harryPSA))
+		return nil, fmt.Errorf("%s: unexpected layout", filepath.Base(harryPSA))
 	}
 	type fix struct {
 		mode     int // 0 keep, 1 own length, 2 scale, 3 own rest pose (face)
@@ -147,12 +160,12 @@ func retargetData(harryPSK, harryPSA, charPSK string) (psk, psa []byte, mats int
 		scale    float64
 		ownQ     quat
 	}
-	meshName := strings.TrimSuffix(filepath.Base(charPSK), ".psk")
+	meshName := strings.TrimSuffix(charFile, ".psk")
 	var idle map[string]bonePose
 	if ownHead(meshName) {
 		own := filepath.Join(filepath.Dir(harryPSA), strings.TrimSuffix(meshName, "Mesh")+"Anims.psa")
 		if idle, err = idlePose(own); err != nil {
-			return nil, nil, 0, err
+			return nil, err
 		}
 	}
 	fixes := make([]fix, bn.count)
@@ -164,6 +177,8 @@ func retargetData(harryPSK, harryPSA, charPSK string) (psk, psa []byte, mats int
 		}
 		hr := v3{f32(anim, p+92), f32(anim, p+96), f32(anim, p+100)}
 		switch ln := strings.ToLower(n); {
+		case keep[ln]:
+			// moves as Harry's
 		case b == 0:
 			fixes[b] = fix{mode: 2, scale: legRatio}
 		case ln == "weaponright" || ln == "weaponleft":
@@ -218,7 +233,7 @@ func retargetData(harryPSK, harryPSA, charPSK string) (psk, psa []byte, mats int
 			putF32(out, o+4*i, pos[i])
 		}
 	}
-	return psk, out, mats, nil
+	return out, nil
 }
 
 // uniqueBoneNames: some models (Snape, Lucius, Lockhart) name the end

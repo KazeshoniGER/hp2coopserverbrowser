@@ -147,7 +147,7 @@ func exportTextures(gameRoot string) error {
 	}
 	// Only Harry's (and the own head poses, characters.go) are used; the
 	// others would take about 150 MB.
-	keep := append([]string{"skHarryAnims.psa"}, ownHeadAnims()...)
+	keep := append([]string{"skHarryAnims.psa", "skHarryQuidAnims.psa"}, ownHeadAnims()...)
 	if others, err := os.ReadDir(animDir); err == nil {
 		for _, e := range others {
 			kept := false

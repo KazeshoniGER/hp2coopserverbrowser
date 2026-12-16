@@ -15,7 +15,10 @@
 // game decides hits and bounces, which it sends; our own duel logic stands
 // still. The camera stands where the player's camera stands, the spell
 // selector shows the player's choice.
-// Quidditch: our game stays paused, the camera follows the partner.
+// Quidditch: our match stands still and only shows the player's, live:
+// figure, view, the other figures and the display (CoopExtQuidWatch). If
+// the player leaves meanwhile, our game loads the last save (our match
+// stood still, it cannot go on from there).
 // At the end the player's game sends only the result, and the other game
 // ends its own match the same way (rank, house points, story and the
 // result cutscene stay the same in both games).
@@ -58,6 +61,7 @@ var Duellist DuelOp;     // the opponent, kept from the start
 var float OverSeen;      // duel: game time we saw it end
 var bool bWatchView;     // our view follows the partner's figure
 var CoopExtWatchCam WatchCam;
+var CoopExtQuidWatch QW;       // Quidditch: the live picture, both sides
 var float PoseAt;        // we play: last pose sent
 // watching a duel: the opponent's pose from the player's game
 var bool bPoseSeen;
@@ -78,8 +82,10 @@ var float SpellTokens, SpellTokensAt;
 // whole session, also across levels).
 var bool bGuestFirst;
 
+var int QuidMap;               // 0 not known yet, 1 a Quidditch map, 2 not
+
 var string MatchMeText, MatchPartnerText, MatchChooseText, MatchWaitText, MatchPickedText;
-var string MatchWatchDuelText, MatchWatchQuidText, MsgMatchYou;
+var string MatchWatchDuelText, MatchWatchQuidText, MsgMatchYou, MsgQuidLeft;
 
 function Init(CoopManager m)
 {
@@ -92,6 +98,7 @@ function Init(CoopManager m)
     MatchWatchDuelText = Mgr.Text("MatchWatchDuelText");
     MatchWatchQuidText = Mgr.Text("MatchWatchQuidText");
     MsgMatchYou = Mgr.Text("MsgMatchYou");
+    MsgQuidLeft = Mgr.Text("MsgQuidLeft");
 }
 
 function LevelReset()
@@ -109,6 +116,7 @@ function LevelReset()
     OverSeen = 0;
     bWatchView = false;
     WatchCam = None;
+    QW = None;
     PoseAt = 0;
     bPoseSeen = false;
     HChargeFX = None;
@@ -118,6 +126,7 @@ function LevelReset()
     bOverSet = false;
     bAskedMenu = false;
     DuelOp = None;
+    QuidMap = 0;
 }
 
 function QuidditchDirector Director()
@@ -151,11 +160,11 @@ function bool Holds()
     return Mgr.bConnected && (Phase == ST_CHOOSE || Phase == ST_WATCH);
 }
 
-// The game stands still: while choosing, and while the partner plays
-// Quidditch (a watched duel goes on, see WatchTick).
+// The game stands still while choosing (a watched match goes on, see
+// WatchTick).
 function bool Pauses()
 {
-    return Mgr.bConnected && (Phase == ST_CHOOSE || (Phase == ST_WATCH && Kind == KIND_QUID));
+    return Mgr.bConnected && Phase == ST_CHOOSE;
 }
 
 function bool Choosing()
@@ -182,6 +191,11 @@ function Tick(float dt)
     // the partner left and we play on alone: the match is ours again
     if (!Mgr.bConnected)
     {
+        if (Phase == ST_WATCH && Kind == KIND_QUID && MatchMap == Mgr.MapName())
+        {
+            QuidPartnerLeft();
+            return;
+        }
         if (Phase == ST_CHOOSE || Phase == ST_WATCH)
         {
             Mgr.LogMsg("match: partner gone, we play");
@@ -347,10 +361,62 @@ function CloseMenu()
         c.menuBook.CloseBook();
 }
 
+// The partner left while we watched their Quidditch match: ours stood
+// still and cannot go on from there, the last save starts it again.
+function QuidPartnerLeft()
+{
+    Mgr.LogMsg("match: partner left during their quidditch, loading the last save");
+    EndWatchView();
+    Phase = ST_DONE;
+    Mgr.ShowMsg(MsgQuidLeft, Mgr.RemoteName);
+    if (Mgr.Player != None)
+        Mgr.Player.ConsoleCommand("LoadGame 0");
+}
+
+// Watching Quidditch: our broom figure shows the partner's flight, the
+// camera stands where the partner's camera stands.
+function WatchQuid(float dt)
+{
+    local QuidditchDirector d;
+
+    d = Director();
+    if (d == None || Mgr.Player == None)
+        return;
+    // our match ended on its own after all: it shows its own end
+    if (!d.IsInState('GamePlay'))
+    {
+        Mgr.LogMsg("match: our quidditch left play on its own ("$d.GetStateName()$")");
+        EndWatchView();
+        Phase = ST_DONE;
+        return;
+    }
+    if (WatchCam == None)
+    {
+        WatchCam = Mgr.Spawn(class'CoopExtWatchCam', , , Mgr.Player.Location, Mgr.Player.Rotation);
+        if (WatchCam == None)
+            return;
+        WatchCam.FixBlend = 15.0;
+        Mgr.LogMsg("match: watching "$Mgr.RemoteName);
+    }
+    if (QW == None)
+    {
+        QW = new class'CoopExtQuidWatch';
+        QW.Init(Mgr, MatchMap);
+    }
+    bWatchView = true;
+    Mgr.Player.ViewTarget = WatchCam;
+    QW.WatchTick(dt, WatchCam);
+}
+
 // Watching: the camera follows the partner's figure (it moves also while
 // our game is paused, bAlwaysTick). Our own figure is hidden.
 function WatchTick(float dt)
 {
+    if (Kind == KIND_QUID)
+    {
+        WatchQuid(dt);
+        return;
+    }
     Mgr.UpdatePuppet();
     if (Mgr.Puppet == None || Mgr.Player == None)
         return;
@@ -725,6 +791,8 @@ function EndWatchView()
     bWatchView = false;
     if (Kind == KIND_DUEL)
         UnfreezeDuel();
+    if (QW != None)
+        QW.Unfreeze();
     if (HChargeFX != None)
         HChargeFX.Destroy();
     HChargeFX = None;
@@ -825,9 +893,17 @@ function SpellReflected(baseSpell s, Actor by)
 // A spell the opponent casts in our duel: the watching partner sees it too.
 // While we play a duel or Quidditch, the watching partner's figure is not
 // on the stage.
+// On a Quidditch map never: each game has its own broom figure there, a
+// figure on foot does not belong on the pitch (nor in its cutscenes).
 function bool HidePartner()
 {
-    return Phase == ST_PLAY && Kind != 0;
+    if (QuidMap == 0)
+    {
+        QuidMap = 2;
+        if (Director() != None)
+            QuidMap = 1;
+    }
+    return QuidMap == 1 || (Phase == ST_PLAY && Kind != 0);
 }
 
 function OtherSpell(baseSpell s, Actor by)
@@ -880,8 +956,22 @@ function PlayTick()
         return;
     }
     d = Director();
-    if (d == None || !(d.IsInState('GameWon') || d.IsInState('GameLost')))
+    if (d == None)
         return;
+    if (!(d.IsInState('GameWon') || d.IsInState('GameLost')))
+    {
+        // the watching partner sees our match live
+        if (Mgr.bConnected)
+        {
+            if (QW == None)
+            {
+                QW = new class'CoopExtQuidWatch';
+                QW.Init(Mgr, MatchMap);
+            }
+            QW.PlayerTick();
+        }
+        return;
+    }
     if (EndSeen == 0)
     {
         EndSeen = Mgr.Level.TimeSeconds;
@@ -965,6 +1055,19 @@ function bool PeerMessage(out string parts[24], int n)
     {
         if (n >= 11 && Watching() && Kind == KIND_DUEL && parts[3] == MatchMap)
             PeerSpell(parts);
+        return true;
+    }
+    if (parts[2] == "MQH" || parts[2] == "MQA" || parts[2] == "MQS")
+    {
+        if (Watching() && Kind == KIND_QUID && parts[3] == MatchMap && QW != None)
+        {
+            if (parts[2] == "MQH" && n >= 23)
+                QW.PeerHarry(parts, WatchCam);
+            else if (parts[2] == "MQA" && n >= 5)
+                QW.PeerAI(parts, n);
+            else if (parts[2] == "MQS" && n >= 16)
+                QW.PeerHud(parts);
+        }
         return true;
     }
     if (parts[2] == "MRESULT")
@@ -1122,6 +1225,40 @@ function PeerReflect(out string parts[24])
 }
 
 // The partner's match ended: ours ends the same way.
+// The catch of the player's game: our broom figure catches the Snitch and
+// flies the win path, as the director does on the catch.
+function CatchAsPartner(QuidditchDirector d)
+{
+    local Bludger b;
+    local Pawn me;   // as the game does: the name is read through a Pawn
+
+    if (BroomHarry(Mgr.Player) == None || d.Snitch == None)
+        return;
+    d.bCanReachForSnitch = false;
+    BroomHarry(Mgr.Player).SetReaching(false);
+    if (d.bInTrench)
+        BroomHarry(Mgr.Player).CatchTarget(d.Snitch);
+    else
+        BroomHarry(Mgr.Player).CatchTarget(d.Snitch, 'IP_HarryWin_Loop');
+    if (Mgr.Player.Cam != None)
+    {
+        me = Mgr.Player;
+        Mgr.Player.Cam.SetTargetActor(me.Name);
+    }
+    if (d.Seeker != None)
+    {
+        d.Seeker.SetLookForTarget(None);
+        d.Seeker.SetKickTargetClass('None');
+        if (!d.bInTrench)
+        {
+            d.Seeker.PathToFly = 'LoserIPSpot';
+            d.Seeker.GotoState('GetBackOnPath');
+        }
+    }
+    foreach Mgr.AllActors(class'Bludger', b)
+        b.SeekTarget(None);
+}
+
 function ApplyResult(out string parts[24], int n)
 {
     local Duellist du;
@@ -1156,6 +1293,8 @@ function ApplyResult(out string parts[24], int n)
         d = Director();
         if (d == None || !d.IsInState('GamePlay'))
             return;
+        // our match moves again, then ends as in the player's game
+        EndWatchView();
         Phase = ST_DONE;
         g = Clamp(int(parts[6]), 0, 2000);
         o = Clamp(int(parts[7]), 0, 2000);
@@ -1169,6 +1308,7 @@ function ApplyResult(out string parts[24], int n)
             d.OpponentScore = o;
             if (d.ScoreBoard != None)
                 d.ScoreBoard.SetOpponentScore(o);
+            CatchAsPartner(d);
             d.GotoState('GameWon');
         }
         else

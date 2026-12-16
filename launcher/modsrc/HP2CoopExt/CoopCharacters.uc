@@ -90,6 +90,44 @@ static function Animation AnimsFor(Mesh M)
 // Apply a character model to an actor. Returns true if the model changed.
 // bForce: link the animations again even if the model is already set (a
 // loaded save restores the model, but not the linked animations).
+// Quidditch: the broom figure takes the character's broom model: the
+// character's own model with Harry's broom (launcher/broom.go), or one of
+// the game's broom models. All of them have Harry's broom animations, so
+// the figure flies with all of his moves. Only names from the generated
+// list are ever loaded.
+static function bool ApplyBroom(Actor A, string id)
+{
+    local Mesh M;
+    local vector pivot;
+    local string meshName, skinBase;
+    local float scale, height;
+    local Texture T0, T1;
+
+    if (A == None)
+        return false;
+    id = Sanitize(id);
+    M = Mesh(DynamicLoadObject(class'CoopCharacterList'.static.BroomMesh(id), class'Mesh'));
+    if (M == None)
+        return false;
+    // a look (student skins) on the character's own model
+    if (InStr(string(M), ".skCoop") > 0 && Lookup(id, meshName, scale, height, skinBase) && skinBase != "")
+    {
+        T0 = Texture(DynamicLoadObject(skinBase $ "0", class'Texture'));
+        T1 = Texture(DynamicLoadObject(skinBase $ "1", class'Texture'));
+    }
+    if (A.Mesh == M && A.MultiSkins[0] == T0 && A.MultiSkins[1] == T1)
+        return false;
+    A.Mesh = M;
+    A.LinkSkelAnim(None);
+    A.MultiSkins[0] = T0;
+    A.MultiSkins[1] = T1;
+    A.DrawScale = 1.0;
+    pivot = A.PrePivot;
+    pivot.Z = 0;
+    A.PrePivot = pivot;
+    return true;
+}
+
 static function bool Apply(Actor A, string id, Mesh HarryMesh, optional bool bForce)
 {
     local string meshName, skinBase;

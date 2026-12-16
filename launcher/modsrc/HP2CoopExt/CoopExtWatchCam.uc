@@ -1,9 +1,10 @@
 //================================================================================
 // CoopExtWatchCam - the view while watching the partner's duel or
-// Quidditch match (CoopExtMatch). Our world is paused then; this camera
-// (bAlwaysTick) shows what the partner's camera shows (bFixed: FixLoc,
-// FixRot, sent by the partner's game), else it follows the partner's figure:
-// from behind it, a little above, looking towards LookTo or where it faces.
+// Quidditch match (CoopExtMatch). This camera (bAlwaysTick) shows what the
+// partner's camera shows (bFixed: FixLoc, FixRot, sent by the partner's
+// game, carried on with FixVel since FixAt until the next one comes), else
+// it follows the partner's figure: from behind it, a little above, looking
+// towards LookTo or where it faces.
 //================================================================================
 
 class CoopExtWatchCam extends Actor;
@@ -12,22 +13,28 @@ var Actor Focus;      // the partner's figure
 var Actor LookTo;     // optional: the opponent
 var float Dist, Up;
 var bool bFixed;
-var vector FixLoc;
+var vector FixLoc, FixVel;
 var rotator FixRot;
+var float FixAt;
+var float FixBlend;
 
 event Tick(float dt)
 {
     local vector dir, want, aim, from, HitLocation, HitNormal;
     local float blend;
+    local rotator r;
 
-    blend = FClamp(dt * 8.0, 0.0, 1.0);
+    blend = FClamp(dt * FixBlend, 0.0, 1.0);
     if (bFixed)
     {
-        if (VSize(FixLoc - Location) > 500.0)
-            SetLocation(FixLoc);
+        want = FixLoc + FixVel * FClamp(Level.TimeSeconds - FixAt, 0.0, 0.3);
+        if (VSize(want - Location) > 500.0)
+            SetLocation(want);
         else
-            SetLocation(Location + (FixLoc - Location) * blend);
-        SetRotation(rotator(vector(Rotation) + (vector(FixRot) - vector(Rotation)) * blend));
+            SetLocation(Location + (want - Location) * blend);
+        r = rotator(vector(Rotation) + (vector(FixRot) - vector(Rotation)) * blend);
+        r.Roll = FixRot.Roll;
+        SetRotation(r);
         return;
     }
     if (Focus == None)
@@ -66,4 +73,5 @@ defaultproperties
     RemoteRole=ROLE_None
     Dist=150.0
     Up=110.0
+    FixBlend=8.0
 }

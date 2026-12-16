@@ -36,6 +36,11 @@ function string SanitizeChar(string id)
     return class'CoopCharacters'.static.Sanitize(id);
 }
 
+function bool ApplyBroom(Actor A, string id)
+{
+    return class'CoopCharacters'.static.ApplyBroom(A, id);
+}
+
 function bool ApplyChar(Actor A, string id, Mesh HarryMesh, optional bool bForce)
 {
     if (harry(A) != None)

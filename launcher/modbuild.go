@@ -36,9 +36,9 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"unicode/utf16"
 	"sync"
 	"time"
+	"unicode/utf16"
 )
 
 //go:embed modsrc/HGame/*.uc modsrc/HP2CoopExt/*.uc modsrc/coopmod/*.uc modsrc/DraconiaModels.uc modsrc/hgame-sources.txt modsrc/coopmod-sources.txt
@@ -482,11 +482,39 @@ func boyPitch(id string) float64 {
 	return boyShifts[h%len(boyShifts)]
 }
 
+// broomMesh: the model a character flies with in Quidditch (package.name).
+// A character the launcher retargets gets its own model with Harry's broom
+// (broom.go). Otherwise: broomMeshes, the characters with their own broom
+// model in the game. All the
+// game's broom models share Harry's broom animations (skHarryQuidAnims), so
+// any of them flies with every move of Harry's. Everyone else flies as a
+// Quidditch player: girls and women as the female one, others as the male.
+var broomMeshes = map[string]string{
+	"harry":  "skharryquidMesh",
+	"draco":  "skDracoQuidMesh",
+	"fred":   "skGeorgeWQuidMesh",
+	"george": "skGeorgeWQuidMesh",
+	"oliver": "skOliverWoodQuidMesh",
+}
+
+func broomMesh(c charDef) string {
+	if retargetedBrooms[c.ID] {
+		return draconiaPkg + "." + retargetName(c.Mesh) + "QuidMesh"
+	}
+	if m, ok := broomMeshes[c.ID]; ok {
+		return "HPModels." + m
+	}
+	if c.Voice == "girl" || c.Voice == "woman" {
+		return "HPModels.skQuidPlayerFMesh"
+	}
+	return "HPModels.skQuidPlayerMMesh"
+}
+
 func characterListUC() ([]byte, error) {
 	idRE := regexp.MustCompile(`^[a-z0-9]{1,24}$`)
 	nameRE := regexp.MustCompile(`^sk[A-Za-z0-9_]{1,60}$`)
 	pkgRE := regexp.MustCompile(`^[A-Za-z0-9_]{1,40}$`)
-	var find, looks, voices, wands, cams []string
+	var find, looks, voices, wands, cams, brooms []string
 	harryH, _ := bodyHeight(filepath.Join(previewDir(), "mesh", "skHarryMesh.psk"))
 	seen := map[string]bool{}
 	for _, c := range charDefs {
@@ -545,6 +573,9 @@ func characterListUC() ([]byte, error) {
 		}
 		seen[c.ID] = true
 		up := strings.ToUpper(c.ID)
+		if bm := broomMesh(c); bm != "HPModels.skQuidPlayerMMesh" {
+			brooms = append(brooms, fmt.Sprintf(`        case "%s": return "%s";`, up, bm))
+		}
 		find = append(find, fmt.Sprintf(`        case "%s": meshName = "%s.%s"; height = %.1f; scale = %.2f; numLooks = %d; return true;`,
 			up, pkg, mesh, height, scale, len(c.Looks)))
 		for i, l := range c.Looks {
@@ -590,6 +621,19 @@ static function float CamScale(string id)
 ` + strings.Join(cams, "\n") + `
     }
     return 1.0;
+}
+
+// Broom model of the character for Quidditch (all share Harry's broom
+// animations). id may carry a look suffix (STUDENT1_3).
+static function string BroomMesh(string id)
+{
+    if (InStr(id, "_") >= 0)
+        id = Left(id, InStr(id, "_"));
+    switch (Caps(id))
+    {
+` + strings.Join(brooms, "\n") + `
+    }
+    return "HPModels.skQuidPlayerMMesh";
 }
 
 // Pitch factor for Harry's shouts (1 = Harry's own voice). id may carry a
@@ -665,14 +709,19 @@ func writeDraconiaSources(gameRoot, root string) error {
 	return writeRetargetSources(gameRoot, pkg)
 }
 
-// retargeted: the characters the last writeRetargetSources built.
-var retargeted = map[string]bool{}
+// retargeted: the characters the last writeRetargetSources built;
+// retargetedBrooms: those that also got their own broom model (broom.go).
+var retargeted, retargetedBrooms = map[string]bool{}, map[string]bool{}
 
 // writeRetargetSources builds every game character into the
 // same package (retarget.go): model, animations, textures, import lines.
 func writeRetargetSources(gameRoot, pkg string) error {
 	harryPSA := filepath.Join(previewDir(), "anim", "skHarryAnims.psa")
-	if _, err := os.Stat(harryPSA); err != nil {
+	quidPSA := filepath.Join(previewDir(), "anim", "skHarryQuidAnims.psa")
+	quidPSK := filepath.Join(previewDir(), "mesh", "skharryquidMesh.psk")
+	_, err1 := os.Stat(harryPSA)
+	_, err2 := os.Stat(quidPSA)
+	if err1 != nil || err2 != nil {
 		sys, err := ensureInstance(gameRoot, "Build", false)
 		if err != nil {
 			return err
@@ -687,6 +736,15 @@ func writeRetargetSources(gameRoot, pkg string) error {
 		"//================================================================================\n" +
 		"class CoopRetargetModels extends Object;\n\n"
 	retargeted = map[string]bool{}
+	brooms := map[string]bool{}
+	if b, err := os.ReadFile(filepath.Join(previewDir(), "Skins", broomTex+".bmp")); err == nil {
+		if err := writeFileAll(filepath.Join(pkg, "Textures", "CoopBroomTex.bmp"), b); err != nil {
+			return err
+		}
+		uc += "#exec TEXTURE IMPORT NAME=CoopBroomTex FILE=Textures\\CoopBroomTex.bmp GROUP=Skins\n\n"
+	} else {
+		quidPSK = "" // no broom texture: the game's broom models are used
+	}
 	for _, c := range charDefs {
 		// Own models (Draconia) and Harry himself stay as they are.
 		if c.Package != "" || strings.EqualFold(c.Mesh, "skharryMesh") {
@@ -717,7 +775,18 @@ func writeRetargetSources(gameRoot, pkg string) error {
 		}
 		uc += retargetUC(name, tex) + "\n"
 		retargeted[c.ID] = true
+		if quidPSK == "" {
+			continue
+		}
+		bm, err := RetargetBroom(quidPSK, quidPSA, filepath.Join(previewDir(), "mesh", c.Mesh+".psk"), pkg, name)
+		if err != nil {
+			log.Printf("broom %s skipped: %v", c.ID, err)
+			continue
+		}
+		uc += retargetBroomUC(name, tex, bm) + "\n"
+		brooms[c.ID] = true
 	}
+	retargetedBrooms = brooms
 	return writeFileAll(filepath.Join(pkg, "Classes", "CoopRetargetModels.uc"), []byte(uc))
 }
 

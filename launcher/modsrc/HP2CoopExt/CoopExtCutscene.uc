@@ -504,6 +504,8 @@ function BarrierCut_PlayAlone(string why)
 // result, so it is not held, not announced and not played from the
 // partner: the partner's game, waiting for its own match or duel to end,
 // would stop for good. Both end with a level change, the guest follows.
+// Also the trench run of the final Quidditch match: only the player's game
+// goes there, the watching partner sees it through the player's camera.
 function bool OwnOutcome(CutScene c)
 {
     local string f;
@@ -512,7 +514,8 @@ function bool OwnOutcome(CutScene c)
     return f ~= "120000Duel01HarryWins" || f ~= "120000Duel01HarryLoses"
         || f ~= "07070DuelSnake"
         || f ~= "00308QuidditchWIN" || f ~= "00308QuidditchLOSS_Seeker"
-        || f ~= "00308Quidditch_HarryDie" || f ~= "00308Quidditch_LeaveTrenchRun";
+        || f ~= "00308Quidditch_HarryDie" || f ~= "00308Quidditch_EnterTrenchRun"
+        || f ~= "00308Quidditch_LeaveTrenchRun";
 }
 
 // We watch this cutscene without the partner: skipping needs no vote.
