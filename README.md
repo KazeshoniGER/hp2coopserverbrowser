@@ -248,7 +248,7 @@ Needs `release.key` in the repository folder: the key that signs releases, encry
    - `CHANGELOG.md` has a section for this version.
 
    Then it lists the commits that go into the release (oldest first, the newest at the bottom) and asks you to confirm with `yes` that all of them are yours. It builds the launcher, asks for the key password (three tries) and writes `dist\release-<version>\HP2Coop-<version>.exe` and `latest.json`, the signed description of that exe.
-3. It publishes both files: it tags the commit (`v<version>`), pushes the tag and creates the GitHub release `v<version>` with the exe and `latest.json` attached. Its notes are the version's section of `CHANGELOG.md` plus a short install hint, so players read only what is new. The commit list is only for you, to confirm.
+3. It publishes both files: it tags the commit (`v<version>`), pushes the tag and creates the GitHub release `v<version>` with the exe and `latest.json` attached. Its notes are the sections of `CHANGELOG.md` for every version since the last release plus a short install hint, so players read only what is new, and nothing is missing when a version was never released. The commit list is only for you, to confirm.
 
 It needs the official [GitHub CLI](https://cli.github.com), signed in once:
 

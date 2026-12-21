@@ -107,14 +107,28 @@ if ($ghExit) {
     Stop-Release "Version $Version is not newer than the release online ($($lastTag.TrimStart('v'))). Raise the number in VERSION first."
 }
 
-# What players read on GitHub: the section "## <version>" of CHANGELOG.md.
-$section = @(); $inSection = $false
+# What players read on GitHub: the sections of CHANGELOG.md for every version
+# after the last release up to this one (versions in between were never out).
+$parts = [ordered]@{}; $cur = ""
 foreach ($line in (Get-Content -Encoding utf8 $changelog)) {
-    if ($line -match '^## ') { $inSection = ($line.Trim() -eq "## $Version"); continue }
-    if ($inSection) { $section += $line }
+    if ($line -match '^## ') {
+        $cur = ""
+        if ($line.Trim() -match '^## ([0-9]+\.[0-9]+\.[0-9]+)$') {
+            $v = $Matches[1]
+            if ($v -eq $Version -or ($lastTag -and [version]$v -gt [version]$lastTag.TrimStart("v") -and [version]$v -lt [version]$Version)) {
+                $cur = $v; $parts[$cur] = @()
+            }
+        }
+        continue
+    }
+    # which version both need: only this release's line still counts
+    if ($cur -and ($cur -eq $Version -or $line -notmatch '^- Host and guest need version ')) { $parts[$cur] += $line }
 }
-$section = ($section -join "`n").Trim()
-if (-not $section) { Stop-Release "CHANGELOG.md has no section '## $Version'. Write there what is new for players (commit and push it), then release." }
+if (-not ($parts[$Version] -join "").Trim()) { Stop-Release "CHANGELOG.md has no section '## $Version'. Write there what is new for players (commit and push it), then release." }
+$section = ($parts.Keys | ForEach-Object {
+    $text = ($parts[$_] -join "`n").Trim()
+    if ($parts.Count -gt 1) { "### $_`n`n$text" } else { $text }
+}) -join "`n`n"
 
 Write-Host ""
 Write-Host "These commits go into release $($Version):" -ForegroundColor Cyan

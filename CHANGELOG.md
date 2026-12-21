@@ -1,6 +1,6 @@
 # Changelog
 
-What is new for players in each release. `release.bat` takes the section of the version it publishes as the release notes on GitHub, so each section lists only what changed since the version before, in plain words.
+What is new for players in each release. `release.bat` takes the sections of all versions since the last release as the release notes on GitHub, so each section lists only what changed since the version before, in plain words.
 
 ## 0.1.8
 
