@@ -2,21 +2,24 @@ package main
 
 import (
 	"bytes"
-	"fmt"
 	"net"
+	"strconv"
 	"sync"
 	"time"
 )
 
 // modProto is the mod's protocol prefix (CoopManager.PROTO); a test checks
 // that both agree.
-const modProto = "HPCOOP|ext3"
+const modProto = "HPCOOP|ext5"
 
 var (
-	// "HPCOOP|ext3|L|...": messages between the game and its own launcher.
+	// "HPCOOP|ext5|L|...": messages between the game and its own launcher.
 	// They are never sent to the partner, and never taken from the partner.
 	launcherPrefix = []byte(modProto + "|L|")
-	statePrefix    = []byte(modProto + "|S|")
+	// "HPCOOP|ext5|H|<epoch>|...": the first line of every other packet; the
+	// messages follow, one per line (see CoopLink.uc).
+	headPrefix  = []byte(modProto + "|H|")
+	statePrefix = []byte("S|")
 )
 
 // gameBridge carries the local game's UDP packets to the current peer link
@@ -37,11 +40,39 @@ type gameBridge struct {
 	onLocal func(cmd string) // a launcher message from the game
 }
 
-// startHostBridge talks to the host's game on 127.0.0.1:7777.
+func portInUse(port int) error { return UIError{M("err.portInUse", "port", strconv.Itoa(port))} }
+
+// gamePortFree reports a port the game needs that another program has. A
+// game of ours that is still closing gets a moment. Both addresses: Windows
+// may allow 127.0.0.1 although the port is taken on all addresses (the game
+// takes it there), and the other way round.
+func gamePortFree(host bool) error {
+	port := guestGamePort
+	if host {
+		port = hostGamePort
+	}
+	free := func(ip net.IP) bool {
+		c, err := net.ListenUDP("udp4", &net.UDPAddr{IP: ip, Port: port})
+		if err != nil {
+			return false
+		}
+		return c.Close() == nil
+	}
+	for end := time.Now().Add(3 * time.Second); ; time.Sleep(200 * time.Millisecond) {
+		if free(net.IPv4zero) && free(net.IPv4(127, 0, 0, 1)) {
+			return nil
+		}
+		if time.Now().After(end) {
+			return portInUse(port)
+		}
+	}
+}
+
+// startHostBridge talks to the host's game: 127.0.0.1:7779 to :7777.
 func startHostBridge(onLocal func(string)) (*gameBridge, error) {
-	udp, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	udp, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: hostProxyPort})
 	if err != nil {
-		return nil, err
+		return nil, portInUse(hostProxyPort)
 	}
 	b := &gameBridge{udp: udp, dst: &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: hostGamePort},
 		host: true, onLocal: onLocal, done: make(chan struct{})}
@@ -55,10 +86,12 @@ func startHostBridge(onLocal func(string)) (*gameBridge, error) {
 func startClientBridge(onLocal func(string)) (*gameBridge, error) {
 	udp, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: clientProxyPort})
 	if err != nil {
-		return nil, fmt.Errorf("port %d in use: %w", clientProxyPort, err)
+		return nil, portInUse(clientProxyPort)
 	}
-	b := &gameBridge{udp: udp, onLocal: onLocal, done: make(chan struct{})}
+	b := &gameBridge{udp: udp, dst: &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: guestGamePort},
+		onLocal: onLocal, done: make(chan struct{})}
 	go b.pump()
+	go b.keepAddress()
 	return b, nil
 }
 
@@ -84,15 +117,17 @@ func (b *gameBridge) ToGame(p []byte) {
 	}
 }
 
-// Tell sends a launcher message to the game ("HPCOOP|ext3|L|<cmd>").
+// Tell sends a launcher message to the game ("HPCOOP|ext5|L|<cmd>").
 func (b *gameBridge) Tell(cmd string) {
 	if cmd == "GONE" {
 		b.mu.Lock()
 		b.gone = true
 		b.mu.Unlock()
 	}
-	b.ToGame([]byte(modProto + "|L|" + cmd))
+	b.send(cmd)
 }
+
+func (b *gameBridge) send(cmd string) { b.ToGame([]byte(modProto + "|L|" + cmd)) }
 
 func (b *gameBridge) LastMap() string {
 	b.mu.Lock()
@@ -114,9 +149,9 @@ func (b *gameBridge) Close() {
 	udp.Close()
 }
 
-// keepAddress: the host's game answers the last address it heard from. A
-// launcher message every few seconds keeps that our socket, so the game can
-// reach its launcher even while no partner is connected.
+// keepAddress: the host's game learns our address from the first message it
+// hears, so it can reach its launcher even while no partner is connected. A
+// game that starts after the partner left for good hears that here too.
 func (b *gameBridge) keepAddress() {
 	t := time.NewTicker(3 * time.Second)
 	defer t.Stop()
@@ -125,7 +160,14 @@ func (b *gameBridge) keepAddress() {
 		case <-b.done:
 			return
 		case <-t.C:
-			b.Tell("PING")
+			b.mu.Lock()
+			gone := b.gone
+			b.mu.Unlock()
+			cmd := "PING"
+			if gone {
+				cmd = "GONE"
+			}
+			b.send(cmd)
 		}
 	}
 }
@@ -137,24 +179,8 @@ func (b *gameBridge) pump() {
 		if err != nil {
 			return
 		}
-		if !from.IP.IsLoopback() {
-			continue
-		}
-		if b.host {
-			if from.Port != hostGamePort {
-				continue // only the game's own socket
-			}
-		} else {
-			b.mu.Lock()
-			fresh := b.dst == nil || b.dst.Port != from.Port || !b.dst.IP.Equal(from.IP)
-			b.dst = from
-			gone := b.gone
-			b.mu.Unlock()
-			if fresh && gone {
-				// a game started after the partner left (e.g. a rejoin
-				// while the host chose to play alone): tell it too
-				b.Tell("GONE")
-			}
+		if !from.IP.Equal(b.dst.IP) || from.Port != b.dst.Port {
+			continue // only the game's own socket
 		}
 		p := buf[:n]
 		if bytes.HasPrefix(p, launcherPrefix) {
@@ -164,19 +190,30 @@ func (b *gameBridge) pump() {
 			}
 			continue
 		}
-		if b.host && bytes.HasPrefix(p, statePrefix) {
-			m := p[len(statePrefix):]
-			if i := bytes.IndexByte(m, '|'); i > 0 && mapNameRe.Match(m[:i]) {
-				b.mu.Lock()
-				b.lastMap = string(m[:i])
-				b.mu.Unlock()
-			}
+		if b.host {
+			b.noteMap(p)
 		}
 		b.mu.Lock()
 		l := b.link
 		b.mu.Unlock()
 		if l != nil {
 			l.sendGame(p)
+		}
+	}
+}
+
+// noteMap remembers the host's map from its state message; a packet holds
+// the messages of one frame, one per line.
+func (b *gameBridge) noteMap(p []byte) {
+	for _, line := range bytes.Split(p, []byte{'\n'}) {
+		if !bytes.HasPrefix(line, statePrefix) {
+			continue
+		}
+		m := line[len(statePrefix):]
+		if i := bytes.IndexByte(m, '|'); i > 0 && mapNameRe.Match(m[:i]) {
+			b.mu.Lock()
+			b.lastMap = string(m[:i])
+			b.mu.Unlock()
 		}
 	}
 }

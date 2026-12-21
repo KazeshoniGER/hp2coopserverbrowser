@@ -257,8 +257,8 @@ function DrawReviveInfo(Canvas Canvas, CoopManager mgr)
         ;
     else if (CoopExtMain(mgr.Ext).Match.HintText() != "")
         s = CoopExtMain(mgr.Ext).Match.HintText();
-    else if (cs.PendingCut != None
-        || (cs.BarrierCut != None && mgr.Level.TimeSeconds - cs.BarrierSince > 1.0))
+    else if (cs.Kept.PendingCut != None
+        || (cs.Kept.BarrierCut != None && mgr.Level.TimeSeconds - cs.BarrierSince > 1.0))
         s = cs.CutWaitSelfText;
     else if (mgr.bDowned && mgr.bAllowRevive)
         s = rv.DownSelfText;

@@ -12,17 +12,16 @@
 class CoopExtCutscene extends Object;
 
 var CoopManager Mgr;
+var CoopKeep Kept;
 // Cutscene sync: cutscenes seen playing here (announced once per run).
-var CutScene CutSeen[64];
 var byte CutWasPlaying[64];
 var int CutSeenCount;
 var float CutPollAt;
 var string QueuedPeerCut;     // partner's cutscene, waits for ours to end
 var float QueuedPeerCutAt;
-var CutScene DeferredCut;     // our held cutscene, plays after the partner's
 // Waiting for the partner before a cutscene (see HoldCutscene).
 const CUT_NEAR = 100.0;      // right beside, in sight (PartnerNear)
-var CutScene PendingCut;      // held here, we wait (frozen)
+var bool bHeldPending, bHeldBarrier;   // set with PendingCut / BarrierCut: the cutscene may vanish
 var float PendingCutSentAt;
 var float PendingCutSince;
 const PENDING_MAX = 20.0;     // partner did not come: start anyway, they are put beside us
@@ -42,15 +41,15 @@ const BARRIER_WAIT_LOAD = 25.0; // right after a level change (partner loading)
 const BARRIER_WAIT_MAX = 60.0;  // partner busy with another cutscene
 const BARRIER_WAIT_LESSON = 300.0; // partner still in a spell lesson
 const RECONNECT_WAIT = 20.0;  // after the travel guard: partner reconnecting
-var CutScene BarrierCut;
 var float BarrierSince, BarrierSentAt, BarrierLimit, BarrierGoAt;
 var string PeerReadyCut;      // the partner is ready at this cutscene
 var float PeerReadyAt;
 var float GoSentAt, BusySentAt;
-var CutScene AloneCut;        // playing without the partner: skipping needs no vote
 var bool bAloneSeen;          // ... because the partner saw it already
 var float BehindAt;           // the partner is behind us, not in our cutscene
 var string GoCut;             // the cutscene our last go was for
+var byte SoftWas[64];         // 1 soft, 2 not
+var int SoftCount;
 
 function Init(CoopManager m)
 {
@@ -69,20 +68,23 @@ function LevelReset()
     local int i;
 
     for (i = 0; i < CutSeenCount; i++)
-        CutSeen[i] = None;
+        Kept.CutSeen[i] = None;
     CutSeenCount = 0;
+    for (i = 0; i < SoftCount; i++)
+        Kept.SoftSeen[i] = None;
+    SoftCount = 0;
     RestartAt = 0;
     CutWakeAt = 0;
-    PendingCut = None;
-    AloneCut = None;
+    Kept.PendingCut = None;
+    Kept.AloneCut = None;
     BehindAt = -100;
     GoCut = "";
-    if (BarrierCut != None && Mgr.Player != None)
+    if (Kept.BarrierCut != None && Mgr.Player != None)
         Mgr.Player.CoopFreeze(false);
-    BarrierCut = None;
+    Kept.BarrierCut = None;
     BarrierGoAt = 0;
     PeerReadyCut = "";
-    DeferredCut = None;
+    Kept.DeferredCut = None;
     QueuedPeerCut = "";
     PartnerWaitCut = "";
     PartnerWaitAt = -100;
@@ -124,7 +126,7 @@ function bool PeerMessage(out string parts[24], int n)
     }
     else if (parts[2] == "CUTNO" || parts[2] == "CUTBUSY" || parts[2] == "CUTDONE")
     {
-        if (n >= 5 && BarrierCut != None && parts[3] == Mgr.MapName() && parts[4] ~= string(BarrierCut.Name))
+        if (n >= 5 && Kept.BarrierCut != None && parts[3] == Mgr.MapName() && parts[4] ~= string(Kept.BarrierCut.Name))
         {
             if (parts[2] == "CUTDONE")
             {
@@ -169,10 +171,10 @@ function SyncTick()
         return;
     CutPollAt = Mgr.Level.TimeSeconds + 0.1;
     // our held cutscene that the partner's cutscene interrupted
-    if (DeferredCut != None && QueuedPeerCut == "" && BarrierCut == None && PendingCut == None && !AnyCutscenePlaying())
+    if (Kept.DeferredCut != None && QueuedPeerCut == "" && Kept.BarrierCut == None && Kept.PendingCut == None && !AnyCutscenePlaying())
     {
-        c = DeferredCut;
-        DeferredCut = None;
+        c = Kept.DeferredCut;
+        Kept.DeferredCut = None;
         // One a player walked into while the partner's played is not
         // played afterwards: the partner's may have moved the story on
         // (Willow: Ron's call for help after he was freed, both stuck).
@@ -195,13 +197,13 @@ function SyncTick()
     foreach Mgr.AllActors(class'CutScene', c)
     {
         for (i = 0; i < CutSeenCount; i++)
-            if (CutSeen[i] == c)
+            if (Kept.CutSeen[i] == c)
                 break;
         if (i == CutSeenCount)
         {
             if (CutSeenCount >= 64)
                 continue;
-            CutSeen[i] = c;
+            Kept.CutSeen[i] = c;
             CutWasPlaying[i] = 0;
             CutSeenCount++;
         }
@@ -249,14 +251,18 @@ function bool HoldCutscene(CutScene c)
     // plays it at the same moment (SyncTick, PlayPeerCutscene)
     if (QuickCut(c))
         return false;
+    // a talk on the side (Ron says something and runs off; the player
+    // keeps walking): nobody waits or is held, both games play it at once
+    if (SoftCut(c))
+        return false;
     // a new co-op game: hold it until the partner has joined; after a
     // level change until the partner's game has connected again
     if ((FirstJoinPending() || PartnerReconnecting()) && Mgr.Player != None)
     {
-        if (BarrierCut == None)
+        if (Kept.BarrierCut == None)
             StartBarrier(c, true);
-        else if (c != BarrierCut)
-            DeferredCut = c;
+        else if (c != Kept.BarrierCut)
+            Kept.DeferredCut = c;
         return true;
     }
     if (!Mgr.bConnected || Mgr.Link == None || Mgr.Player == None)
@@ -265,20 +271,20 @@ function bool HoldCutscene(CutScene c)
     // the partner is in another level (and not just loading into ours)
     if (!bLoading && Mgr.RemoteMap != Mgr.MapName())
         return false;
-    if (c == BarrierCut || c == PendingCut)
+    if (c == Kept.BarrierCut || c == Kept.PendingCut)
         return true;
-    if (BarrierCut != None)
+    if (Kept.BarrierCut != None)
     {
         // busy with another one: this one follows
-        DeferredCut = c;
+        Kept.DeferredCut = c;
         return true;
     }
     if (!bLoading && Mgr.Puppet != None && !Mgr.Puppet.bHidden && !Mgr.bRemoteDowned && !Mgr.bDowned
-        && !PartnerNear() && !(PendingCut == None && PartnerWaiting()))
+        && !PartnerNear() && !(Kept.PendingCut == None && PartnerWaiting()))
     {
-        if (PendingCut == None)
+        if (Kept.PendingCut == None)
         {
-            PendingCut = c;
+            Kept.PendingCut = c;
             PendingCutSentAt = 0;
             PendingCutSince = Mgr.Level.TimeSeconds;
             Mgr.Player.CoopFreeze(true);
@@ -294,7 +300,7 @@ function bool HoldCutscene(CutScene c)
 // go, see BarrierTick).
 function StartBarrier(CutScene c, optional bool bLoading)
 {
-    BarrierCut = c;
+    Kept.BarrierCut = c;
     BarrierSince = Mgr.Level.TimeSeconds;
     BarrierSentAt = -100;
     BarrierGoAt = 0;
@@ -330,9 +336,9 @@ function PeerReady(string map, string cutName)
     // it from the start, and both of us skip without a vote.
     if (Mgr.bIsHost && c.bPlaying && Mgr.Level.TimeSeconds - GoSentAt > 0.5)
     {
-        if (AloneCut == c || !(GoCut ~= cutName) || Mgr.Level.TimeSeconds - GoSentAt > 2.0)
+        if (Kept.AloneCut == c || !(GoCut ~= cutName) || Mgr.Level.TimeSeconds - GoSentAt > 2.0)
         {
-            AloneCut = c;
+            Kept.AloneCut = c;
             bAloneSeen = false;
             Mgr.SendPeer("CUTGO|"$Mgr.MapName()$"|"$cutName$"|late");
         }
@@ -344,7 +350,7 @@ function PeerReady(string map, string cutName)
     }
     if (c.bPlaying)
         return;
-    if (c.nPlayedCount > 0 && BarrierCut != c && PendingCut != c)
+    if (c.nPlayedCount > 0 && Kept.BarrierCut != c && Kept.PendingCut != c)
     {
         // seen here already (the partner is behind, e.g. back from a save)
         Mgr.SendPeer("CUTDONE|"$map$"|"$cutName);
@@ -358,15 +364,15 @@ function PeerReady(string map, string cutName)
 // Get ready at the partner's cutscene (now, or once ours has ended).
 function JoinPeerCut(CutScene c)
 {
-    if (BarrierCut == c)
+    if (Kept.BarrierCut == c)
         return;
-    if (BarrierCut != None)
+    if (Kept.BarrierCut != None)
     {
         // ready at different ones: the host's goes first
         if (Mgr.bIsHost)
             return;
-        DeferredCut = BarrierCut;
-        BarrierCut = None;
+        Kept.DeferredCut = Kept.BarrierCut;
+        Kept.BarrierCut = None;
     }
     if (AnyCutscenePlaying() || InLesson())
     {
@@ -383,11 +389,11 @@ function JoinPeerCut(CutScene c)
         }
         return;
     }
-    if (PendingCut != None)
+    if (Kept.PendingCut != None)
     {
-        if (PendingCut != c)
-            DeferredCut = PendingCut;
-        PendingCut = None;
+        if (Kept.PendingCut != c)
+            Kept.DeferredCut = Kept.PendingCut;
+        Kept.PendingCut = None;
     }
     // the cutscene expects to start where the partner triggered it
     if (Mgr.Player != None && Mgr.Puppet != None && !Mgr.Puppet.bHidden && Mgr.RemoteMap == Mgr.MapName() && !PartnerNear())
@@ -407,14 +413,14 @@ function PeerGo(string cutName, bool bLate)
     c = FindCut(cutName);
     if (c == None || c.bPlaying || (c.bPlayOnce && c.nPlayedCount > 0))
         return;
-    if (BarrierCut != None && BarrierCut != c)
-        DeferredCut = BarrierCut;
-    BarrierCut = c;
+    if (Kept.BarrierCut != None && Kept.BarrierCut != c)
+        Kept.DeferredCut = Kept.BarrierCut;
+    Kept.BarrierCut = c;
     if (bLate)
     {
         // the partner is in the middle of it: we watch it from the start
         BarrierPlay("late, from the start");
-        AloneCut = c;
+        Kept.AloneCut = c;
         bAloneSeen = true;
     }
     else
@@ -425,8 +431,15 @@ function BarrierTick()
 {
     local CutScene c;
 
+    if (Kept.BarrierCut != None)
+        bHeldBarrier = true;
+    else if (bHeldBarrier && Kept.PendingCut == None && Mgr.Player != None && !AnyCutscenePlaying())
+    {
+        bHeldBarrier = false;
+        Mgr.Player.CoopFreeze(false);
+    }
     // the partner is ready somewhere we are not (we were busy): join now
-    if (BarrierCut == None)
+    if (Kept.BarrierCut == None)
     {
         if (PeerReadyCut != "" && Mgr.Level.TimeSeconds - PeerReadyAt < 1.5 && !AnyCutscenePlaying() && !InLesson())
         {
@@ -436,11 +449,11 @@ function BarrierTick()
         }
         return;
     }
-    c = BarrierCut;
+    c = Kept.BarrierCut;
     if (c.bPlaying || (c.bPlayOnce && c.nPlayedCount > 0))
     {
         // started meanwhile (by the game itself)
-        BarrierCut = None;
+        Kept.BarrierCut = None;
         if (Mgr.Player != None)
             Mgr.Player.CoopFreeze(false);
         return;
@@ -482,8 +495,8 @@ function BarrierPlay(string why)
 {
     local CutScene c;
 
-    c = BarrierCut;
-    BarrierCut = None;
+    c = Kept.BarrierCut;
+    Kept.BarrierCut = None;
     BarrierGoAt = 0;
     PeerReadyCut = "";
     if (c == None)
@@ -501,15 +514,15 @@ function BarrierCut_PlayAlone(string why)
 {
     local CutScene c;
 
-    c = BarrierCut;
-    BarrierCut = None;
+    c = Kept.BarrierCut;
+    Kept.BarrierCut = None;
     BarrierGoAt = 0;
     if (c == None)
         return;
     if (Mgr.Player != None)
         Mgr.Player.CoopFreeze(false);
     Mgr.LogMsg("cutscene "$string(c.Name)$": playing alone ("$why$")");
-    AloneCut = c;
+    Kept.AloneCut = c;
     bAloneSeen = false;
     PlayCutNow(c);
 }
@@ -540,7 +553,7 @@ function bool PlayingAlone()
 {
     local CutScene c;
 
-    if (AloneCut != None && AloneCut.bPlaying)
+    if (Kept.AloneCut != None && Kept.AloneCut.bPlaying)
         return true;
     foreach Mgr.AllActors(class'CutScene', c)
         if (c.bPlaying && OwnOutcome(c))
@@ -617,6 +630,79 @@ function bool QuickCut(CutScene c)
     return true;
 }
 
+// A cutscene on the side: it takes neither Harry nor the camera (no line
+// commands Harry or the camera) and does not save. The player keeps
+// playing while it runs, so nobody needs to wait for the partner.
+function bool SoftCut(CutScene c)
+{
+    local int i, t, l;
+    local string s;
+    local bool bHard;
+
+    for (i = 0; i < SoftCount; i++)
+        if (Kept.SoftSeen[i] == c)
+            return SoftWas[i] == 1;
+    if (c.UncompiledFileName != "")
+        bHard = true;
+    else if (c.FileName != "")
+    {
+        for (t = 0; t < ArrayCount(c.aThreadScripts) && !bHard; t++)
+            for (l = 0; l < 2000; l++)
+            {
+                s = Localize("thread_"$t, "line_"$l, "Cutscenes\\"$c.FileName);
+                if (InStr(s, "<?") >= 0)
+                    break;
+                if (TakesPlayer(s))
+                {
+                    bHard = true;
+                    break;
+                }
+            }
+    }
+    else
+        for (t = 0; t < ArrayCount(c.aThreadScripts) && !bHard; t++)
+            bHard = c.aThreadScripts[t] != "" && TakesPlayer(c.aThreadScripts[t]);
+    if (SoftCount < ArrayCount(Kept.SoftSeen))
+    {
+        Kept.SoftSeen[SoftCount] = c;
+        SoftWas[SoftCount] = 1 + byte(bHard);
+        SoftCount++;
+    }
+    return !bHard;
+}
+
+// Some line of s takes Harry or the camera, or saves.
+function bool TakesPlayer(string s)
+{
+    local int i;
+    local string l, w1, w2;
+
+    s = Caps(s);
+    while (s != "")
+    {
+        i = InStr(s, Chr(10));
+        if (i < 0)
+        {
+            l = s;
+            s = "";
+        }
+        else
+        {
+            l = Left(s, i);
+            s = Mid(s, i + 1);
+        }
+        l = Trimmed(l);
+        if (l == "" || Left(l, 2) == "//")
+            continue;
+        w1 = Word(l, l);
+        w2 = Word(l, l);
+        if (w1 == "HARRY" || w1 == "BASECAM" || w1 == "SAVEGAME"
+            || (w1 == "CAPTURE" && (w2 == "HARRY" || w2 == "BASECAM")))
+            return true;
+    }
+    return false;
+}
+
 function bool StoryScript(string s)
 {
     local int i;
@@ -681,7 +767,7 @@ function string Word(string s, out string rest)
 // ... and the partner has seen it (or is past it already).
 function bool PartnerSawIt()
 {
-    if (AloneCut != None && AloneCut.bPlaying)
+    if (Kept.AloneCut != None && Kept.AloneCut.bPlaying)
         return bAloneSeen;
     return PartnerAhead();
 }
@@ -700,19 +786,26 @@ function WaitTick()
 {
     local CutScene c;
 
-    if (PendingCut == None)
+    if (Kept.PendingCut != None)
+        bHeldPending = true;
+    else if (bHeldPending && Kept.BarrierCut == None)
+    {
+        bHeldPending = false;
+        Mgr.Player.CoopFreeze(false);
+    }
+    if (Kept.PendingCut == None)
         return;
-    c = PendingCut;
+    c = Kept.PendingCut;
     if (c.bPlaying || (c.bPlayOnce && c.nPlayedCount > 0))
     {
         // started meanwhile (the partner triggered it too)
-        PendingCut = None;
+        Kept.PendingCut = None;
         Mgr.Player.CoopFreeze(false);
         return;
     }
     if (!Mgr.bConnected || Mgr.Link == None || Mgr.RemoteMap != Mgr.MapName())
     {
-        PendingCut = None;
+        Kept.PendingCut = None;
         Mgr.Player.CoopFreeze(false);
         PlayCutNow(c);
         return;
@@ -722,7 +815,7 @@ function WaitTick()
         || (PartnerWaiting() && PartnerWaitCut ~= string(c.Name))   // the partner walked into it too
         || (Mgr.bIsHost && PartnerWaiting()))   // held at different ones: the host's goes first
     {
-        PendingCut = None;
+        Kept.PendingCut = None;
         Mgr.LogMsg("cutscene "$string(c.Name)$": partner is here");
         StartBarrier(c);
         return;
@@ -731,7 +824,7 @@ function WaitTick()
     // anyway, the partner's game puts them beside us (JoinPeerCut).
     if (Mgr.Level.TimeSeconds - PendingCutSince > PENDING_MAX)
     {
-        PendingCut = None;
+        Kept.PendingCut = None;
         Mgr.LogMsg("cutscene "$string(c.Name)$": "$Mgr.RemoteName$" did not come, starting");
         StartBarrier(c);
         return;
@@ -784,17 +877,17 @@ function PlayPeerCutscene(string cutName)
             Mgr.LogMsg("playing "$Mgr.RemoteName$"'s cutscene "$cutName);
             // the cutscene expects to start where the partner triggered it
             // (a camera cut does not move anybody)
-            if (!QuickCut(c) && Mgr.Player != None && Mgr.Puppet != None && !Mgr.Puppet.bHidden && Mgr.RemoteMap == Mgr.MapName() && !PartnerNear())
+            if (!QuickCut(c) && !SoftCut(c) && Mgr.Player != None && Mgr.Puppet != None && !Mgr.Puppet.bHidden && Mgr.RemoteMap == Mgr.MapName() && !PartnerNear())
             {
                 if (!Mgr.Player.SetLocation(Mgr.SpotBeside(Mgr.RLoc, Mgr.RRot)))
                     Mgr.Player.SetLocation(Mgr.RLoc);
                 Mgr.Player.Velocity = vect(0,0,0);
             }
-            if (PendingCut != None)
+            if (Kept.PendingCut != None)
             {
-                if (PendingCut != c)
-                    DeferredCut = PendingCut;
-                PendingCut = None;
+                if (Kept.PendingCut != c)
+                    Kept.DeferredCut = Kept.PendingCut;
+                Kept.PendingCut = None;
                 Mgr.Player.CoopFreeze(false);
             }
             PlayCutNow(c);
@@ -811,14 +904,14 @@ function MarkCutAnnounced(CutScene c)
     local int i;
 
     for (i = 0; i < CutSeenCount; i++)
-        if (CutSeen[i] == c)
+        if (Kept.CutSeen[i] == c)
         {
             CutWasPlaying[i] = 1;
             return;
         }
     if (CutSeenCount < 64)
     {
-        CutSeen[CutSeenCount] = c;
+        Kept.CutSeen[CutSeenCount] = c;
         CutWasPlaying[CutSeenCount] = 1;
         CutSeenCount++;
     }

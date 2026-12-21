@@ -2,6 +2,21 @@
 
 What is new for players in each release. `release.bat` takes the section of the version it publishes as the release notes on GitHub, so each section lists only what changed since the version before, in plain words.
 
+## 0.1.8
+
+- **The host decides for enemies.** Each enemy runs in one game only, chosen by the host (the player nearer to it; the one still standing when the other is unconscious). Spells in the other game show their hit but do no damage there, so an enemy no longer loses health twice or dies in one game only.
+- **Enemies look and act the same in both games.** In the game that does not run an enemy it no longer thinks for itself: it stands, turns, moves and attacks exactly as in the game that runs it, against the same player.
+- **Enemy shots fly in both games**: fire from fire crabs, spikes, Bowtruckle twigs, poison clouds and a Horklump's head take the same path for both, and a snail leaves its trail in both games. They hurt whoever they hit in each game, so you also get hit when you walk into a shot meant for your partner.
+- **Small talk no longer stops anyone**: lines someone says while you walk on (no camera, Harry is not held) play in each game as they come, without waiting for the partner.
+- **The Whomping Willow strikes the same in both games**: the host paces its roots, they hit the ground at the same moment for both, whoever stands near them.
+- **Much less delay between the games**: the messages of a frame now travel as one packet. Before, they queued up in the game until spells, pickups and moves showed up a second or two late, even on the same PC.
+- **What a chest, jar, box or defeated enemy drops is the same in both games**: the host's game chooses how many, which colour and where they fly. Whoever picks one up takes it in both games, so each bean and each piece of Wiggentree bark counts once for both.
+- **A possible crash after saving is fixed**: the co-op mod could still look for things that were already gone from the map (a collected bean, a defeated enemy, a spell that has flown).
+- **Chapter starts give exactly the spells learned before**: Skurge is no longer there before its lesson in chapter 5, Spongify no longer before its lesson in chapter 13.
+- Waiting for the partner at a cutscene while pulling yourself up a ledge no longer lets you glide on.
+- **Safer against a modified game on the other side**: a partner can no longer fill your game with things, cast monsters' spells, flood your screen with messages or give enemies endless health.
+- Host and guest need version 0.1.8 or newer to play together.
+
 ## 0.1.7
 
 - The co-op now builds on the **HP2 PC Extended Mod** with its three add-ons (AdvFC, Adv4, Adv10) and Cut & Restored Maps. Every player needs them installed; the README shows the order, *Options* links to the mod's page. Host and guest need the same Extended version with the same add-ons; the lobby list and joining say what differs.

@@ -24,7 +24,7 @@ class CoopManager extends Actor
 // more messages, so it has its own version. Bump the number whenever a
 // message is added or changed: different versions do not talk to each other
 // and the player sees MsgVersion instead of silent errors.
-const PROTO = "HPCOOP|ext3";
+const PROTO = "HPCOOP|ext5";
 const SEND_RATE = 0.05;
 const HELLO_RATE = 1.0;
 // Partner placement during cutscenes (units beside / behind your character).
@@ -95,7 +95,8 @@ var float HelloAccum;
 var bool bHelloDone;
 var float PingAccum;
 var float StatsAccum;
-var int RecvCount;
+var int RecvCount;            // position messages (for the loss estimate)
+var int HeardCount;           // messages of any kind
 var int SentCount;
 var int PingSeq;
 var float PingSentAt;
@@ -108,11 +109,14 @@ var string LastAnnouncedMap;
 var float JustTraveledUntil;
 var string PendingFollowMap;
 var float ReadyAt;             // level time when this map (or save) was ready   // a partner's map change, followed once the guard has passed
+var float SayTokens, SayTokensAt;
 var float SpellTokens;         // partner spells we still accept (refilled over time)
 var float SpellTokensAt;
 const FOLLOW_GUARD = 20.0;     // seconds on a map before a partner can take us on
 const SPELL_RATE = 8.0;
 const SPELL_BURST = 16.0;
+const SAY_RATE = 1.0;
+const SAY_BURST = 6.0;
 const SPELL_REACH = 1500.0;    // a partner's spell starts near their figure
 var bool bApplyingRemote;
 
@@ -357,6 +361,18 @@ function ApplyRemoteCharacter()
 }
 
 // Technical messages: log only.
+// Lines (log, screen) a message from the partner causes: a few a second, a
+// flood of them would fill the log and push out the real ones.
+function bool MayPeerSay()
+{
+    SayTokens = FMin(SAY_BURST, SayTokens + (Level.TimeSeconds - SayTokensAt) * SAY_RATE);
+    SayTokensAt = Level.TimeSeconds;
+    if (SayTokens < 1)
+        return false;
+    SayTokens -= 1;
+    return true;
+}
+
 function LogMsg(coerce string msg)
 {
     log("[HP2Coop] "$msg);
@@ -571,7 +587,7 @@ function ConnectTo(string ip, optional int port)
 function DisconnectNow()
 {
     if (Link != None)
-        Link.SendTo(PROTO$"|BYE");
+        Link.LastWords("BYE|");
     bSessionActive = false;
     SaveConfig();
     DisconnectLink();
@@ -582,6 +598,7 @@ function DisconnectLink()
 {
     if (Link != None)
     {
+        Link.LastWords();
         Link.Destroy();
         Link = None;
     }
@@ -593,6 +610,7 @@ function DisconnectLink()
 function ResetStats()
 {
     RecvCount = 0;
+    HeardCount = 0;
     SentCount = 0;
     EstPingMs = 0;
     EstLossPct = 0;
@@ -639,7 +657,119 @@ function SetRemoteChar(string id)
     ApplyRemoteCharacter();
 }
 
-function OnPacket(string Text)
+// The partner's game speaks another version of our protocol.
+function OnOtherVersion(string line)
+{
+    if (bVersionWarned)
+        return;
+    bVersionWarned = true;
+    LogMsg("partner speaks "$Left(line, 24)$", we speak "$PROTO);
+    ShowMsg(MsgVersion);
+}
+
+// "L": from our own launcher, never from the partner (the launcher drops
+// such packets on the way).
+function OnLauncher(string line)
+{
+    local string parts[24];
+    local int n;
+
+    n = StrSplit(line, "|", parts);
+    if (n >= 3 && GetExt() != None)
+        Ext.PeerMessage(parts, n);
+}
+
+// One of the two games started over (new level, loaded save, or a message
+// that never got through): what was under way is gone, the extension sends
+// again what counts.
+function OnLinkResync()
+{
+    // The host's map leads. A guest says its own again only if the message
+    // was lost: said once more, an old map could pull the host back.
+    if (bIsHost || Link.bMapLost)
+        LastAnnouncedMap = "";
+    Link.bMapLost = false;
+    // where the partner is counts from its next position on
+    RecvCount = 0;
+    ExpectedRecv = 0;
+    if (GetExt() != None)
+        Ext.LinkReset();
+}
+
+// The partner is there (again). What was lost while it was away goes out now.
+function PartnerBack()
+{
+    if (bConnected)
+        return;
+    bConnected = true;
+    OnLinkResync();
+}
+
+// The partner's map, in every packet: known before the first message.
+function OnPeerMap(string s)
+{
+    s = Left(s, 64);   // only compared and shown
+    if (s != "" && s != RemoteMap)
+        RemoteMap = s;
+}
+
+// Room in the queue of reliable messages for what can wait.
+function bool LinkHasRoom()
+{
+    return Link != None && Link.NumOut < Link.OUT_SLOTS / 2;
+}
+
+function OnLinkBroken()
+{
+    LogMsg("connection to "$RemoteName$" does not get through");
+    DropPartner();
+}
+
+function DropPartner()
+{
+    ShowMsg(MsgLost, RemoteName);
+    bConnected = false;
+    bHelloDone = false;
+    HidePuppet();
+    if (!bIsHost)
+        HelloAccum = 0.0;
+}
+
+// Kinds that cost our game a search through all actors, a file write or a
+// new model, or an answer that must arrive: the link takes only so many a
+// second from the partner, more than play needs.
+function bool IsCostly(string kind)
+{
+    return Left(kind, 3) == "CUT" || Left(kind, 4) == "SKIP" || Left(kind, 4) == "SAVE"
+        || Left(kind, 5) == "HELLO" || kind == "PICK" || kind == "LTRIG" || kind == "DEATH"
+        || (Left(kind, 2) == "RJ" && kind != "RJALIVE");
+}
+
+// Messages that may come outside the reliable channels.
+function bool IsLoose(string kind)
+{
+    return kind == "S" || kind == "PING" || kind == "PONG" || Left(kind, 5) == "HELLO" || kind == "BYE"
+        || kind == "CHK" || kind == "CHN" || kind == "CHG" || StreamFields(kind) > 0;
+}
+
+function PartnerLeft()
+{
+    Link.RetirePeer();
+    if (!bConnected)
+        return;
+    LogMsg(RemoteName$" left the game");
+    ShowMsg(MsgLeft, RemoteName);
+    bConnected = false;
+    bHelloDone = false;
+    HidePuppet();
+    if (!bIsHost)
+        HelloAccum = 0.0;
+}
+
+// One message from the partner: reliable or loose; bOurs: sent to this
+// level of ours (else only a greeting counts). Every field is checked where
+// it is used.
+function OnMessage(string Text, bool bReliable, bool bOurs)
 {
     local string parts[24];
     local int n;
@@ -648,31 +778,27 @@ function OnPacket(string Text)
     local vector sloc, soff;
     local rotator srot;
 
-    n = StrSplit(Text, "|", parts);
-    if (n < 3)
+    // (the fields start at parts[2])
+    n = StrSplit(PROTO$"|"$Text, "|", parts);
+    if (n < 3 || parts[2] == "L" || IsLoose(parts[2]) == bReliable)
         return;
-    if ((parts[0] $ "|" $ parts[1]) != PROTO)
-    {
-        if (parts[0] == "HPCOOP" && !bVersionWarned)
-        {
-            bVersionWarned = true;
-            LogMsg("partner speaks protocol "$Left(parts[1], 16)$", we speak "$PROTO);
-            ShowMsg(MsgVersion);
-        }
+    if (!bOurs && Left(parts[2], 5) != "HELLO")
         return;
-    }
 
-    // HP2 Coop Launcher: messages from our own launcher ("L"), never from
-    // the partner (the launcher drops them on the way); not partner traffic.
-    if (parts[2] == "L")
+    if (parts[2] == "BYE")   // no sign of life
     {
+        PartnerLeft();
         if (GetExt() != None)
             Ext.PeerMessage(parts, n);
         return;
     }
-
     LastRecvTime = Level.TimeSeconds;
-    RecvCount++;
+    HeardCount++;
+    if (bOurs && !bConnected)
+    {
+        LogMsg("the partner's game is there");
+        PartnerBack();
+    }
 
     if (parts[2] == "HELLO")
     {
@@ -680,14 +806,14 @@ function OnPacket(string Text)
             RemoteName = CleanName(parts[3]);
         if (n >= 5)
             SetRemoteChar(parts[4]);
-        bConnected = true;
+        PartnerBack();
         if (!bHelloDone)
         {
             bHelloDone = true;
             LogMsg(RemoteName$" joined the game");
             ShowMsg(MsgConnected, RemoteName);
         }
-        Link.SendTo(PROTO$"|HELLOACK|"$PlayerName$"|"$MyChar());
+        SendStream("HELLO", "HELLOACK|"$PlayerName$"|"$MyChar());
     }
     else if (parts[2] == "HELLOACK")
     {
@@ -695,7 +821,7 @@ function OnPacket(string Text)
             RemoteName = CleanName(parts[3]);
         if (n >= 5)
             SetRemoteChar(parts[4]);
-        bConnected = true;
+        PartnerBack();
         if (!bHelloDone)
         {
             bHelloDone = true;
@@ -706,7 +832,7 @@ function OnPacket(string Text)
     else if (parts[2] == "PING")
     {
         if (n >= 4)
-            Link.SendTo(PROTO$"|PONG|"$parts[3]);
+            SendStream("PONG", "PONG|"$int(parts[3]));
     }
     else if (parts[2] == "PONG")
     {
@@ -727,12 +853,7 @@ function OnPacket(string Text)
     {
         if (n < 15)
             return;
-        if (!bConnected)
-        {
-            bConnected = true;
-            LogMsg("player state stream started");
-        }
-        RemoteMap = parts[3];
+        RecvCount++;
         RLoc.X = PeerFloat(parts[4], 1000000);
         RLoc.Y = PeerFloat(parts[5], 1000000);
         RLoc.Z = PeerFloat(parts[6], 1000000);
@@ -752,7 +873,7 @@ function OnPacket(string Text)
             RHudHealth = Clamp(int(parts[18]), 0, 10000);
             RHudHealthMax = Clamp(int(parts[19]), 0, 10000);
         }
-        if (bRemoteDowned != (n >= 21 && parts[20] == "1"))
+        if (bRemoteDowned != (n >= 21 && parts[20] == "1") && MayPeerSay())
             LogMsg(RemoteName$" unconscious: "$(n >= 21 && parts[20] == "1"));
         bRemoteDowned = (n >= 21 && parts[20] == "1");
         bRemoteWandFX = (n >= 22 && parts[21] == "1");
@@ -801,18 +922,6 @@ function OnPacket(string Text)
         if (n >= 4)
             ApplyRemoteLumosTrig(parts[3]);
     }
-    else if (parts[2] == "BYE")
-    {
-        LogMsg(RemoteName$" left the game");
-        ShowMsg(MsgLeft, RemoteName);
-        bConnected = false;
-        bHelloDone = false;
-        HidePuppet();
-        if (!bIsHost)
-            HelloAccum = 0.0;
-        if (GetExt() != None)
-            Ext.PeerMessage(parts, n);
-    }
     // anything else: the extension's messages (it checks every field)
     else if (GetExt() != None)
         Ext.PeerMessage(parts, n);
@@ -847,7 +956,7 @@ function SendHello()
 {
     if (Link == None || bIsHost || bHelloDone)
         return;
-    Link.SendTo(PROTO$"|HELLO|"$PlayerName$"|"$MyChar());
+    SendStream("HELLO", "HELLO|"$PlayerName$"|"$MyChar());
     DebugLog("sent HELLO");
 }
 
@@ -883,14 +992,21 @@ function bool WallPassed(int since, int secs)
     return d < 0 || d >= secs;
 }
 
+// A number from the partner: digits, a point and a minus, nothing else (the
+// engine also reads "nan" and "inf" as numbers).
 static function float PeerFloat(string s, float lim)
 {
-    local float f;
+    local int i, c;
 
-    f = float(s);
-    if (!(f == f))          // NaN
+    if (Len(s) > 24)
         return 0;
-    return FClamp(f, -lim, lim);
+    for (i = 0; i < Len(s); i++)
+    {
+        c = Asc(Mid(s, i, 1));
+        if ((c < 48 || c > 57) && c != 46 && (c != 45 || i > 0))
+            return 0;
+    }
+    return FClamp(float(s), -lim, lim);
 }
 
 function name PeerAnim(string s)
@@ -908,12 +1024,6 @@ function name PeerAnim(string s)
     return name(s);
 }
 
-// Class names from the peer: only classes of the game package HGame.
-static function bool SafeClassPath(string s)
-{
-    return Left(s, 6) ~= "HGame." && SafeMapName(Mid(s, 6));
-}
-
 function FollowPeerMap(string peerMap)
 {
     if (!SafeMapName(peerMap))
@@ -926,7 +1036,8 @@ function FollowPeerMap(string peerMap)
     // only maps of our own game the launcher listed (no start or menu map)
     if (InStr(","$Caps(FollowMaps)$",", ","$Caps(peerMap)$",") < 0)
     {
-        LogMsg("ignoring map "$peerMap$" from "$RemoteName$" (not one of ours)");
+        if (MayPeerSay())
+            LogMsg("ignoring map "$peerMap$" from "$RemoteName$" (not one of ours)");
         return;
     }
     // at most one map change per FOLLOW_GUARD: a partner cannot throw us
@@ -981,13 +1092,34 @@ function BroadcastSpell(baseSpell s)
     tname = "";
     if (s.TargetActor != None)
         tname = string(s.TargetActor.Name);
-    Link.SendTo(PROTO$"|SP|"$string(s.Class)
+    SendPeer("SP|"$string(s.Class)
         $"|"$s.Location.X$"|"$s.Location.Y$"|"$s.Location.Z
         $"|"$s.Rotation.Pitch$"|"$s.Rotation.Yaw
         $"|"$s.SpellCharge
         $"|"$tname
         $"|"$s.TargetOffset.X$"|"$s.TargetOffset.Y$"|"$s.TargetOffset.Z);
     SentCount++;
+}
+
+// The spells a player can cast. Never a name from the partner: the monsters'
+// spells (fire, webs, acid) would hurt us.
+static function class<baseSpell> PlayerSpell(string s)
+{
+    switch (Caps(s))
+    {
+        case "HGAME.SPELLFLIPENDO":          return class'spellFlipendo';
+        case "HGAME.SPELLLUMOS":             return class'spellLumos';
+        case "HGAME.SPELLALOHOMORA":         return class'spellAlohomora';
+        case "HGAME.SPELLSKURGE":            return class'spellSkurge';
+        case "HGAME.SPELLRICTUSEMPRA":       return class'spellRictusempra';
+        case "HGAME.SPELLDIFFINDO":          return class'spellDiffindo';
+        case "HGAME.SPELLSPONGIFY":          return class'spellSpongify';
+        case "HGAME.SPELLDUELRICTUSEMPRA":   return class'spellDuelRictusempra';
+        case "HGAME.SPELLDUELMIMBLEWIMBLE":  return class'spellDuelMimblewimble';
+        case "HGAME.SPELLDUELEXPELLIARMUS":  return class'spellDuelExpelliarmus';
+        case "HGAME.SPELLSWORDFIRE":         return class'spellSwordFire';
+    }
+    return None;
 }
 
 function ApplyRemoteSpell(string clsPath, vector loc, rotator rrot, float charge, string targetName, vector off)
@@ -997,7 +1129,8 @@ function ApplyRemoteSpell(string clsPath, vector loc, rotator rrot, float charge
     local Actor t;
     local Actor own;
 
-    if (Player == None || !SafeClassPath(clsPath) || RemoteMap != MapName())
+    c = PlayerSpell(clsPath);
+    if (Player == None || c == None || RemoteMap != MapName())
         return;
     // not while we play a duel alone (the partner only watches)
     if (GetExt() != None && !GetExt().AllowPeerSpell())
@@ -1011,12 +1144,6 @@ function ApplyRemoteSpell(string clsPath, vector loc, rotator rrot, float charge
     // only from near the partner's figure
     if (VSize(loc - RLoc) > SPELL_REACH)
         return;
-    c = class<baseSpell>(DynamicLoadObject(clsPath, class'Class'));
-    if (c == None)
-    {
-        DebugLog("ApplyRemoteSpell: cannot load "$clsPath);
-        return;
-    }
     t = FindActorByName(targetName);
     if (t == Player)   // never aimed at our own figure
         t = None;
@@ -1040,16 +1167,17 @@ function BroadcastPickup(HProp p)
 {
     if (Link == None || !Link.bRemoteKnown)
         return;
-    Link.SendTo(PROTO$"|PICK|"$string(p.Name)$"|"$string(p.Class)
+    // HP2 Coop Launcher: a thrown-out item is sent by the extension
+    if (GetExt() != None && Ext.OwnPickup(p))
+        return;
+    SendPeer("PICK|"$string(p.Name)$"|"$string(p.Class)
         $"|"$p.Location.X$"|"$p.Location.Y$"|"$p.Location.Z);
-    SentCount++;
 }
 
 function ApplyRemotePickup(string aname, string clsPath, vector loc)
 {
     local HProp p;
     local HProp best;
-    local class<Actor> c;
     local float d;
     local float bestd;
 
@@ -1065,16 +1193,16 @@ function ApplyRemotePickup(string aname, string clsPath, vector loc)
     else
     {
         // fallback: nearest pickup-able prop of the same class at that spot
-        c = None;
-        if (SafeClassPath(clsPath))
-            c = class<Actor>(DynamicLoadObject(clsPath, class'Class'));
         best = None;
         bestd = 300.0;
         foreach RadiusActors(class'HProp', p, 300.0, loc)
         {
             if (!p.bPickupOnTouch || p.IsInState('PickupProp') || p.bHidden)
                 continue;
-            if (c != None && !p.IsA(c.Name))
+            // HP2 Coop Launcher: a thrown-out item has its own sync
+            if (GetExt() != None && Ext.SharedPickup(p))
+                continue;
+            if (string(p.Class) != clsPath)
                 continue;
             d = VSize(p.Location - loc);
             if (d < bestd)
@@ -1097,8 +1225,7 @@ function BroadcastLumosTrig(string trigName)
 {
     if (Link == None || !Link.bRemoteKnown)
         return;
-    Link.SendTo(PROTO$"|LTRIG|"$trigName);
-    SentCount++;
+    SendPeer("LTRIG|"$trigName);
 }
 
 function ApplyRemoteLumosTrig(string trigName)
@@ -1211,21 +1338,107 @@ function ReviveTick(float dt)
         Ext.ReviveTick(dt);
 }
 
-// Sends one message of ours to the partner (PROTO|body).
 // To our own launcher (HP2 Coop Launcher), through the game's link.
 function SendLauncher(string body)
 {
     if (Link != None)
-        Link.SendTo(PROTO$"|L|"$body);
+        Link.SendRaw(PROTO$"|L|"$body);
 }
 
+// The partner plays this map with us right now (and nothing like a duel
+// keeps him apart): the world is shared.
+function bool PartnerOnMap()
+{
+    return bConnected && Link != None && RemoteMap == MapName()
+        && Level.TimeSeconds - LastRecvTime < 2.0;
+}
+
+// The newest value under a key counts (see CoopLink).
+function SendStream(string key, string body)
+{
+    if (Link != None)
+        Link.SendStream(key, body);
+}
+
+// The kinds of messages that are streams, with the number of fields that
+// make up their key (0: the message is not a stream).
+function int StreamFields(string kind)
+{
+    switch (kind)
+    {
+      case "MFH":
+      case "MFS":
+      case "MQH":
+      case "MQS":
+      case "MOP":
+      case "MQA":
+      case "RJALIVE":
+        return 1;
+      case "EN":
+        return 2;
+    }
+    return 0;
+}
+
+function int ChannelOf(string kind)
+{
+    if (Left(kind, 3) == "CUT" || Left(kind, 4) == "SKIP")
+        return Link.CH_SCENE;
+    switch (kind)
+    {
+      case "MV":
+      case "EO":
+      case "ED":
+      case "EP":
+      case "GA":
+      case "GB":
+      case "GP":
+      case "GL":
+      case "SP":
+      case "PICK":
+      case "LTRIG":
+      case "WW":
+        return Link.CH_WORLD;
+    }
+    return Link.CH_SESSION;
+}
+
+// Sends one message to the partner: a stream or a reliable one, by its kind.
 function SendPeer(string body)
 {
-    if (bConnected && Link != None)
+    local int i, k, at;
+    local string kind;
+
+    if (!bConnected || Link == None)
+        return;
+    SentCount++;
+    i = InStr(body, "|");
+    if (i < 0)
     {
-        Link.SendTo(PROTO$"|"$body);
-        SentCount++;
+        kind = body;
+        body = body$"|";
     }
+    else
+        kind = Left(body, i);
+    k = StreamFields(kind);
+    if (k == 0)
+    {
+        Link.SendReliable(ChannelOf(kind), body);
+        return;
+    }
+    // key: the first k fields
+    while (k > 0)
+    {
+        i = InStr(Mid(body, at), "|");
+        if (i < 0)
+        {
+            at = Len(body) + 1;
+            break;
+        }
+        at += i + 1;
+        k--;
+    }
+    Link.SendStream(Left(body, at - 1), body);
 }
 
 // ---- shared saves and cutscenes: HP2CoopExt (CoopExtSave, CoopExtCutscene)
@@ -1340,6 +1553,9 @@ function HidePuppet()
 
 event Tick(float dt)
 {
+    // the partner's messages, then ours of the last frame
+    if (Link != None)
+        Link.Pump(dt);
     // paused: we tick only so the extension sees the partner come back
     if (Level.Pauser != "")
     {
@@ -1394,7 +1610,8 @@ event Tick(float dt)
         SendAccum += dt;
         if (SendAccum >= SEND_RATE)
         {
-            SendAccum = 0.0;
+            // (keeps the rest: else a slow game would send too seldom)
+            SendAccum = FMin(SendAccum - SEND_RATE, SEND_RATE);
             SendState();
         }
 
@@ -1404,7 +1621,7 @@ event Tick(float dt)
             PingAccum = 0.0;
             PingSeq++;
             PingSentAt = Level.TimeSeconds;
-            Link.SendTo(PROTO$"|PING|"$PingSeq);
+            SendStream("PING", "PING|"$PingSeq);
         }
     }
 
@@ -1413,7 +1630,7 @@ event Tick(float dt)
     if (bConnected && Caps(LastAnnouncedMap) != Caps(CurrentMapFile()))
     {
         LastAnnouncedMap = CurrentMapFile();
-        Link.SendTo(PROTO$"|MAP|"$LastAnnouncedMap);
+        SendPeer("MAP|"$LastAnnouncedMap);
         DebugLog("announced map "$LastAnnouncedMap);
     }
 
@@ -1432,7 +1649,7 @@ event Tick(float dt)
                 EstLossPct = 100;
         }
         StatsAccum = 0.0;
-        DebugLog("tick host="$bIsHost$" conn="$bConnected$" sent="$SentCount$" recv="$RecvCount$" ping="$EstPingMs$" loss~"$EstLossPct$"%");
+        DebugLog("tick host="$bIsHost$" conn="$bConnected$" sent="$SentCount$" recv="$RecvCount$" ping="$EstPingMs$" loss~"$EstLossPct$"% "$Link.Stats());
     }
 
     if (bConnected)
@@ -1440,12 +1657,7 @@ event Tick(float dt)
         if (Level.TimeSeconds - LastRecvTime > DROP_TIMEOUT)
         {
             LogMsg("connection to "$RemoteName$" timed out");
-            ShowMsg(MsgLost, RemoteName);
-            bConnected = false;
-            bHelloDone = false;
-            HidePuppet();
-            if (!bIsHost)
-                HelloAccum = 0.0;
+            DropPartner();
         }
         else if (Level.TimeSeconds - LastRecvTime > HIDE_TIMEOUT)
         {
@@ -1476,7 +1688,7 @@ function SendState()
             chanLoop = 1;
     }
 
-    s = PROTO$"|S|"$MapName()
+    s = "S|"$MapName()
         $"|"$Player.Location.X
         $"|"$Player.Location.Y
         $"|"$Player.Location.Z
@@ -1496,7 +1708,7 @@ function SendState()
         $"|"$DownedFlag()
         $"|"$WandFXFlag();
 
-    Link.SendTo(s);
+    SendStream("S", s);
     SentCount++;
 }
 

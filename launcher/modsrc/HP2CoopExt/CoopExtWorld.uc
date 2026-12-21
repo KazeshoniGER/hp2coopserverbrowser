@@ -26,8 +26,6 @@ class CoopExtWorld extends Object;
 const MAX_MOVERS = 512;
 const MAX_TRIGS = 256;
 const SCAN_EVERY = 0.1;
-const RESEND_EVERY = 2.0;     // a recent change of ours goes again (lost packets)
-const RECENT = 10.0;          // ... for this long after it happened
 const SEND_BATCH = 24;        // movers one scan sends at most
 const SETTLE_TIME = 0.25;     // a mover at rest glides this long to the partner's place
 const PATH_MARGIN = 96.0;     // a mover's place from the partner: this near its own path
@@ -36,24 +34,22 @@ const MV_RATE = 120.0;        // movers a second we take from the partner
 const MV_BURST = 240.0;
 
 var CoopManager Mgr;
+var CoopKeep Kept;
 var CoopExtMatch Match;
 var LevelInfo ForLevel;
 
-var Mover Movers[512];
 var string MName[512];
 var int Gen[512];             // number of the newest change we know of
+var int SentGen[512];         // ... and that the partner has or was sent
 var string Sig[512];          // its state at our last look (see SigOf)
-var float ChangedAt[512], SentAt[512];
 var byte bSettle[512];        // gliding to the partner's place at rest
 var byte SettleKey[512], SettlePrev[512];
 var int NumMovers;
 var float ScanAt;
 var bool bPartnerHere;
-var int SyncNext;             // sending every changed mover: the next one, -1 none
 var float Tokens, TokensAt;
 var bool bBadLogged;
 
-var Triggers Trigs[256];
 var byte bTrigIn[256];        // the partner's figure is in it
 var int NumTrigs;
 
@@ -70,7 +66,6 @@ function LevelReset()
     NumMovers = 0;
     NumTrigs = 0;
     bPartnerHere = false;
-    SyncNext = -1;
     ScanAt = 0;
 }
 
@@ -92,12 +87,11 @@ function Build()
         // turn on their own, the same in both games
         if (m.IsA('RotatingMover'))
             continue;
-        Movers[NumMovers] = m;
+        Kept.SetMover(NumMovers, m);
         MName[NumMovers] = string(m.Name);
         Gen[NumMovers] = 0;
         Sig[NumMovers] = SigOf(m);
-        ChangedAt[NumMovers] = -100;
-        SentAt[NumMovers] = -100;
+        SentGen[NumMovers] = 0;
         bSettle[NumMovers] = 0;
         NumMovers++;
     }
@@ -107,11 +101,20 @@ function Build()
             break;
         if (!ProxyClass(t) || !SafeEvent(t.Event, 0))
             continue;
-        Trigs[NumTrigs] = t;
+        Kept.Trigs[NumTrigs] = t;
         bTrigIn[NumTrigs] = 0;
         NumTrigs++;
     }
     Mgr.LogMsg("world sync: "$NumMovers$" movers, "$NumTrigs$" triggers the partner can use");
+}
+
+// The partner gets every changed mover again.
+function LinkReset()
+{
+    local int i;
+
+    for (i = 0; i < NumMovers; i++)
+        SentGen[i] = 0;
 }
 
 function bool PartnerHere()
@@ -133,7 +136,7 @@ function Tick(float dt)
     ScanAt = Mgr.Level.TimeSeconds + SCAN_EVERY;
     here = PartnerHere();
     if (here && !bPartnerHere)
-        SyncNext = 0;
+        LinkReset();
     bPartnerHere = here;
     ScanMovers(here);
     if (here)
@@ -162,12 +165,10 @@ function ScanMovers(bool here)
     local int i, sent;
     local Mover m;
     local string s;
-    local float now;
 
-    now = Mgr.Level.TimeSeconds;
     for (i = 0; i < NumMovers; i++)
     {
-        m = Movers[i];
+        m = Kept.MoverAt(i);
         if (m == None || m.bDeleteMe)
             continue;
         if (bSettle[i] != 0)
@@ -186,32 +187,13 @@ function ScanMovers(bool here)
         {
             Sig[i] = s;
             Gen[i]++;
-            ChangedAt[i] = now;
-            if (here && sent < SEND_BATCH)
-            {
-                SendMover(i);
-                sent++;
-            }
         }
-        else if (here && sent < SEND_BATCH && Gen[i] > 0
-            && now - ChangedAt[i] < RECENT && now - SentAt[i] >= RESEND_EVERY)
+        if (here && Gen[i] != SentGen[i] && sent < SEND_BATCH && Mgr.LinkHasRoom())
         {
             SendMover(i);
             sent++;
         }
     }
-    // the partner came onto our map: every mover that has changed
-    while (here && SyncNext >= 0 && SyncNext < NumMovers && sent < SEND_BATCH)
-    {
-        if (Gen[SyncNext] > 0 && Movers[SyncNext] != None && !Movers[SyncNext].bDeleteMe)
-        {
-            SendMover(SyncNext);
-            sent++;
-        }
-        SyncNext++;
-    }
-    if (SyncNext >= NumMovers)
-        SyncNext = -1;
 }
 
 function SendMover(int i)
@@ -219,8 +201,8 @@ function SendMover(int i)
     local Mover m;
     local string moving;
 
-    m = Movers[i];
-    SentAt[i] = Mgr.Level.TimeSeconds;
+    m = Kept.MoverAt(i);
+    SentGen[i] = Gen[i];
     moving = "0";
     if (m.bInterpolating)
         moving = "1";
@@ -338,7 +320,7 @@ function bool PeerMessage(out string parts[24], int n)
     i = FindMover(parts[3]);
     if (i < 0)
         return true;
-    m = Movers[i];
+    m = Kept.MoverAt(i);
     if (m == None || m.bDeleteMe)
         return true;
     g = int(parts[4]);
@@ -346,8 +328,8 @@ function bool PeerMessage(out string parts[24], int n)
         return true;
     key = Clamp(int(parts[5]), 0, LastKey(m));
     prev = Clamp(int(parts[6]), 0, LastKey(m));
-    alpha = FClamp(float(parts[8]) / 1000.0, 0.0, 1.0);
-    rate = FClamp(float(parts[9]) / 1000.0, 0.005, 200.0);
+    alpha = FClamp(class'CoopManager'.static.PeerFloat(parts[8], 1000) / 1000.0, 0.0, 1.0);
+    rate = FClamp(class'CoopManager'.static.PeerFloat(parts[9], 200000) / 1000.0, 0.005, 200.0);
     if (!ParseVec(parts[10], op) || !ParseRot(parts[11], orot) || !ParseVec(parts[12], loc)
         || !ParseRot(parts[13], lrot) || !ParseVec(parts[14], tgt))
         return true;
@@ -361,7 +343,7 @@ function bool PeerMessage(out string parts[24], int n)
         return true;
     }
     Gen[i] = g;
-    ChangedAt[i] = Mgr.Level.TimeSeconds;
+    SentGen[i] = g;
     Adopt(i, m, key, prev, parts[7] == "1", alpha, rate, op, orot, loc, lrot, tgt);
     Sig[i] = SigOf(m);
     return true;
@@ -503,7 +485,7 @@ function TriggerTick()
     h = Mgr.Player.CollisionHeight;
     for (i = 0; i < NumTrigs; i++)
     {
-        t = Trigs[i];
+        t = Kept.Trigs[i];
         if (t == None || t.bDeleteMe)
             continue;
         bIn = Inside(t, Mgr.RLoc, r, h);

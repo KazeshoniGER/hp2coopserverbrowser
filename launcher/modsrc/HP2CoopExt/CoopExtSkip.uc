@@ -48,6 +48,13 @@ function VoteSkip()
     CheckSkip();
 }
 
+// Our vote may be lost.
+function LinkReset()
+{
+    if (bSkipLocal)
+        Mgr.SendPeer("SKIP|"$CurCut());
+}
+
 // The cutscene being watched here: playing and not being skipped already
 // (while one is skipped the next of its chain may start). "" between two.
 function string CurCut()

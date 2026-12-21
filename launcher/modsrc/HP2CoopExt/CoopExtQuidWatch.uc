@@ -15,6 +15,7 @@
 class CoopExtQuidWatch extends Object;
 
 var CoopManager Mgr;
+var CoopKeep Kept;
 var string MatchMap;
 
 const MAX_AI = 32;
@@ -26,7 +27,6 @@ const AHEAD = 0.3;         // watcher: at most this long carried on from the las
 const SNAP = 600;          // watcher: further away than this jumps there
 
 // both sides: the other figures of the match
-var Pawn AI[32];
 var int NumAI;
 var bool bCollected;
 
@@ -80,7 +80,7 @@ function Collect()
     foreach Mgr.AllActors(class'Pawn', p)
         if ((p.IsA('QuidditchPawn') || p.IsA('QuidditchPlayer')) && !p.IsA('QuidditchCameraTarget') && NumAI < MAX_AI)
         {
-            AI[NumAI] = p;
+            Kept.AI[NumAI] = p;
             NumAI++;
         }
     Mgr.LogMsg("quidditch: "$NumAI$" other figures");
@@ -91,7 +91,7 @@ function int FindAI(string n)
     local int i;
 
     for (i = 0; i < NumAI; i++)
-        if (AI[i] != None && !AI[i].bDeleteMe && string(AI[i].Name) == n)
+        if (Kept.AI[i] != None && !Kept.AI[i].bDeleteMe && string(Kept.AI[i].Name) == n)
             return i;
     return -1;
 }
@@ -148,7 +148,7 @@ function SendAI(float now)
     for (k = 0; k < NumAI && sent < AI_BATCH; k++)
     {
         i = (NextAI + k) % NumAI;
-        p = AI[i];
+        p = Kept.AI[i];
         if (p == None || p.bDeleteMe)
             continue;
         vel = vect(0,0,0);
@@ -163,7 +163,7 @@ function SendAI(float now)
     }
     NextAI = (NextAI + k) % NumAI;
     if (s != "")
-        Mgr.SendPeer("MQA|"$MatchMap$s);
+        Mgr.SendStream("MQA|"$NextAI, "MQA|"$MatchMap$s);
 }
 
 function SendHud(float now)
@@ -261,7 +261,7 @@ function Freeze()
     d.bCanReachForSnitch = false;
     for (i = 0; i < NumAI; i++)
     {
-        p = AI[i];
+        p = Kept.AI[i];
         if (p == None || p.bDeleteMe)
             continue;
         AIOldState[i] = p.GetStateName();
@@ -297,7 +297,7 @@ function Unfreeze()
         d.Enable('Tick');
     for (i = 0; i < NumAI; i++)
     {
-        p = AI[i];
+        p = Kept.AI[i];
         if (p == None || p.bDeleteMe)
             continue;
         p.bCollideWorld = true;
@@ -355,7 +355,7 @@ function WatchTick(float dt, CoopExtWatchCam cam)
         cam.FixVel = HVel;
     }
     for (i = 0; i < NumAI; i++)
-        if (ASeen[i] != 0 && AI[i] != None && !AI[i].bDeleteMe)
+        if (ASeen[i] != 0 && Kept.AI[i] != None && !Kept.AI[i].bDeleteMe)
             ShowAI(i, now - AAt[i], dt);
 }
 
@@ -376,7 +376,7 @@ function ShowAI(int i, float since, float dt)
 {
     local Pawn p;
 
-    p = AI[i];
+    p = Kept.AI[i];
     Follow(p, ALoc[i], AVel[i], since, dt);
     p.SetRotation(ARot[i]);
     p.Velocity = AVel[i];

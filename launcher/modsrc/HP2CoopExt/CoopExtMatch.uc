@@ -35,6 +35,7 @@
 class CoopExtMatch extends Object;
 
 var CoopManager Mgr;
+var CoopKeep Kept;
 
 const ST_NONE = 0;       // no match, or solo
 const ST_CHOOSE = 1;     // at the match start, choosing (paused)
@@ -61,13 +62,13 @@ var bool bPeerOpen;      // the partner is at the start of this match too
 var int PeerPick;        // the partner's pick, from the partner's side
 var int BothOpenAt;      // wall clock, 0 = not yet
 var int SentAt;
+var string Result;       // the MRESULT we sent on this level
 var string Decided;      // host: "H" or "G" once decided
 var float EndSeen;       // Quidditch: game time we saw the end state
 var bool bAskedMenu;
-var Duellist DuelOp;     // the opponent, kept from the start
 var float OverSeen;      // duel: game time we saw it end
 var bool bWatchView;     // our view follows the partner's figure
-var CoopExtWatchCam WatchCam;
+var name WonName, LostName;     // the events that end our duel
 var CoopExtQuidWatch QW;       // Quidditch: the live picture, both sides
 var CoopExtFlyWatch FW;        // flying car: the live picture, both sides
 var float PoseAt;        // we play: last pose sent
@@ -79,10 +80,9 @@ var int ShownSel;              // the partner's spell marked in our spell select
 var int OwnSel;                // our own choice while we watch, -1: none kept
 var name OpAnim, OpChanAnim;
 var float OpCharge, HCharge;   // -1 = no glow
-var ParticleFX HChargeFX;      // the glow on the partner's wand
-var baseWand WatchWand;        // an unseen wand at the partner's figure: its spells' size and position
 var int HGlowSpell, OpGlowSpell;  // the spell the shown glow is for
 var bool bOverSet;             // we set bDuelIsOver ourselves
+var bool bFrozen;                  // our figure is off the stage, the next three are its own values
 var bool bOldCollide, bOldBlockActors, bOldBlockPlayers;
 var float SpellTokens, SpellTokensAt;
 
@@ -120,6 +120,7 @@ function LevelReset()
     Phase = ST_NONE;
     Kind = 0;
     MatchMap = "";
+    Result = "";
     MyPick = 0;
     bPeerOpen = false;
     PeerPick = 0;
@@ -129,18 +130,18 @@ function LevelReset()
     EndSeen = 0;
     OverSeen = 0;
     bWatchView = false;
-    WatchCam = None;
+    Kept.WatchCam = None;
     QW = None;
     FW = None;
     PoseAt = 0;
     bPoseSeen = false;
-    HChargeFX = None;
-    WatchWand = None;
+    Kept.HChargeFX = None;
+    Kept.WatchWand = None;
     ShownSel = 0;
     OwnSel = -1;
     bOverSet = false;
     bAskedMenu = false;
-    DuelOp = None;
+    Kept.DuelOp = None;
     QuidMap = 0;
     if (default.KeptMap != Mgr.MapName())
         default.KeptMap = "";
@@ -261,7 +262,14 @@ function Open(int k)
     Kind = k;
     MatchMap = Mgr.MapName();
     if (Mgr.Player != None)
-        DuelOp = Duellist(Mgr.Player.DuelOpponent);
+        Kept.DuelOp = Duellist(Mgr.Player.DuelOpponent);
+    WonName = '';
+    LostName = '';
+    if (Kept.DuelOp != None)
+    {
+        WonName = Kept.DuelOp.WonEventName;
+        LostName = Kept.DuelOp.LostEventName;
+    }
     // the flight goes on after a load: the same player flies
     if (k == KIND_FLY && default.KeptMap == MatchMap)
     {
@@ -440,22 +448,23 @@ function WatchQuid(float dt)
         Phase = ST_DONE;
         return;
     }
-    if (WatchCam == None)
+    if (Kept.WatchCam == None)
     {
-        WatchCam = Mgr.Spawn(class'CoopExtWatchCam', , , Mgr.Player.Location, Mgr.Player.Rotation);
-        if (WatchCam == None)
+        Kept.WatchCam = Mgr.Spawn(class'CoopExtWatchCam', , , Mgr.Player.Location, Mgr.Player.Rotation);
+        if (Kept.WatchCam == None)
             return;
-        WatchCam.FixBlend = 15.0;
+        Kept.WatchCam.FixBlend = 15.0;
         Mgr.LogMsg("match: watching "$Mgr.RemoteName);
     }
     if (QW == None)
     {
         QW = new class'CoopExtQuidWatch';
+        QW.Kept = Kept;
         QW.Init(Mgr, MatchMap);
     }
     bWatchView = true;
-    Mgr.Player.ViewTarget = WatchCam;
-    QW.WatchTick(dt, WatchCam);
+    Mgr.Player.ViewTarget = Kept.WatchCam;
+    QW.WatchTick(dt, Kept.WatchCam);
 }
 
 // Watching: the camera follows the partner's figure (it moves also while
@@ -473,21 +482,21 @@ function WatchFly(float dt)
     }
     if (Mgr.InCutscene() || Mgr.GetExt().CutsceneHeld())
     {
-        if (WatchCam != None && Mgr.Player.ViewTarget == WatchCam)
+        if (Kept.WatchCam != None && Mgr.Player.ViewTarget == Kept.WatchCam)
             Mgr.Player.ViewTarget = Mgr.Player.Cam;
         return;
     }
-    if (WatchCam == None)
+    if (Kept.WatchCam == None)
     {
-        WatchCam = Mgr.Spawn(class'CoopExtWatchCam', , , Mgr.Player.Location, Mgr.Player.Rotation);
-        if (WatchCam == None)
+        Kept.WatchCam = Mgr.Spawn(class'CoopExtWatchCam', , , Mgr.Player.Location, Mgr.Player.Rotation);
+        if (Kept.WatchCam == None)
             return;
-        WatchCam.FixBlend = 15.0;
+        Kept.WatchCam.FixBlend = 15.0;
         Mgr.LogMsg("match: watching "$Mgr.RemoteName$" fly");
     }
     bWatchView = true;
-    Mgr.Player.ViewTarget = WatchCam;
-    FW.WatchTick(dt, WatchCam);
+    Mgr.Player.ViewTarget = Kept.WatchCam;
+    FW.WatchTick(dt, Kept.WatchCam);
 }
 
 function WatchTick(float dt)
@@ -505,20 +514,20 @@ function WatchTick(float dt)
     Mgr.UpdatePuppet();
     if (Mgr.Puppet == None || Mgr.Player == None)
         return;
-    if (WatchCam == None)
+    if (Kept.WatchCam == None)
     {
-        WatchCam = Mgr.Spawn(class'CoopExtWatchCam', , , Mgr.Player.Location, Mgr.Player.Rotation);
-        if (WatchCam == None)
+        Kept.WatchCam = Mgr.Spawn(class'CoopExtWatchCam', , , Mgr.Player.Location, Mgr.Player.Rotation);
+        if (Kept.WatchCam == None)
             return;
         Mgr.LogMsg("match: watching "$Mgr.RemoteName);
         if (Kind == KIND_DUEL)
             FreezeDuel();
     }
-    WatchCam.Focus = Mgr.Puppet;
+    Kept.WatchCam.Focus = Mgr.Puppet;
     if (Kind == KIND_DUEL)
-        WatchCam.LookTo = DuelOp;
+        Kept.WatchCam.LookTo = Kept.DuelOp;
     bWatchView = true;
-    Mgr.Player.ViewTarget = WatchCam;
+    Mgr.Player.ViewTarget = Kept.WatchCam;
     Mgr.Player.bHidden = true;
     if (Kind == KIND_DUEL)
     {
@@ -540,14 +549,14 @@ function WatchTick(float dt)
                 ShownSel = HSpell;
             }
         }
-        if ((WatchWand == None || WatchWand.bDeleteMe) && Mgr.Puppet != None)
+        if ((Kept.WatchWand == None || Kept.WatchWand.bDeleteMe) && Mgr.Puppet != None)
         {
-            WatchWand = Mgr.Spawn(class'baseWand', Mgr.Puppet, , Mgr.Puppet.Location);
-            if (WatchWand != None)
+            Kept.WatchWand = Mgr.Spawn(class'baseWand', Mgr.Puppet, , Mgr.Puppet.Location);
+            if (Kept.WatchWand != None)
             {
-                WatchWand.GotoState('');
-                WatchWand.SetCollision(false, false, false);
-                WatchWand.bHidden = true;
+                Kept.WatchWand.GotoState('');
+                Kept.WatchWand.SetCollision(false, false, false);
+                Kept.WatchWand.bHidden = true;
             }
         }
     }
@@ -556,15 +565,15 @@ function WatchTick(float dt)
 // While we watch a duel, its spells only show the partner's game.
 function bool ShowOnlySpell(baseSpell s)
 {
-    if (!Watching() || Kind != KIND_DUEL || DuelOp == None)
+    if (!Watching() || Kind != KIND_DUEL || Kept.DuelOp == None)
         return false;
-    return s.Owner == DuelOp || (Mgr.Puppet != None && s.Owner == Mgr.Puppet);
+    return s.Owner == Kept.DuelOp || (Mgr.Puppet != None && s.Owner == Mgr.Puppet);
 }
 
 function baseWand RemoteSpellWand()
 {
     if (Watching() && Kind == KIND_DUEL)
-        return WatchWand;
+        return Kept.WatchWand;
     return None;
 }
 
@@ -574,7 +583,7 @@ function SpellAimed(baseSpell s)
 {
     local int i;
 
-    if (Phase != ST_PLAY || Kind != KIND_DUEL || DuelOp == None || !Mgr.bConnected || s.Owner != Mgr.Player)
+    if (Phase != ST_PLAY || Kind != KIND_DUEL || Kept.DuelOp == None || !Mgr.bConnected || s.Owner != Mgr.Player)
         return;
     i = SpellIdx(s.Class);
     if (i == 0)
@@ -591,13 +600,13 @@ function PeerAim(out string parts[24])
     local vector v;
     local rotator r;
 
-    if (DuelOp == None || Mgr.Puppet == None || !TakeToken())
+    if (Kept.DuelOp == None || Mgr.Puppet == None || !TakeToken())
         return;
     c = SpellClass(int(parts[4]));
     v.X = Mgr.PeerFloat(parts[5], 1000000);
     v.Y = Mgr.PeerFloat(parts[6], 1000000);
     v.Z = Mgr.PeerFloat(parts[7], 1000000);
-    if (c == None || VSize(v - DuelOp.StartLocation) > OP_REACH)
+    if (c == None || VSize(v - Kept.DuelOp.StartLocation) > OP_REACH)
         return;
     s = NearestSpell(c, v);
     if (s == None || s.Owner != Mgr.Puppet)
@@ -614,9 +623,9 @@ function SpellHit(baseSpell s, Actor hit, vector loc)
 {
     local int i, who;
 
-    if (Phase != ST_PLAY || Kind != KIND_DUEL || DuelOp == None || !Mgr.bConnected)
+    if (Phase != ST_PLAY || Kind != KIND_DUEL || Kept.DuelOp == None || !Mgr.bConnected)
         return;
-    if (hit == DuelOp)
+    if (hit == Kept.DuelOp)
         who = 1;
     else if (hit == Mgr.Player)
         who = 2;
@@ -638,17 +647,17 @@ function PeerHit(out string parts[24])
     local Actor at;
     local int who;
 
-    if (DuelOp == None || Mgr.Puppet == None || !TakeToken())
+    if (Kept.DuelOp == None || Mgr.Puppet == None || !TakeToken())
         return;
     c = SpellClass(int(parts[4]));
     v.X = Mgr.PeerFloat(parts[5], 1000000);
     v.Y = Mgr.PeerFloat(parts[6], 1000000);
     v.Z = Mgr.PeerFloat(parts[7], 1000000);
     who = int(parts[8]);
-    if (c == None || VSize(v - DuelOp.StartLocation) > OP_REACH)
+    if (c == None || VSize(v - Kept.DuelOp.StartLocation) > OP_REACH)
         return;
     if (who == 1)
-        at = DuelOp;
+        at = Kept.DuelOp;
     else if (who == 2)
         at = Mgr.Puppet;
     else
@@ -664,9 +673,9 @@ function PeerHit(out string parts[24])
     s.SetLocation(v);
     s.SpellCharge = FClamp(Mgr.PeerFloat(parts[9], 10), 0, 5);
     if (who == 1)
-        s.SpellWand = WatchWand;
+        s.SpellWand = Kept.WatchWand;
     else
-        s.SpellWand = baseWand(DuelOp.Weapon);
+        s.SpellWand = baseWand(Kept.DuelOp.Weapon);
     s.CreateHitEffects(at, v);
     s.Destroy();
 }
@@ -697,15 +706,15 @@ function FreezeDuel()
 {
     local baseWand hw;
 
-    if (DuelOp == None)
+    if (Kept.DuelOp == None)
         return;
-    DuelOp.TurnOffSpellCursor();
-    DuelOp.GotoState('');
-    if (DuelOp.DuellistAnimChannel != None)
-        DuelOp.DuellistAnimChannel.GotoState('');
-    DuelOp.Disable('Tick');
-    DuelOp.Velocity = vect(0,0,0);
-    DuelOp.Acceleration = vect(0,0,0);
+    Kept.DuelOp.TurnOffSpellCursor();
+    Kept.DuelOp.GotoState('');
+    if (Kept.DuelOp.DuellistAnimChannel != None)
+        Kept.DuelOp.DuellistAnimChannel.GotoState('');
+    Kept.DuelOp.Disable('Tick');
+    Kept.DuelOp.Velocity = vect(0,0,0);
+    Kept.DuelOp.Acceleration = vect(0,0,0);
     if (!Mgr.Player.bDuelIsOver)
     {
         Mgr.Player.bDuelIsOver = true;
@@ -718,9 +727,13 @@ function FreezeDuel()
         hw.StopGlowingWand();
         hw.bHidden = true;
     }
-    bOldCollide = Mgr.Player.bCollideActors;
-    bOldBlockActors = Mgr.Player.bBlockActors;
-    bOldBlockPlayers = Mgr.Player.bBlockPlayers;
+    if (!bFrozen)
+    {
+        bOldCollide = Mgr.Player.bCollideActors;
+        bOldBlockActors = Mgr.Player.bBlockActors;
+        bOldBlockPlayers = Mgr.Player.bBlockPlayers;
+    }
+    bFrozen = true;
     Mgr.Player.SetCollision(false, false, false);
 }
 
@@ -728,12 +741,14 @@ function UnfreezeDuel()
 {
     local baseWand w, hw;
 
-    if (DuelOp == None || Mgr.Player == None)
+    if (Mgr.Player == None)
         return;
     if (bOverSet)
         Mgr.Player.bDuelIsOver = false;
     bOverSet = false;
-    Mgr.Player.SetCollision(bOldCollide, bOldBlockActors, bOldBlockPlayers);
+    if (bFrozen)
+        Mgr.Player.SetCollision(bOldCollide, bOldBlockActors, bOldBlockPlayers);
+    bFrozen = false;
     if (OwnSel >= 0)
         Mgr.Player.CurrentDuelSpell = OwnSel;
     hw = baseWand(Mgr.Player.Weapon);
@@ -746,20 +761,22 @@ function UnfreezeDuel()
     OwnSel = -1;
     ShowSelection(Mgr.Player.CurrentDuelSpell + 1);
     ShownSel = 0;
-    w = baseWand(DuelOp.Weapon);
+    if (Kept.DuelOp == None)
+        return;
+    w = baseWand(Kept.DuelOp.Weapon);
     if (w != None && w.fxChargeParticles != None && w.fxChargeParticles.bEmit)
         w.StopChargingSpell();
-    DuelOp.Enable('Tick');
-    if (DuelOp.DuellistAnimChannel != None)
+    Kept.DuelOp.Enable('Tick');
+    if (Kept.DuelOp.DuellistAnimChannel != None)
     {
-        DuelOp.DuellistAnimType = AT_Replace;
-        DuelOp.DuellistAnimChannel.GotoState('stateIdle');
+        Kept.DuelOp.DuellistAnimType = AT_Replace;
+        Kept.DuelOp.DuellistAnimChannel.GotoState('stateIdle');
     }
     // the partner left: the duel is ours now
     if (Phase == ST_PLAY && !Mgr.Player.bDuelIsOver)
     {
-        DuelOp.StartCharging();
-        DuelOp.GotoState('statePatrol');
+        Kept.DuelOp.StartCharging();
+        Kept.DuelOp.GotoState('statePatrol');
     }
 }
 
@@ -770,37 +787,37 @@ function ReplayOpponent(float dt)
     local rotator r;
     local cAnimChannel ch;
 
-    if (!bPoseSeen || DuelOp == None)
+    if (!bPoseSeen || Kept.DuelOp == None)
         return;
-    if (VSize(OpLoc - DuelOp.Location) > 300)
-        DuelOp.SetLocation(OpLoc);
+    if (VSize(OpLoc - Kept.DuelOp.Location) > 300)
+        Kept.DuelOp.SetLocation(OpLoc);
     else
-        DuelOp.SetLocation(DuelOp.Location + (OpLoc - DuelOp.Location) * FClamp(dt * 10.0, 0.0, 1.0));
-    r = DuelOp.Rotation;
+        Kept.DuelOp.SetLocation(Kept.DuelOp.Location + (OpLoc - Kept.DuelOp.Location) * FClamp(dt * 10.0, 0.0, 1.0));
+    r = Kept.DuelOp.Rotation;
     r.Yaw = OpYaw;
-    DuelOp.SetRotation(r);
-    DuelOp.Velocity = vect(0,0,0);
-    DuelOp.Acceleration = vect(0,0,0);
-    DuelOp.Health = OpHealth;
-    if (OpAnim != '' && DuelOp.AnimSequence != OpAnim)
-        DuelOp.LoopAnim(OpAnim, 1.0, 0.15);
+    Kept.DuelOp.SetRotation(r);
+    Kept.DuelOp.Velocity = vect(0,0,0);
+    Kept.DuelOp.Acceleration = vect(0,0,0);
+    Kept.DuelOp.Health = OpHealth;
+    if (OpAnim != '' && Kept.DuelOp.AnimSequence != OpAnim)
+        Kept.DuelOp.LoopAnim(OpAnim, 1.0, 0.15);
     // the upper body (casting, charging, hit), as its own channel does it
     // in the player's game - without its logic, which would cast spells
-    ch = DuelOp.DuellistAnimChannel;
+    ch = Kept.DuelOp.DuellistAnimChannel;
     if (ch != None)
     {
         if (OpChanAnim != '' && ch.AnimSequence != OpChanAnim)
         {
-            DuelOp.DuellistAnimType = AT_Combine;
+            Kept.DuelOp.DuellistAnimType = AT_Combine;
             ch.PlayAnim(OpChanAnim, 1.0, 0.2);
         }
-        else if (OpChanAnim == '' && DuelOp.DuellistAnimType != AT_Replace)
+        else if (OpChanAnim == '' && Kept.DuelOp.DuellistAnimType != AT_Replace)
         {
-            DuelOp.DuellistAnimType = AT_Replace;
-            DuelOp.PlayIdle();
+            Kept.DuelOp.DuellistAnimType = AT_Replace;
+            Kept.DuelOp.PlayIdle();
         }
     }
-    w = baseWand(DuelOp.Weapon);
+    w = baseWand(Kept.DuelOp.Weapon);
     if (w == None)
         return;
     if (OpCharge >= 0)
@@ -840,35 +857,35 @@ function PartnerGlow()
     local vector loc;
 
     hw = baseWand(Mgr.Player.Weapon);
-    if (HChargeFX != None && HGlowSpell != HSpell)
+    if (Kept.HChargeFX != None && HGlowSpell != HSpell)
     {
-        HChargeFX.Destroy();
-        HChargeFX = None;
+        Kept.HChargeFX.Destroy();
+        Kept.HChargeFX = None;
     }
     if (HCharge < 0 || HSpell == 0 || hw == None || Mgr.Puppet == None || Mgr.Puppet.bHidden)
     {
-        if (HChargeFX != None)
-            HChargeFX.Destroy();
-        HChargeFX = None;
+        if (Kept.HChargeFX != None)
+            Kept.HChargeFX.Destroy();
+        Kept.HChargeFX = None;
         return;
     }
     if (Mgr.Puppet.Weapon != None)
         loc = Mgr.Puppet.WeaponLoc - (vect(0,0,20) >> Mgr.Puppet.WeaponRot);
     else
         loc = Mgr.Puppet.Location + vector(Mgr.Puppet.Rotation) * 20 + vect(0,0,25);
-    if (HChargeFX == None)
+    if (Kept.HChargeFX == None)
     {
         c = hw.GetChargeParticleClass(SpellClass(HSpell));
         if (c == None)
             return;
-        HChargeFX = Mgr.Spawn(c, , , loc);
-        if (HChargeFX == None)
+        Kept.HChargeFX = Mgr.Spawn(c, , , loc);
+        if (Kept.HChargeFX == None)
             return;
-        HChargeFX.EnableEmission(True);
+        Kept.HChargeFX.EnableEmission(True);
         HGlowSpell = HSpell;
     }
-    HChargeFX.SetLocation(loc);
-    hw.ScaleParticles(HChargeFX, hw.GetChargeParticleFXScale(HCharge));
+    Kept.HChargeFX.SetLocation(loc);
+    hw.ScaleParticles(Kept.HChargeFX, hw.GetChargeParticleFXScale(HCharge));
 }
 
 function EndWatchView()
@@ -880,21 +897,21 @@ function EndWatchView()
         QW.Unfreeze();
     if (FW != None)
         FW.Unfreeze();
-    if (HChargeFX != None)
-        HChargeFX.Destroy();
-    HChargeFX = None;
-    if (WatchWand != None)
-        WatchWand.Destroy();
-    WatchWand = None;
+    if (Kept.HChargeFX != None)
+        Kept.HChargeFX.Destroy();
+    Kept.HChargeFX = None;
+    if (Kept.WatchWand != None)
+        Kept.WatchWand.Destroy();
+    Kept.WatchWand = None;
     if (Mgr.Player != None)
     {
         Mgr.Player.bHidden = false;
-        if (WatchCam != None && Mgr.Player.ViewTarget == WatchCam)
+        if (Kept.WatchCam != None && Mgr.Player.ViewTarget == Kept.WatchCam)
             Mgr.Player.ViewTarget = Mgr.Player.Cam;
     }
-    if (WatchCam != None)
-        WatchCam.Destroy();
-    WatchCam = None;
+    if (Kept.WatchCam != None)
+        Kept.WatchCam.Destroy();
+    Kept.WatchCam = None;
 }
 
 // The duel spells by number (0 = none).
@@ -942,11 +959,11 @@ function SendPose()
             $"|"$h.Cam.Rotation.Pitch$"|"$h.Cam.Rotation.Yaw;
     else
         cam = "||||";
-    Mgr.SendPeer("MOP|"$MatchMap$"|"$int(DuelOp.Location.X)$"|"$int(DuelOp.Location.Y)$"|"$int(DuelOp.Location.Z)
-        $"|"$DuelOp.Rotation.Yaw$"|"$DuelOp.AnimSequence
-        $"|"$Charge(baseWand(DuelOp.Weapon))$"|"$SpellIdx(DuelOp.CurrentSpellClass)$"|"$DuelOp.Health
+    Mgr.SendPeer("MOP|"$MatchMap$"|"$int(Kept.DuelOp.Location.X)$"|"$int(Kept.DuelOp.Location.Y)$"|"$int(Kept.DuelOp.Location.Z)
+        $"|"$Kept.DuelOp.Rotation.Yaw$"|"$Kept.DuelOp.AnimSequence
+        $"|"$Charge(baseWand(Kept.DuelOp.Weapon))$"|"$SpellIdx(Kept.DuelOp.CurrentSpellClass)$"|"$Kept.DuelOp.Health
         $"|"$Charge(baseWand(h.Weapon))$"|"$SpellIdx(h.DuelSpells[Clamp(h.CurrentDuelSpell, 0, 2)])
-        $"|"$ChanAnim(DuelOp.DuellistAnimChannel)$"|"$cam);
+        $"|"$ChanAnim(Kept.DuelOp.DuellistAnimChannel)$"|"$cam);
 }
 
 // The opponent's upper body animation, "None" while its channel rests.
@@ -962,9 +979,9 @@ function SpellReflected(baseSpell s, Actor by)
 {
     local int i, who;
 
-    if (Phase != ST_PLAY || Kind != KIND_DUEL || DuelOp == None || !Mgr.bConnected)
+    if (Phase != ST_PLAY || Kind != KIND_DUEL || Kept.DuelOp == None || !Mgr.bConnected)
         return;
-    if (by == DuelOp)
+    if (by == Kept.DuelOp)
         who = 1;
     else if (by == Mgr.Player)
         who = 2;
@@ -999,13 +1016,13 @@ function OtherSpell(baseSpell s, Actor by)
 
     // the partner's spell, which we watch: it flies at the opponent as in
     // the partner's game (it would leave in the direction of the wand)
-    if (Watching() && Kind == KIND_DUEL && DuelOp != None && Mgr.Puppet != None && by == Mgr.Puppet
-        && s.TargetActor == DuelOp && !s.IsA('spellDuelExpelliarmus'))
+    if (Watching() && Kind == KIND_DUEL && Kept.DuelOp != None && Mgr.Puppet != None && by == Mgr.Puppet
+        && s.TargetActor == Kept.DuelOp && !s.IsA('spellDuelExpelliarmus'))
     {
         s.SetSpellDirection(s.GetTargetHitLocation() - s.Location);
         return;
     }
-    if (Phase != ST_PLAY || Kind != KIND_DUEL || DuelOp == None || by != DuelOp || !Mgr.bConnected)
+    if (Phase != ST_PLAY || Kind != KIND_DUEL || Kept.DuelOp == None || by != Kept.DuelOp || !Mgr.bConnected)
         return;
     i = SpellIdx(s.Class);
     if (i == 0)
@@ -1025,7 +1042,7 @@ function PlayTick()
     {
         if (!Mgr.Player.bDuelIsOver)
         {
-            if (DuelOp != None && Mgr.Level.TimeSeconds - PoseAt >= POSE_EVERY)
+            if (Kept.DuelOp != None && Mgr.Level.TimeSeconds - PoseAt >= POSE_EVERY)
                 SendPose();
             return;
         }
@@ -1038,7 +1055,7 @@ function PlayTick()
             return;
         bWon = k != 2;
         Mgr.LogMsg("match: duel over, won="$bWon$" (outcome "$k$")");
-        Mgr.SendPeer("MRESULT|"$MatchMap$"|duel|"$B(bWon));
+        SendResult("MRESULT|"$MatchMap$"|duel|"$B(bWon));
         Phase = ST_DONE;
         return;
     }
@@ -1065,6 +1082,7 @@ function PlayTick()
             if (QW == None)
             {
                 QW = new class'CoopExtQuidWatch';
+                QW.Kept = Kept;
                 QW.Init(Mgr, MatchMap);
             }
             QW.PlayerTick();
@@ -1080,9 +1098,23 @@ function PlayTick()
         return;
     bWon = d.IsInState('GameWon');
     Mgr.LogMsg("match: quidditch over, won="$bWon$" "$d.GryffScore$":"$d.OpponentScore);
-    Mgr.SendPeer("MRESULT|"$MatchMap$"|quid|"$B(bWon)$"|"$d.GryffScore$"|"$d.OpponentScore
+    SendResult("MRESULT|"$MatchMap$"|quid|"$B(bWon)$"|"$d.GryffScore$"|"$d.OpponentScore
         $"|"$B(d.bHarryDied)$"|"$B(d.bInTrench));
     Phase = ST_DONE;
+}
+
+function SendResult(string s)
+{
+    Result = s;
+    Mgr.SendPeer(s);
+}
+
+// The connection started over: the watching partner needs the result again
+// (whoever does not watch any more ignores it).
+function LinkReset()
+{
+    if (Result != "")
+        Mgr.SendPeer(Result);
 }
 
 // 1 = the win cutscene started, 2 = the loss cutscene, 0 = none yet.
@@ -1092,16 +1124,14 @@ function int DuelOutcome()
     local CutScene c;
     local CoopExtCutscene cs;
 
-    if (DuelOp == None)
-        return 0;
     cs = CoopExtMain(Mgr.Ext).Cut;
     foreach Mgr.AllActors(class'CutScene', c)
     {
-        if (!c.bPlaying && c != cs.PendingCut && c != cs.BarrierCut)
+        if (!c.bPlaying && c != cs.Kept.PendingCut && c != cs.Kept.BarrierCut)
             continue;
-        if (c.Tag == DuelOp.WonEventName)
+        if (c.Tag == WonName && WonName != '')
             return 1;
-        if (c.Tag == DuelOp.LostEventName)
+        if (c.Tag == LostName && LostName != '')
             return 2;
     }
     return 0;
@@ -1161,7 +1191,7 @@ function bool PeerMessage(out string parts[24], int n)
         if (Watching() && Kind == KIND_QUID && parts[3] == MatchMap && QW != None)
         {
             if (parts[2] == "MQH" && n >= 23)
-                QW.PeerHarry(parts, WatchCam);
+                QW.PeerHarry(parts, Kept.WatchCam);
             else if (parts[2] == "MQA" && n >= 5)
                 QW.PeerAI(parts, n);
             else if (parts[2] == "MQS" && n >= 16)
@@ -1174,7 +1204,7 @@ function bool PeerMessage(out string parts[24], int n)
         if (Watching() && Kind == KIND_FLY && parts[3] == MatchMap && FW != None)
         {
             if (parts[2] == "MFH" && n >= 22)
-                FW.PeerCar(parts, WatchCam);
+                FW.PeerCar(parts, Kept.WatchCam);
             else if (parts[2] == "MFS" && n >= 8)
                 FW.PeerHud(parts);
         }
@@ -1223,36 +1253,36 @@ function PeerPose(out string parts[24])
 {
     local vector v;
 
-    if (DuelOp == None)
+    if (Kept.DuelOp == None)
         return;
     v.X = Mgr.PeerFloat(parts[4], 1000000);
     v.Y = Mgr.PeerFloat(parts[5], 1000000);
     v.Z = Mgr.PeerFloat(parts[6], 1000000);
-    if (VSize(v - DuelOp.StartLocation) > OP_REACH)
+    if (VSize(v - Kept.DuelOp.StartLocation) > OP_REACH)
         return;
     OpLoc = v;
     OpYaw = int(parts[7]) & 65535;
     OpAnim = Mgr.PeerAnim(parts[8]);
     OpCharge = FClamp(Mgr.PeerFloat(parts[9], 2), -1, 1);
     OpSpell = Clamp(int(parts[10]), 0, 3);
-    OpHealth = Clamp(int(parts[11]), 1, Max(1, DuelOp.nMaxHealth));
+    OpHealth = Clamp(int(parts[11]), 1, Max(1, Kept.DuelOp.nMaxHealth));
     HCharge = FClamp(Mgr.PeerFloat(parts[12], 2), -1, 1);
     HSpell = Clamp(int(parts[13]), 0, 3);
     OpChanAnim = Mgr.PeerAnim(parts[14]);
     bPoseSeen = true;
     // the partner's camera, near the arena only
-    if (parts[15] != "" && WatchCam != None)
+    if (parts[15] != "" && Kept.WatchCam != None)
     {
         v.X = Mgr.PeerFloat(parts[15], 1000000);
         v.Y = Mgr.PeerFloat(parts[16], 1000000);
         v.Z = Mgr.PeerFloat(parts[17], 1000000);
-        if (VSize(v - DuelOp.StartLocation) <= OP_REACH * 2)
+        if (VSize(v - Kept.DuelOp.StartLocation) <= OP_REACH * 2)
         {
-            WatchCam.FixLoc = v;
-            WatchCam.FixRot.Pitch = int(parts[18]) & 65535;
-            WatchCam.FixRot.Yaw = int(parts[19]) & 65535;
-            WatchCam.FixRot.Roll = 0;
-            WatchCam.bFixed = true;
+            Kept.WatchCam.FixLoc = v;
+            Kept.WatchCam.FixRot.Pitch = int(parts[18]) & 65535;
+            Kept.WatchCam.FixRot.Yaw = int(parts[19]) & 65535;
+            Kept.WatchCam.FixRot.Roll = 0;
+            Kept.WatchCam.bFixed = true;
         }
     }
 }
@@ -1267,21 +1297,21 @@ function PeerSpell(out string parts[24])
     local vector v;
     local rotator r;
 
-    if (DuelOp == None || Mgr.Puppet == None || !TakeToken())
+    if (Kept.DuelOp == None || Mgr.Puppet == None || !TakeToken())
         return;
     c = SpellClass(int(parts[4]));
     v.X = Mgr.PeerFloat(parts[5], 1000000);
     v.Y = Mgr.PeerFloat(parts[6], 1000000);
     v.Z = Mgr.PeerFloat(parts[7], 1000000);
-    if (c == None || VSize(v - DuelOp.Location) > SPELL_NEAR)
+    if (c == None || VSize(v - Kept.DuelOp.Location) > SPELL_NEAR)
         return;
     r.Pitch = int(parts[8]) & 65535;
     r.Yaw = int(parts[9]) & 65535;
-    s = Mgr.Spawn(c, DuelOp, , v, r);
+    s = Mgr.Spawn(c, Kept.DuelOp, , v, r);
     if (s == None)
         return;
-    s.Instigator = DuelOp;
-    s.InitSpell(DuelOp, Mgr.Puppet, vect(0,0,0), FClamp(Mgr.PeerFloat(parts[10], 10), 0, 5), baseWand(DuelOp.Weapon));
+    s.Instigator = Kept.DuelOp;
+    s.InitSpell(Kept.DuelOp, Mgr.Puppet, vect(0,0,0), FClamp(Mgr.PeerFloat(parts[10], 10), 0, 5), baseWand(Kept.DuelOp.Weapon));
 }
 
 // At most 8 shown spells a second.
@@ -1306,32 +1336,32 @@ function PeerReflect(out string parts[24])
     local int who;
     local baseWand w;
 
-    if (DuelOp == None || Mgr.Puppet == None || !TakeToken())
+    if (Kept.DuelOp == None || Mgr.Puppet == None || !TakeToken())
         return;
     c = SpellClass(int(parts[4]));
     v.X = Mgr.PeerFloat(parts[5], 1000000);
     v.Y = Mgr.PeerFloat(parts[6], 1000000);
     v.Z = Mgr.PeerFloat(parts[7], 1000000);
     who = int(parts[8]);
-    if (c == None || VSize(v - DuelOp.StartLocation) > OP_REACH)
+    if (c == None || VSize(v - Kept.DuelOp.StartLocation) > OP_REACH)
         return;
     if (who == 1)
     {
-        by = DuelOp;
+        by = Kept.DuelOp;
         at = Mgr.Puppet;
     }
     else if (who == 2)
     {
         by = Mgr.Puppet;
-        at = DuelOp;
+        at = Kept.DuelOp;
     }
     else
         return;
     best = NearestSpell(c, v);
     if (best != None)
         best.Destroy();
-    if (who == 1 && baseWand(DuelOp.Weapon) != None)
-        baseWand(DuelOp.Weapon).FlashChargeParticles(class'Exep_Shield');
+    if (who == 1 && baseWand(Kept.DuelOp.Weapon) != None)
+        baseWand(Kept.DuelOp.Weapon).FlashChargeParticles(class'Exep_Shield');
     else
         Mgr.Spawn(class'Exep_Shield', , , Mgr.Puppet.Location + vector(Mgr.Puppet.Rotation) * 20 + vect(0,0,25));
     s = Mgr.Spawn(c, by, , v, rotator(at.Location - v));
@@ -1339,9 +1369,9 @@ function PeerReflect(out string parts[24])
         return;
     s.Instigator = Pawn(by);
     if (who == 1)
-        w = baseWand(DuelOp.Weapon);
+        w = baseWand(Kept.DuelOp.Weapon);
     else
-        w = WatchWand;
+        w = Kept.WatchWand;
     s.InitSpell(by, at, vect(0,0,0), FClamp(Mgr.PeerFloat(parts[9], 10), 0, 5), w);
     s.Speed = FClamp(Mgr.PeerFloat(parts[10], 100000), 100, 1000);
 }
@@ -1391,12 +1421,10 @@ function ApplyResult(out string parts[24], int n)
     bWon = parts[5] == "1";
     if (parts[4] == "duel" && Kind == KIND_DUEL)
     {
-        du = DuelOp;
-        if (du == None)
-            return;
+        du = Kept.DuelOp;
         // our duel moves on again, then ends as in the player's game
         EndWatchView();
-        if (Mgr.Player.bDuelIsOver)
+        if (du == None || Mgr.Player.bDuelIsOver)
             return;
         Phase = ST_DONE;
         Mgr.LogMsg("match: partner's duel over, won="$bWon);

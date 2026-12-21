@@ -14,12 +14,18 @@ var CoopExtMenu Menu;
 var CoopExtSkip Skip;
 var CoopExtRevive Revive;
 var CoopExtCutscene Cut;
+var CoopKeep Keep;
 var CoopExtSave Save;
 var CoopExtRejoin Rejoin;
 var CoopExtLoadVote LoadVote;
 var CoopExtMatch Match;
 var CoopExtWorld World;
 var CoopExtFoes Foes;
+var CoopExtHazards Hazards;
+var CoopExtShots Shots;
+var CoopExtGoodies Goodies;
+var CoopExtCheck Check;
+var CoopExtPlayTest PlayTest;
 
 function string Describe()
 {
@@ -96,6 +102,12 @@ function float VoicePitch(string id)
 function Init(CoopManager m)
 {
     Super.Init(m);
+    // one from a loaded save
+    foreach m.DynamicActors(class'CoopKeep', Keep)
+        Keep.Destroy();
+    Keep = m.Spawn(class'CoopKeep');
+    if (Keep == None)
+        m.LogMsg("ERROR: CoopKeep could not be made, this level is not synced");
     Unstuck = new class'CoopExtUnstuck';
     Unstuck.Init(m);
     Menu = new class'CoopExtMenu';
@@ -105,6 +117,7 @@ function Init(CoopManager m)
     Revive = new class'CoopExtRevive';
     Revive.Init(m);
     Cut = new class'CoopExtCutscene';
+    Cut.Kept = Keep;
     Cut.Init(m);
     Save = new class'CoopExtSave';
     Save.Init(m, Cut);
@@ -115,13 +128,33 @@ function Init(CoopManager m)
     LoadVote.Init(m);
     Menu.LoadVote = LoadVote;
     Match = new class'CoopExtMatch';
+    Match.Kept = Keep;
     Match.Init(m);
     Menu.Match = Match;
     Rejoin.Match = Match;
     World = new class'CoopExtWorld';
+    World.Kept = Keep;
     World.Init(m, Match);
     Foes = new class'CoopExtFoes';
+    Foes.Kept = Keep;
     Foes.Init(m, Match);
+    Hazards = new class'CoopExtHazards';
+    Hazards.Init(m);
+    Shots = new class'CoopExtShots';
+    Shots.Kept = Keep;
+    Shots.Init(m, Foes);
+    Goodies = new class'CoopExtGoodies';
+    Goodies.Kept = Keep;
+    Goodies.Init(m, Foes);
+    Check = new class'CoopExtCheck';
+    Check.Kept = Keep;
+    Check.Init(m);
+    PlayTest = new class'CoopExtPlayTest';
+    PlayTest.Kept = Keep;
+    PlayTest.Mgr = m;
+    PlayTest.Foes = Foes;
+    PlayTest.Goodies = Goodies;
+    PlayTest.Check = Check;
 }
 
 function Tick(float dt)
@@ -135,6 +168,10 @@ function Tick(float dt)
     Match.Tick(dt);
     World.Tick(dt);
     Foes.Tick(dt);
+    Shots.Tick(dt);
+    Goodies.Tick(dt);
+    Check.Tick(dt);
+    PlayTest.Tick(dt);
 }
 
 function PausedTick(float dt)
@@ -155,13 +192,25 @@ function LevelReset()
     Match.LevelReset();
     World.LevelReset();
     Foes.LevelReset();
+    Check.LevelReset();
+}
+
+function LinkReset()
+{
+    Skip.LinkReset();
+    Revive.LinkReset();
+    Match.LinkReset();
+    World.LinkReset();
+    Foes.LinkReset();
 }
 
 function bool PeerMessage(out string parts[24], int n)
 {
     return Rejoin.PeerMessage(parts, n) || Unstuck.PeerMessage(parts, n) || Skip.PeerMessage(parts, n) || Revive.PeerMessage(parts, n)
         || Cut.PeerMessage(parts, n) || Save.PeerMessage(parts, n) || LoadVote.PeerMessage(parts, n)
-        || Match.PeerMessage(parts, n) || World.PeerMessage(parts, n) || Foes.PeerMessage(parts, n);
+        || Match.PeerMessage(parts, n) || World.PeerMessage(parts, n) || Foes.PeerMessage(parts, n)
+        || Hazards.PeerMessage(parts, n) || Shots.PeerMessage(parts, n)
+        || Goodies.PeerMessage(parts, n) || Check.PeerMessage(parts, n);
 }
 
 function bool BlockSpells()
@@ -192,6 +241,21 @@ function SpellHit(baseSpell s, Actor hit, vector loc)
 function bool ShowOnlySpell(baseSpell s)
 {
     return Match.ShowOnlySpell(s);
+}
+
+function bool HitShownOnly(Actor a)
+{
+    return Foes.ShownOnly(a);
+}
+
+function bool OwnPickup(HProp p)
+{
+    return Goodies.OwnPickup(p);
+}
+
+function bool SharedPickup(HProp p)
+{
+    return Goodies.Shared(p);
 }
 
 function SpellAimed(baseSpell s)
@@ -280,7 +344,7 @@ function bool HoldCutscene(CutScene c)
 
 function bool CutsceneHeld()
 {
-    return Cut.PendingCut != None || Cut.BarrierCut != None;
+    return Cut.Kept.PendingCut != None || Cut.Kept.BarrierCut != None;
 }
 
 function WakeForCapture()

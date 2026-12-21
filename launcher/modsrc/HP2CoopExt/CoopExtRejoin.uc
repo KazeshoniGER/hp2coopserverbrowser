@@ -91,6 +91,9 @@ function Init(CoopManager m)
     AloneTipText = Mgr.Text("AloneTipText");
     MsgAlone = Mgr.Text("MsgPlayingAlone");
     MsgReload = Mgr.Text("MsgRejoinReload");
+    // until the partner's greeting is here
+    if (Mgr.RemoteName == "")
+        Mgr.RemoteName = PartnerName();
 }
 
 function LevelReset()
@@ -103,7 +106,7 @@ function LevelReset()
 
 function Tick(float dt)
 {
-    if (Mgr.bConnected && Mgr.RemoteName != "")
+    if (Mgr.bConnected && Mgr.bHelloDone && Mgr.RemoteName != "")
     {
         if (default.LastName != Mgr.RemoteName)
         {
@@ -139,10 +142,10 @@ function Tick(float dt)
             Mgr.SendPeer("RJALIVE");
         }
     }
-    if (Mgr.RecvCount != LastRecv)
+    if (Mgr.HeardCount != LastRecv)
     {
         // data from the partner
-        LastRecv = Mgr.RecvCount;
+        LastRecv = Mgr.HeardCount;
         // the first contact since our game started (new game or rejoin),
         // or back after a drop-out: "connected with ..." once, on both sides
         if ((bWasLost || (!default.bWasConnected && Mgr.bSessionActive))
@@ -255,6 +258,8 @@ function bool PeerMessage(out string parts[24], int n)
         // from our own launcher: the partner is gone for good
         if (n >= 4 && parts[3] == "GONE")
         {
+            if (default.bLeft)
+                return true;   // the launcher repeats it
             default.bLeft = true;
             Keep();
             bRejoinPending = false;
@@ -268,8 +273,11 @@ function bool PeerMessage(out string parts[24], int n)
     }
     if (parts[2] == "BYE")
     {
-        default.bLeft = true;
-        Keep();
+        if (!default.bLeft)
+        {
+            default.bLeft = true;
+            Keep();
+        }
         bRejoinPending = false;
         return true;
     }
@@ -383,9 +391,9 @@ function PlaceBesidePartner(string sx, string sy, string sz, string syaw)
     // that is in another world)
     if (!bReloadAcked)
         return;
-    L.X = float(sx);
-    L.Y = float(sy);
-    L.Z = float(sz);
+    L.X = class'CoopManager'.static.PeerFloat(sx, 1000000);
+    L.Y = class'CoopManager'.static.PeerFloat(sy, 1000000);
+    L.Z = class'CoopManager'.static.PeerFloat(sz, 1000000);
     R.Yaw = int(syaw) & 65535;
     Mgr.bRejoinPlace = false;
     Mgr.SaveConfig();
@@ -504,7 +512,7 @@ function string HintText()
 
 function string PartnerName()
 {
-    if (default.LastName == "")
+    if (StartPartner != "")
         return class'CoopManager'.static.CleanName(StartPartner);
     return default.LastName;
 }

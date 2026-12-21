@@ -134,8 +134,8 @@ func writeCoopIni(path string, c coopIni) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	content := fmt.Sprintf("[HGame.CoopManager]\r\nLastHost=%s\r\nLastPort=%d\r\nPlayerName=%s\r\nbSessionActive=%s\r\nbWasHost=%s\r\nbShowDebug=False\r\nCharacter=%s\r\nRemoteCharacter=%s\r\nStartGState=%s\r\nStartSpells=%s\r\nbLoopbackOnly=True\r\nbAllowRevive=%s\r\nFollowMaps=%s\r\n[HP2CoopExt.CoopExtRejoin]\r\nStartPartner=%s\r\n[HP2CoopExt.CoopExtHud]\r\nNativeFont=%s\r\n",
-		c.Host, c.Port, c.PlayerName, boolStr(!c.Solo), boolStr(c.WasHost), c.Character, c.PeerCharacter, c.StartGState, c.StartSpells, boolStr(!c.NoRevive), c.FollowMaps, cleanName(c.PeerName, 20), nativeFont[c.Lang])
+	content := fmt.Sprintf("[HGame.CoopManager]\r\nLastHost=%s\r\nLastPort=%d\r\nPlayerName=%s\r\nbSessionActive=%s\r\nbWasHost=%s\r\nbShowDebug=False\r\nCharacter=%s\r\nRemoteCharacter=%s\r\nStartGState=%s\r\nStartSpells=%s\r\nbLoopbackOnly=True\r\nbAllowRevive=%s\r\nFollowMaps=%s\r\n[HP2CoopExt.CoopExtRejoin]\r\nStartPartner=%s\r\n[HP2CoopExt.CoopExtHud]\r\nNativeFont=%s\r\n[HP2CoopExt.CoopExtCheck]\r\nbOn=%s\r\nSlowFps=%d\r\nbBreakLink=%s\r\n[HP2CoopExt.CoopExtPlayTest]\r\nbOn=%s\r\n",
+		c.Host, c.Port, c.PlayerName, boolStr(!c.Solo), boolStr(c.WasHost), c.Character, c.PeerCharacter, c.StartGState, c.StartSpells, boolStr(!c.NoRevive), c.FollowMaps, cleanName(c.PeerName, 20), nativeFont[c.Lang], boolStr(syncCheck), slowFPS, boolStr(breakLink), boolStr(playTest))
 	return writeGameFile(path, content)
 }
 

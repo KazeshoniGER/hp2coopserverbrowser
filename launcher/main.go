@@ -28,7 +28,21 @@ func main() {
 	relVer := flag.String("release-version", "", "maintainer: version of the signed exe (x.y.z)")
 	outFile := flag.String("out", "latest.json", "maintainer: where latest.json goes")
 	updatedFrom := flag.String("updated-from", "", "set by the updater: the version this launcher replaced")
+	netFaultSpec := flag.String("net-fault", "", "test: make the connection bad: delay ms,jitter ms,loss percent")
+	flag.BoolVar(&syncCheck, "sync-check", false, "test: the games compare themselves and log what differs")
+	flag.IntVar(&slowFPS, "test-fps", 0, "test: slow our game down to about this many frames a second")
+	flag.BoolVar(&playTest, "test-play", false, "test: the game opens a chest, collects and fights by itself")
+	flag.BoolVar(&breakLink, "test-break", false, "test: the game starts its connection over, then falls silent")
 	flag.Parse()
+	if *netFaultSpec != "" {
+		f, err := parseNetFault(*netFaultSpec)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
+		testFault = f
+		syncCheck = true
+	}
 	updates.SetUpdatedFrom(*updatedFrom)
 
 	if *genKey != "" || *protectKey != "" || *signExe != "" {

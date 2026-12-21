@@ -27,16 +27,19 @@ type chapterStart struct {
 	Spells []string // spells learned before this chapter (names for AddToSpellBookByString)
 }
 
-// Spells for later chapters are an estimate; giving one too early is
-// harmless, missing one could block the way.
+// The spells of the lessons before the chapter, as the game teaches them
+// (the lesson cutscenes: Rictusempra 02060, Skurge 05040, Diffindo 08040,
+// Spongify 13040). A chapter that holds a lesson starts before it, so its
+// spell is not given: it stays locked until that lesson, as in the game.
+// Flipendo, Lumos and Alohomora every Harry knows from the start.
 var chapters = []chapterStart{
 	{"GState010", nil},
 	{"GState040", []string{"Rictusempra"}},
-	{"GState050", []string{"Rictusempra", "Skurge"}},
-	{"GState070", []string{"Rictusempra", "Skurge", "Diffindo"}},
-	{"GState100", []string{"Rictusempra", "Skurge", "Diffindo", "Spongify"}},
-	{"GState120", []string{"Rictusempra", "Skurge", "Diffindo", "Spongify"}},
-	{"GState130", []string{"Rictusempra", "Skurge", "Diffindo", "Spongify"}},
+	{"GState050", []string{"Rictusempra"}},
+	{"GState070", []string{"Rictusempra", "Skurge"}},
+	{"GState100", []string{"Rictusempra", "Skurge", "Diffindo"}},
+	{"GState120", []string{"Rictusempra", "Skurge", "Diffindo"}},
+	{"GState130", []string{"Rictusempra", "Skurge", "Diffindo"}},
 	{"GState150", []string{"Rictusempra", "Skurge", "Diffindo", "Spongify"}},
 	{"GState160", []string{"Rictusempra", "Skurge", "Diffindo", "Spongify"}},
 	{"GState170", []string{"Rictusempra", "Skurge", "Diffindo", "Spongify"}},

@@ -170,6 +170,10 @@ state stateCoopWaiting
     {
         Velocity = vect(0,0,0);
         Acceleration = vect(0,0,0);
+        // caught pulling up a ledge (the game moves him by the animation
+        // there): drop to the ground instead of gliding on
+        if (Physics != PHYS_Walking && Physics != PHYS_Falling && Physics != PHYS_Swimming)
+            SetPhysics(PHYS_Falling);
         LoopAnim(GetCurrIdleAnimName(), 1.0, 0.2);   // not keep running in place
     }
 

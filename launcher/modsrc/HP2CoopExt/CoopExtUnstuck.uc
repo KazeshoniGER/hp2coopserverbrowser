@@ -89,7 +89,7 @@ function bool PeerMessage(out string parts[24], int n)
     }
     else if (parts[2] == "UNSTUCK")
     {
-        if (n >= 5 && parts[4] == Mgr.MapName())
+        if (n >= 5 && parts[4] == Mgr.MapName() && Mgr.MayPeerSay())
         {
             if (parts[3] == "1")
                 Mgr.ShowMsg(MsgPartnerToYou, Mgr.RemoteName);
@@ -222,7 +222,7 @@ function bool OnlyWaitingForPartner()
     local CoopExtMain e;
 
     e = CoopExtMain(Mgr.Ext);
-    return e != None && e.Cut != None && e.Cut.PendingCut != None && e.Cut.BarrierCut == None;
+    return e != None && e.Cut != None && e.Cut.Kept.PendingCut != None && e.Cut.Kept.BarrierCut == None;
 }
 
 // From the ESC menu; done in the next frame the game runs.

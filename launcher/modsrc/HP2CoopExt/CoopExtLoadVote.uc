@@ -14,13 +14,17 @@ var CoopManager Mgr;
 
 const VOTE_TIME = 30;         // seconds the other player has to agree (wall clock: runs on in the menu)
 const VOTE_COOLDOWN = 10;     // between two votes of ours
+const FORCE_AFTER = 4;        // the guest sees the vote this long before the host can force it
+const FORCE_EVERY = 30;       // both games count this, so they never disagree
 const PEER_VOTE_EVERY = 5;    // the partner's votes, at most this often
 
+var config int LastForce;     // wall clock of the last forced load (kept across the load)
 var int MyVoteAt;             // wall clock of our open vote, 0 = none
 var int PeerVoteAt;           // wall clock of the partner's open vote, 0 = none
 var int CooldownUntil;
 var int PeerVoteGotAt;
 var bool bRequest;            // clicked in the menu: done when the game runs again
+var bool bForced;             // the host forces it: we load as soon as the limits allow
 var bool bGo;                 // both agreed: load when the game runs again
 var int ShownLeft;
 var string LoadButtonText, LoadTipText, MsgLoadMine, MsgLoadPartner, MsgLoadEnded, MsgLoadGo, MsgLoadBlocked;
@@ -47,6 +51,7 @@ function LevelReset()
     PeerVoteAt = 0;
     bRequest = false;
     bGo = false;
+    bForced = false;
     ShownLeft = 0;
 }
 
@@ -83,7 +88,8 @@ function int VoteLeft()
 // The host can force a load while the host's own vote is open.
 function bool CanForce()
 {
-    return Mgr.bIsHost && VoteOpen(MyVoteAt);
+    return Mgr.bIsHost && VoteOpen(MyVoteAt) && Mgr.WallPassed(MyVoteAt, FORCE_AFTER)
+        && Mgr.WallPassed(LastForce, FORCE_EVERY);
 }
 
 // Grey: on cooldown, or our vote is open already (nothing to click; the
@@ -122,6 +128,17 @@ function Tick(float dt)
 {
     local int left;
 
+    // too early only when the connection hung and both came at once: the
+    // host's game has loaded, so we wait, but never refuse
+    bForced = bForced && Mgr.bConnected;
+    if (bForced && Mgr.WallPassed(PeerVoteGotAt, FORCE_AFTER - 2) && Mgr.WallPassed(LastForce, FORCE_EVERY - 2))
+    {
+        bForced = false;
+        Forced();
+        Mgr.LogMsg("load vote: forced by "$Mgr.RemoteName$" (host)");
+        Mgr.ShowMsg(MsgLoadForced, Mgr.RemoteName);
+        bGo = true;
+    }
     if (bGo)
     {
         bGo = false;
@@ -173,6 +190,7 @@ function Vote()
     {
         Mgr.SendPeer("LOADFORCE|"$Mgr.MapName());
         Mgr.LogMsg("load vote: forced by us (host)");
+        Forced();
         Load();
         return;
     }
@@ -210,11 +228,7 @@ function bool PeerMessage(out string parts[24], int n)
     {
         // only from the host, and only while the host's vote is open here
         if (n >= 4 && !Mgr.bIsHost && parts[3] == Mgr.MapName() && VoteOpen(PeerVoteAt))
-        {
-            Mgr.LogMsg("load vote: forced by "$Mgr.RemoteName$" (host)");
-            Mgr.ShowMsg(MsgLoadForced, Mgr.RemoteName);
-            bGo = true;
-        }
+            bForced = true;
     }
     else if (parts[2] == "LOADGO")
     {
@@ -225,6 +239,13 @@ function bool PeerMessage(out string parts[24], int n)
     else
         return false;
     return true;
+}
+
+function Forced()
+{
+    LastForce = Mgr.WallSeconds();
+    default.LastForce = LastForce;
+    SaveConfig();
 }
 
 function Load()

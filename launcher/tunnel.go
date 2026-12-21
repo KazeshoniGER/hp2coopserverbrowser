@@ -14,8 +14,12 @@ import (
 // WebRTC data channel, so the games only ever talk to 127.0.0.1 and nobody
 // has to open ports or share an IP address.
 const (
-	hostGamePort    = 7777 // the host's game listens here (mod default)
-	clientProxyPort = 7780 // the joining game connects to 127.0.0.1:7780
+	// All four are fixed: game and launcher take packets from each other's
+	// port only, never from another program on this PC.
+	hostGamePort    = 7777 // the host's game (mod default)
+	guestGamePort   = 7778 // the joining game (CoopLink.GUEST_PORT)
+	hostProxyPort   = 7779 // the host's launcher (CoopLink.LAUNCHER_PORT)
+	clientProxyPort = 7780 // the guest's launcher; the joining game connects here
 )
 
 var defaultICE = []webrtc.ICEServer{
@@ -137,6 +141,20 @@ func (l *peerLink) attachCtl(dc *webrtc.DataChannel) {
 	})
 }
 
+// gamePacketOK: a partner's packet starts like one from game to game (so
+// never like a launcher message) and has no zero byte, which would end the
+// text early in the game. Another version's first line passes too: the game
+// then says that the versions differ.
+func gamePacketOK(p []byte) bool {
+	if bytes.IndexByte(p, 0) >= 0 {
+		return false
+	}
+	if bytes.HasPrefix(p, []byte(modProto)) {
+		return bytes.HasPrefix(p, headPrefix)
+	}
+	return bytes.HasPrefix(p, []byte("HPCOOP|"))
+}
+
 func (l *peerLink) attachGame(dc *webrtc.DataChannel) {
 	if dc.Label() != "game" || l.game != nil {
 		return
@@ -147,8 +165,7 @@ func (l *peerLink) attachGame(dc *webrtc.DataChannel) {
 		if m.IsString || len(m.Data) == 0 || len(m.Data) > maxGamePacket || !l.gameLimit.allow() {
 			return
 		}
-		// messages between a game and its launcher never come from the partner
-		if bytes.HasPrefix(m.Data, launcherPrefix) {
+		if !gamePacketOK(m.Data) {
 			return
 		}
 		l.mu.Lock()
@@ -290,7 +307,7 @@ func (l *peerLink) Up() bool {
 
 func (l *peerLink) sendGame(p []byte) {
 	if l.game != nil && l.game.ReadyState() == webrtc.DataChannelStateOpen {
-		_ = l.game.Send(append([]byte(nil), p...))
+		testFault.carry(append([]byte(nil), p...), func(b []byte) { _ = l.game.Send(b) })
 	}
 }
 

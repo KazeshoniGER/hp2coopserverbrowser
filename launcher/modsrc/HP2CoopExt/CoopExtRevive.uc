@@ -15,7 +15,6 @@ var float ReviveCharge;       // how long we have held a spell on the partner
 var float ReviveSeenAt;
 var bool bReviveCharged;      // fully charged: the next spell that hits revives
 var bool bReviveSent;
-var float ReviveSentAt;
 var string DownSelfText, DownPartnerText, ReviveText, MsgRevivedYou, MsgYouRevived;
 var string DownSelfWaitText, DownPartnerWaitText, ReviveReadyText;
 
@@ -51,12 +50,10 @@ function Tick(float dt)
     }
     if (bReviveSent)
     {
-        // resend until the partner reports being up again (lost packets)
-        if (Mgr.Level.TimeSeconds - ReviveSentAt > 0.5)
-        {
-            ReviveSentAt = Mgr.Level.TimeSeconds;
-            Mgr.SendPeer("REVIVE");
-        }
+        // until the partner reports being up again; still down after a while
+        // (fell again at once, or it was lost): can be revived again
+        if (Mgr.Level.TimeSeconds - ReviveSeenAt > 3.0)
+            LevelReset();
         return;
     }
     // Holding a spell locked on the unconscious partner charges the revive;
@@ -90,6 +87,12 @@ function Tick(float dt)
         ReviveCharge = 0;
 }
 
+function LinkReset()
+{
+    if (bReviveSent)
+        Mgr.SendPeer("REVIVE");
+}
+
 // A spell touched the unconscious partner.
 function SpellHit()
 {
@@ -98,7 +101,7 @@ function SpellHit()
     bReviveCharged = false;
     ReviveCharge = 0;
     bReviveSent = true;
-    ReviveSentAt = Mgr.Level.TimeSeconds;
+    ReviveSeenAt = Mgr.Level.TimeSeconds;
     Mgr.SendPeer("REVIVE");
     Mgr.LogMsg("revived "$Mgr.RemoteName);
     Mgr.ShowMsg(MsgYouRevived, Mgr.RemoteName);

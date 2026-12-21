@@ -11,9 +11,11 @@ var CoopManager Mgr;
 var CoopExtCutscene Cut;
 var bool bSavePending;        // make a save as soon as it is safe
 var config int LastPeerDeath;  // wall clock of the last partner death we loaded for (kept across the load)
-var float LastPeerSave;
+var float SaveTokens, SaveTokensAt; // saves the partner may still cause (refilled over time)
+var bool bPeerSave;            // the pending save is the partner's
 const PEER_DEATH_EVERY = 30;   // a partner cannot make us load again and again
-const PEER_SAVE_EVERY = 5.0;
+const PEER_SAVE_EVERY = 20.0;  // the partner's saves: a few at once, then one in this time (the
+const PEER_SAVE_BURST = 3.0;   // others come later: both games should have the same last save)
 var int SentSpells;            // our spell book as last told to the partner
 var float SpellsSentAt;
 const SPELLS_EVERY = 10.0;
@@ -32,6 +34,9 @@ function LevelReset()
 {
     // a level start is saved for both; a loaded save is that place already
     bSavePending = InStr(Caps(Mgr.Level.GetURLMap()), ".USA") < 0;
+    bPeerSave = false;
+    SaveTokens = PEER_SAVE_BURST;
+    SaveTokensAt = Mgr.Level.TimeSeconds;
     Mgr.bSaveFromPeer = false;
     SpellsSentAt = -100;
 }
@@ -108,6 +113,7 @@ function bool PeerMessage(out string parts[24], int n)
             && Mgr.WallPassed(LastPeerDeath, PEER_DEATH_EVERY))
         {
             LastPeerDeath = Mgr.WallSeconds();
+            default.LastPeerDeath = LastPeerDeath;
             SaveConfig();
             Mgr.LogMsg(Mgr.RemoteName$" died: loading the last save");
             Mgr.Player.CoopSoloDeath(false);
@@ -126,10 +132,10 @@ function bool PeerMessage(out string parts[24], int n)
     }
     else if (parts[2] == "SAVE")
     {
-        if (n >= 4 && parts[3] == Mgr.MapName() && (LastPeerSave == 0 || Mgr.Level.TimeSeconds - LastPeerSave >= PEER_SAVE_EVERY))
+        if (n >= 4 && parts[3] == Mgr.MapName() && !bSavePending)
         {
-            LastPeerSave = Mgr.Level.TimeSeconds;
             bSavePending = true;
+            bPeerSave = true;
         }
     }
     else
@@ -156,7 +162,8 @@ function TakeSaveBook(string bookName)
         if (string(b.Name) ~= bookName)
         {
             b.TakenByPartner();
-            Mgr.LogMsg("save book "$bookName$" taken by "$Mgr.RemoteName);
+            if (Mgr.MayPeerSay())
+                Mgr.LogMsg("save book "$bookName$" taken by "$Mgr.RemoteName);
             return;
         }
 }
@@ -171,10 +178,19 @@ function OnLocalSave()
 function Tick(float dt)
 {
     SpellsTick();
-    if (!bSavePending || Mgr.Player == None || Mgr.InCutscene() || Mgr.bDowned || Cut.PendingCut != None || Cut.BarrierCut != None
+    if (!bSavePending || Mgr.Player == None || Mgr.InCutscene() || Mgr.bDowned || Cut.Kept.PendingCut != None || Cut.Kept.BarrierCut != None
         || Mgr.Level.TimeSeconds < Mgr.JustTraveledUntil || Mgr.MyHudHealth(false) <= 0
         || !Mgr.Player.IsInState('PlayerWalking'))
         return;
+    if (bPeerSave)
+    {
+        SaveTokens = FMin(PEER_SAVE_BURST, SaveTokens + (Mgr.Level.TimeSeconds - SaveTokensAt) / PEER_SAVE_EVERY);
+        SaveTokensAt = Mgr.Level.TimeSeconds;
+        if (SaveTokens < 1)
+            return;
+        SaveTokens -= 1;
+    }
+    bPeerSave = false;
     bSavePending = false;
     Mgr.bSaveFromPeer = true;
     Mgr.Player.SaveGame();

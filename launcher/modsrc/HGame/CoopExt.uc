@@ -77,6 +77,9 @@ function PausedTick(float dt);
 // A new level or situation: forget per-level state.
 function LevelReset();
 
+// The connection started over: queued messages are gone.
+function LinkReset();
+
 // A message of ours the co-op mod does not know (protocol already checked).
 // Remote input: check every field. True if it was handled.
 function bool PeerMessage(out string parts[24], int n)
@@ -168,6 +171,26 @@ function SpellHit(baseSpell s, Actor hit, vector loc);
 // True: this spell only shows what happens in the partner's game, it
 // touches nothing itself.
 function bool ShowOnlySpell(baseSpell s)
+{
+    return false;
+}
+
+// True: a hits a copy of something the partner's game runs; the hit shows
+// its effects here, the damage is done there.
+function bool HitShownOnly(Actor a)
+{
+    return false;
+}
+
+// The local player picked p up. True: the extension tells the partner itself
+// (an item thrown out by a chest, the same in both games).
+function bool OwnPickup(HProp p)
+{
+    return false;
+}
+
+// True: p is such a shared item; a pickup by name never stands for it.
+function bool SharedPickup(HProp p)
 {
     return false;
 }

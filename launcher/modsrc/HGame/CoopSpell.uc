@@ -50,6 +50,18 @@ function ProcessTouch(Actor Other, Vector HitLocation)
         break;
     if (mgr != None && mgr.GetExt() != None && mgr.GetExt().ShowOnlySpell(self))
         return;
+    // an enemy the partner's game runs: the hit's effects as the game shows
+    // them, but none of the spell's handlers (OnSpellHitHPawn does the
+    // damage): that is done in the partner's game, where it flies too
+    if (mgr != None && mgr.GetExt() != None && Other != None && Other != Owner
+        && Other.IsA('HPawn') && mgr.GetExt().HitShownOnly(Other))
+    {
+        CreateHitEffects(Other, HitLocation);
+        SetPhysics(PHYS_None);
+        OnSpellShutdown();
+        Destroy();
+        return;
+    }
     Super.ProcessTouch(Other, HitLocation);
 }
 

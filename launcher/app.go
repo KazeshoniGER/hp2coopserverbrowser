@@ -1035,7 +1035,8 @@ func (a *App) launchGame(r *room) error {
 			ini.Host, ini.Port = "127.0.0.1", clientProxyPort
 		}
 		// one bridge per session: a game started again uses it again
-		if br == nil {
+		err = gamePortFree(r.isHost)
+		if br == nil && err == nil {
 			onLocal := func(cmd string) { a.onLocalGame(r, cmd) }
 			if r.isHost {
 				br, err = startHostBridge(onLocal)
