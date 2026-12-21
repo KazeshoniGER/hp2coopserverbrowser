@@ -208,6 +208,16 @@ function bool MenuShowToFriend()
     return Mgr.bConnected && Mgr.RemoteMap == Mgr.MapName() && PartnerSafeMap == Mgr.MapName();
 }
 
+// Frozen at a cutscene until the partner comes near: going to them is
+// what we wait for (the cutscene then starts there, see CoopExtCutscene).
+function bool OnlyWaitingForPartner()
+{
+    local CoopExtMain e;
+
+    e = CoopExtMain(Mgr.Ext);
+    return e != None && e.Cut != None && e.Cut.PendingCut != None && e.Cut.BarrierCut == None;
+}
+
 // From the ESC menu; done in the next frame the game runs.
 function MenuRequest(bool bToFriend)
 {
@@ -258,11 +268,11 @@ function UnstuckTick()
     }
     if (!Mgr.bConnected)
         why = "not connected";
-    else if (Mgr.InCutscene() || Mgr.CutsceneHeld())
+    else if (Mgr.InCutscene() || (Mgr.CutsceneHeld() && !(bToFriend && OnlyWaitingForPartner())))
         why = "cutscene";
     else if (Mgr.bDowned)
         why = "unconscious";
-    else if (!Mgr.Player.IsInState('PlayerWalking'))
+    else if (!Mgr.Player.IsInState('PlayerWalking') && !(bToFriend && OnlyWaitingForPartner()))
         why = "state "$Mgr.Player.GetStateName();
     else if (bToFriend && !MenuShowToFriend())
         why = "partner not on this map";

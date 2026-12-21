@@ -14,6 +14,9 @@ var config int LastPeerDeath;  // wall clock of the last partner death we loaded
 var float LastPeerSave;
 const PEER_DEATH_EVERY = 30;   // a partner cannot make us load again and again
 const PEER_SAVE_EVERY = 5.0;
+var int SentSpells;            // our spell book as last told to the partner
+var float SpellsSentAt;
+const SPELLS_EVERY = 10.0;
 
 function Init(CoopManager m, CoopExtCutscene c)
 {
@@ -30,9 +33,72 @@ function LevelReset()
     // a level start is saved for both; a loaded save is that place already
     bSavePending = InStr(Caps(Mgr.Level.GetURLMap()), ".USA") < 0;
     Mgr.bSaveFromPeer = false;
+    SpellsSentAt = -100;
 }
 
-// DEATH / SAVEBOOK / SAVE from the partner. True if it was one of ours.
+// The spells a player learns (lessons). Both play the same story, so a
+// spell one of us has learned is learned by both: a lesson the partner's
+// cutscene cut short, or one finished while the other was away.
+function class<baseSpell> BookSpell(int i)
+{
+    switch (i)
+    {
+        case 0: return class'spellFlipendo';
+        case 1: return class'spellLumos';
+        case 2: return class'spellAlohomora';
+        case 3: return class'spellSkurge';
+        case 4: return class'spellRictusempra';
+        case 5: return class'spellDiffindo';
+        case 6: return class'spellSpongify';
+    }
+    return None;
+}
+
+function int OwnSpells()
+{
+    local int i, m;
+
+    for (i = 0; i < 7; i++)
+        if (Mgr.Player.SpellBook[BookSpell(i).default.SpellType] != None)
+            m = m | (1 << i);
+    return m;
+}
+
+// Only the seven spells above, by number: nothing else can be added.
+function TakeSpells(int m)
+{
+    local int i;
+    local class<baseSpell> s;
+
+    if (Mgr.Player == None)
+        return;
+    for (i = 0; i < 7; i++)
+    {
+        s = BookSpell(i);
+        if ((m & (1 << i)) != 0 && Mgr.Player.SpellBook[s.default.SpellType] == None)
+        {
+            Mgr.Player.AddToSpellBook(s);
+            Mgr.LogMsg("spell "$string(s.Name)$" learned (the partner has it)");
+        }
+    }
+}
+
+function SpellsTick()
+{
+    local int m;
+
+    if (!Mgr.bConnected || Mgr.Player == None)
+        return;
+    m = OwnSpells();
+    if (m != SentSpells || Mgr.Level.TimeSeconds - SpellsSentAt > SPELLS_EVERY)
+    {
+        SentSpells = m;
+        SpellsSentAt = Mgr.Level.TimeSeconds;
+        Mgr.SendPeer("SPELLS|"$m);
+    }
+}
+
+// DEATH / SAVEBOOK / SPELLS / SAVE from the partner. True if it was one of ours.
 function bool PeerMessage(out string parts[24], int n)
 {
     if (parts[2] == "DEATH")
@@ -52,6 +118,11 @@ function bool PeerMessage(out string parts[24], int n)
         // only a save book of this map with exactly that plain name
         if (n >= 5 && parts[3] == Mgr.MapName() && class'CoopManager'.static.SafeMapName(parts[4]))
             TakeSaveBook(parts[4]);
+    }
+    else if (parts[2] == "SPELLS")
+    {
+        if (n >= 4)
+            TakeSpells(int(parts[3]) & 127);
     }
     else if (parts[2] == "SAVE")
     {
@@ -99,6 +170,7 @@ function OnLocalSave()
 // normally: not in a cutscene, not unconscious, not waiting or getting up.
 function Tick(float dt)
 {
+    SpellsTick();
     if (!bSavePending || Mgr.Player == None || Mgr.InCutscene() || Mgr.bDowned || Cut.PendingCut != None || Cut.BarrierCut != None
         || Mgr.Level.TimeSeconds < Mgr.JustTraveledUntil || Mgr.MyHudHealth(false) <= 0
         || !Mgr.Player.IsInState('PlayerWalking'))

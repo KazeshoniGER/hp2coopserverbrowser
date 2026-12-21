@@ -40,6 +40,8 @@ var string CutAloneText, CutSeenText;
 const BARRIER_WAIT = 10.0;    // no answer: play alone
 const BARRIER_WAIT_LOAD = 25.0; // right after a level change (partner loading)
 const BARRIER_WAIT_MAX = 60.0;  // partner busy with another cutscene
+const BARRIER_WAIT_LESSON = 300.0; // partner still in a spell lesson
+const RECONNECT_WAIT = 20.0;  // after the travel guard: partner reconnecting
 var CutScene BarrierCut;
 var float BarrierSince, BarrierSentAt, BarrierLimit, BarrierGoAt;
 var string PeerReadyCut;      // the partner is ready at this cutscene
@@ -132,6 +134,8 @@ function bool PeerMessage(out string parts[24], int n)
             }
             else if (parts[2] == "CUTNO")
                 BarrierCut_PlayAlone("partner cannot play it");
+            else if (n >= 6 && parts[5] == "lesson")  // still learning a spell: wait for them
+                BarrierLimit = FMin(FMax(BarrierLimit, Mgr.Level.TimeSeconds - BarrierSince + 5.0), BARRIER_WAIT_LESSON);
             else    // still in another cutscene: keep waiting (up to a limit)
                 BarrierLimit = FMin(BarrierLimit + 1.0, BARRIER_WAIT_MAX);
         }
@@ -181,7 +185,9 @@ function SyncTick()
     // a partner's cutscene that arrived while one of ours was playing
     if (QueuedPeerCut != "")
     {
-        if (Mgr.Level.TimeSeconds - QueuedPeerCutAt > 60.0)
+        if (InLesson())
+            QueuedPeerCutAt = Mgr.Level.TimeSeconds;   // after our lesson
+        else if (Mgr.Level.TimeSeconds - QueuedPeerCutAt > 60.0)
             QueuedPeerCut = "";
         else if (!AnyCutscenePlaying())
             PlayPeerCutscene(QueuedPeerCut);
@@ -239,8 +245,13 @@ function bool HoldCutscene(CutScene c)
 
     if (bCutPlayNow || c.bPlaying || (c.bPlayOnce && c.nPlayedCount > 0) || OwnOutcome(c))
         return false;
-    // a new co-op game: hold it until the partner has joined
-    if (FirstJoinPending() && Mgr.Player != None)
+    // a short camera cut (a door opens): nobody waits, the partner's game
+    // plays it at the same moment (SyncTick, PlayPeerCutscene)
+    if (QuickCut(c))
+        return false;
+    // a new co-op game: hold it until the partner has joined; after a
+    // level change until the partner's game has connected again
+    if ((FirstJoinPending() || PartnerReconnecting()) && Mgr.Player != None)
     {
         if (BarrierCut == None)
             StartBarrier(c, true);
@@ -357,14 +368,18 @@ function JoinPeerCut(CutScene c)
         DeferredCut = BarrierCut;
         BarrierCut = None;
     }
-    if (AnyCutscenePlaying())
+    if (AnyCutscenePlaying() || InLesson())
     {
-        // still in another cutscene here: tell the partner to keep waiting
+        // still in another cutscene or a spell lesson here: tell the
+        // partner to keep waiting (a lesson ends with this very cutscene)
         if (Mgr.Level.TimeSeconds - BusySentAt > 0.5)
         {
             BusySentAt = Mgr.Level.TimeSeconds;
             BehindAt = BusySentAt;   // they do not watch ours
-            Mgr.SendPeer("CUTBUSY|"$Mgr.MapName()$"|"$string(c.Name));
+            if (InLesson())
+                Mgr.SendPeer("CUTBUSY|"$Mgr.MapName()$"|"$string(c.Name)$"|lesson");
+            else
+                Mgr.SendPeer("CUTBUSY|"$Mgr.MapName()$"|"$string(c.Name));
         }
         return;
     }
@@ -413,7 +428,7 @@ function BarrierTick()
     // the partner is ready somewhere we are not (we were busy): join now
     if (BarrierCut == None)
     {
-        if (PeerReadyCut != "" && Mgr.Level.TimeSeconds - PeerReadyAt < 1.5 && !AnyCutscenePlaying())
+        if (PeerReadyCut != "" && Mgr.Level.TimeSeconds - PeerReadyAt < 1.5 && !AnyCutscenePlaying() && !InLesson())
         {
             c = FindCut(PeerReadyCut);
             if (c != None && !c.bPlaying && !(c.bPlayOnce && c.nPlayedCount > 0))
@@ -432,7 +447,7 @@ function BarrierTick()
     }
     if (!Mgr.bConnected || Mgr.Link == None)
     {
-        if (!FirstJoinPending())
+        if (!FirstJoinPending() && !PartnerReconnecting())
             BarrierCut_PlayAlone("partner gone");
         return;
     }
@@ -562,6 +577,107 @@ function bool FirstJoinPending()
         && CoopExtMain(Mgr.Ext).Rejoin.AwaitingFirstJoin();
 }
 
+// After a level change the partner's game connects again (a few seconds
+// after ours has loaded): hold the level's first cutscenes until then.
+function bool PartnerReconnecting()
+{
+    local CoopExtRejoin r;
+
+    if (Mgr.bConnected || !Mgr.bSessionActive || CoopExtMain(Mgr.Ext) == None)
+        return false;
+    r = CoopExtMain(Mgr.Ext).Rejoin;
+    return r != None && r.default.bWasConnected && !r.default.bLeft && !r.default.bAlone
+        && Mgr.Level.TimeSeconds < Mgr.JustTraveledUntil + RECONNECT_WAIT;
+}
+
+// We are learning a spell (the arrow game). The partner's cutscene waits:
+// it would end our lesson before the spell is in our book.
+function bool InLesson()
+{
+    local SpellLessonTrigger s;
+
+    foreach Mgr.AllActors(class'SpellLessonTrigger', s)
+        if (!s.IsInState('Idle'))
+            return true;
+    return false;
+}
+
+// A short camera cut without story: no dialogue file, no line spoken, no
+// save, no objective, Harry not walked anywhere (a door opens, a platform
+// lowers). Such a cut does not hold anybody; both games play it at once.
+function bool QuickCut(CutScene c)
+{
+    local int i;
+
+    if (c.FileName != "" || c.bLevelLoadStarts)
+        return false;
+    for (i = 0; i < ArrayCount(c.aThreadScripts); i++)
+        if (c.aThreadScripts[i] != "" && StoryScript(c.aThreadScripts[i]))
+            return false;
+    return true;
+}
+
+function bool StoryScript(string s)
+{
+    local int i;
+    local string l, w1, w2;
+
+    s = Caps(s);
+    while (s != "")
+    {
+        i = InStr(s, Chr(10));
+        if (i < 0)
+        {
+            l = s;
+            s = "";
+        }
+        else
+        {
+            l = Left(s, i);
+            s = Mid(s, i + 1);
+        }
+        l = Trimmed(l);
+        if (l == "" || Left(l, 2) == "//")
+            continue;
+        w1 = Word(l, l);
+        w2 = Word(l, l);
+        if (w1 == "SAVEGAME" || w1 == "SETOBJECTIVEID" || w2 == "SAY" || w2 == "TALK")
+            return true;
+        if (w1 == "HARRY" && (w2 == "WALKTO" || w2 == "RUNTO" || w2 == "MOVETO" || w2 == "TELEPORT"
+            || w2 == "SETLOCATION" || w2 == "TURNTO" || w2 == "FLYTO"))
+            return true;
+    }
+    return false;
+}
+
+// Spaces, tabs and line ends off both sides.
+function string Trimmed(string s)
+{
+    while (s != "" && (Left(s, 1) == " " || Left(s, 1) == Chr(9) || Left(s, 1) == Chr(13)))
+        s = Mid(s, 1);
+    while (s != "" && (Right(s, 1) == " " || Right(s, 1) == Chr(9) || Right(s, 1) == Chr(13)))
+        s = Left(s, Len(s) - 1);
+    return s;
+}
+
+// The first word of s; rest gets what follows.
+function string Word(string s, out string rest)
+{
+    local int i;
+
+    s = Trimmed(s);
+    i = InStr(s, " ");
+    if (InStr(s, Chr(9)) >= 0 && (i < 0 || InStr(s, Chr(9)) < i))
+        i = InStr(s, Chr(9));
+    if (i < 0)
+    {
+        rest = "";
+        return s;
+    }
+    rest = Mid(s, i + 1);
+    return Left(s, i);
+}
+
 // ... and the partner has seen it (or is past it already).
 function bool PartnerSawIt()
 {
@@ -648,7 +764,7 @@ function PlayPeerCutscene(string cutName)
         return;
     // Two cutscenes at once fight over the camera (black screen): ours
     // ends first, then the partner's plays.
-    if (AnyCutscenePlaying())
+    if (AnyCutscenePlaying() || InLesson())
     {
         if (QueuedPeerCut != cutName)
         {
@@ -667,7 +783,8 @@ function PlayPeerCutscene(string cutName)
                 return;
             Mgr.LogMsg("playing "$Mgr.RemoteName$"'s cutscene "$cutName);
             // the cutscene expects to start where the partner triggered it
-            if (Mgr.Player != None && Mgr.Puppet != None && !Mgr.Puppet.bHidden && Mgr.RemoteMap == Mgr.MapName() && !PartnerNear())
+            // (a camera cut does not move anybody)
+            if (!QuickCut(c) && Mgr.Player != None && Mgr.Puppet != None && !Mgr.Puppet.bHidden && Mgr.RemoteMap == Mgr.MapName() && !PartnerNear())
             {
                 if (!Mgr.Player.SetLocation(Mgr.SpotBeside(Mgr.RLoc, Mgr.RRot)))
                     Mgr.Player.SetLocation(Mgr.RLoc);
