@@ -2,6 +2,15 @@
 
 What is new for players in each release. `release.bat` takes the section of the version it publishes as the release notes on GitHub, so each section lists only what changed since the version before, in plain words.
 
+## 0.1.6
+
+- Doors, lifts, the moving staircases, platforms and pushed crates are the same in both games. Whoever moves one moves it for both, and whoever stands on it rides along in the partner's game too.
+- Your partner's figure presses plates, opens doors and calls lifts in your game as well, as if you had walked there yourself.
+- Enemies are the same in both games: each one is run by the player nearer to it, and the other game shows it at the same place. An enemy one of you defeats is gone for both.
+- *To <partner>* also works while you lie unconscious: you are put beside your partner, still unconscious, so they can revive you.
+- If you fall somewhere your partner cannot reach you (deep down, into water or a harmful zone) while unconscious, you are brought to your partner after 4 s.
+- Host and guest need version 0.1.6 or newer to play together.
+
 ## 0.1.5
 
 - After a level change, the first cutscene waits until both games are connected again. Before, the guest's game sometimes played it alone, and the host was left with a black screen.

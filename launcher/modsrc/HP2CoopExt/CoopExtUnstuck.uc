@@ -13,6 +13,8 @@ const SAFE_EVERY = 1.0;       // seconds between two spots
 const SAFE_NO_HURT = 3.0;     // no spot this long after taking damage
 const UNSTUCK_MIN_DIST = 120.0;
 const UNSTUCK_COOLDOWN = 10.0;
+const FALLEN_DROP = 400.0;    // unconscious this far below the partner: fallen
+const FALLEN_WAIT = 4.0;      // ... this long, then we are put beside them
 var vector SafeLoc[30];
 var rotator SafeRot[30];
 var string SafeHide[30];        // what the map's hide triggers showed there (see HideState)
@@ -26,6 +28,8 @@ var string PartnerSafeMap;
 var byte PendingUnstuck;      // 1 = unstuck, 2 = to the partner
 var string UnstuckButtonText, ToFriendButtonText, UnstuckTipText, ToFriendTipText;
 var string MsgUnstuckNone, MsgUnstuckBlocked, MsgPartnerUnstuck, MsgPartnerToYou, MsgUnstuckWait, CooldownInfoText;
+var string MsgFallenToPartner;
+var float FallenSince;
 
 function Init(CoopManager m)
 {
@@ -40,6 +44,7 @@ function Init(CoopManager m)
     MsgPartnerToYou = Mgr.Text("MsgPartnerToYou");
     MsgUnstuckWait = Mgr.Text("MsgUnstuckWait");
     CooldownInfoText = Mgr.Text("CooldownInfoText");
+    MsgFallenToPartner = Mgr.Text("MsgFallenToPartner");
     LevelReset();
 }
 
@@ -52,6 +57,7 @@ function LevelReset()
     UnstuckCooldown = 0;
     PartnerSafeMap = "";
     PendingUnstuck = 0;
+    FallenSince = -1;
 }
 
 function Tick(float dt)
@@ -60,6 +66,7 @@ function Tick(float dt)
         CoolDown(dt);
     SafeSpotTick();
     UnstuckTick();
+    FallenTick();
 }
 
 // SAFE / UNSTUCK from the partner. True if it was one of ours.
@@ -270,9 +277,9 @@ function UnstuckTick()
         why = "not connected";
     else if (Mgr.InCutscene() || (Mgr.CutsceneHeld() && !(bToFriend && OnlyWaitingForPartner())))
         why = "cutscene";
-    else if (Mgr.bDowned)
+    else if (Mgr.bDowned && !bToFriend)
         why = "unconscious";
-    else if (!Mgr.Player.IsInState('PlayerWalking') && !(bToFriend && OnlyWaitingForPartner()))
+    else if (!Mgr.Player.IsInState('PlayerWalking') && !(bToFriend && (OnlyWaitingForPartner() || Mgr.bDowned)))
         why = "state "$Mgr.Player.GetStateName();
     else if (bToFriend && !MenuShowToFriend())
         why = "partner not on this map";
@@ -288,6 +295,42 @@ function UnstuckTick()
         ToPartnerSpot();
     else
         ToOwnSafeSpot();
+}
+
+// Unconscious and fallen where the partner cannot come to revive us (far
+// below them, in a pain or water zone): after FALLEN_WAIT we are put beside
+// them, still unconscious.
+function FallenTick()
+{
+    local CoopExtMain e;
+    local ZoneInfo z;
+
+    e = CoopExtMain(Mgr.Ext);
+    if (Mgr.Player == None || !Mgr.bDowned || !Mgr.bConnected || Mgr.RemoteMap != Mgr.MapName() || Mgr.bRemoteDowned
+        || Mgr.Level.Pauser != "" || Mgr.InCutscene() || Mgr.CutsceneHeld()
+        || Mgr.Level.TimeSeconds - Mgr.LastRecvTime > 2.0
+        || (e != None && e.Match != None && (e.Match.Playing() || e.Match.Watching())))
+    {
+        FallenSince = -1;
+        return;
+    }
+    z = Mgr.Player.Region.Zone;
+    if (Mgr.RLoc.Z - Mgr.Player.Location.Z < FALLEN_DROP && (z == None || (!z.bPainZone && !z.bWaterZone)))
+    {
+        FallenSince = -1;
+        return;
+    }
+    if (FallenSince < 0)
+    {
+        FallenSince = Mgr.Level.TimeSeconds;
+        return;
+    }
+    if (Mgr.Level.TimeSeconds - FallenSince < FALLEN_WAIT)
+        return;
+    FallenSince = -1;
+    Mgr.LogMsg("fallen while unconscious: brought to "$Mgr.RemoteName);
+    Mgr.ShowMsg(MsgFallenToPartner, Mgr.RemoteName);
+    ToPartnerSpot();
 }
 
 function bool PlaceAt(vector L, rotator R)

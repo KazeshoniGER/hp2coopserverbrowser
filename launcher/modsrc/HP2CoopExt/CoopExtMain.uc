@@ -18,6 +18,8 @@ var CoopExtSave Save;
 var CoopExtRejoin Rejoin;
 var CoopExtLoadVote LoadVote;
 var CoopExtMatch Match;
+var CoopExtWorld World;
+var CoopExtFoes Foes;
 
 function string Describe()
 {
@@ -116,6 +118,10 @@ function Init(CoopManager m)
     Match.Init(m);
     Menu.Match = Match;
     Rejoin.Match = Match;
+    World = new class'CoopExtWorld';
+    World.Init(m, Match);
+    Foes = new class'CoopExtFoes';
+    Foes.Init(m, Match);
 }
 
 function Tick(float dt)
@@ -127,6 +133,8 @@ function Tick(float dt)
     Rejoin.Tick(dt);
     LoadVote.Tick(dt);
     Match.Tick(dt);
+    World.Tick(dt);
+    Foes.Tick(dt);
 }
 
 function PausedTick(float dt)
@@ -145,13 +153,15 @@ function LevelReset()
     Rejoin.LevelReset();
     LoadVote.LevelReset();
     Match.LevelReset();
+    World.LevelReset();
+    Foes.LevelReset();
 }
 
 function bool PeerMessage(out string parts[24], int n)
 {
     return Rejoin.PeerMessage(parts, n) || Unstuck.PeerMessage(parts, n) || Skip.PeerMessage(parts, n) || Revive.PeerMessage(parts, n)
         || Cut.PeerMessage(parts, n) || Save.PeerMessage(parts, n) || LoadVote.PeerMessage(parts, n)
-        || Match.PeerMessage(parts, n);
+        || Match.PeerMessage(parts, n) || World.PeerMessage(parts, n) || Foes.PeerMessage(parts, n);
 }
 
 function bool BlockSpells()

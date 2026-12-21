@@ -320,7 +320,7 @@ index 838be1d..72e764a 100644
 +    bAlwaysTick=True
 +}
 diff --git a/a/CoopManager.uc b/b/CoopManager.uc
-index fde2c92..ed6303f 100644
+index fde2c92..67d788e 100644
 --- a/a/CoopManager.uc
 +++ b/b/CoopManager.uc
 @@ -5,8 +5,8 @@
@@ -343,7 +343,7 @@ index fde2c92..ed6303f 100644
 +// more messages, so it has its own version. Bump the number whenever a
 +// message is added or changed: different versions do not talk to each other
 +// and the player sees MsgVersion instead of silent errors.
-+const PROTO = "HPCOOP|ext2";
++const PROTO = "HPCOOP|ext3";
  const SEND_RATE = 0.05;
  const HELLO_RATE = 1.0;
 +// Partner placement during cutscenes (units beside / behind your character).

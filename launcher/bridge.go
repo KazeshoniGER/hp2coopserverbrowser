@@ -10,10 +10,10 @@ import (
 
 // modProto is the mod's protocol prefix (CoopManager.PROTO); a test checks
 // that both agree.
-const modProto = "HPCOOP|ext2"
+const modProto = "HPCOOP|ext3"
 
 var (
-	// "HPCOOP|ext2|L|...": messages between the game and its own launcher.
+	// "HPCOOP|ext3|L|...": messages between the game and its own launcher.
 	// They are never sent to the partner, and never taken from the partner.
 	launcherPrefix = []byte(modProto + "|L|")
 	statePrefix    = []byte(modProto + "|S|")
@@ -84,7 +84,7 @@ func (b *gameBridge) ToGame(p []byte) {
 	}
 }
 
-// Tell sends a launcher message to the game ("HPCOOP|ext2|L|<cmd>").
+// Tell sends a launcher message to the game ("HPCOOP|ext3|L|<cmd>").
 func (b *gameBridge) Tell(cmd string) {
 	if cmd == "GONE" {
 		b.mu.Lock()
