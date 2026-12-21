@@ -207,3 +207,29 @@ func TestEnsureInstanceCopiesWithoutLinks(t *testing.T) {
 		t.Fatal("game file changed")
 	}
 }
+
+func TestMergeIniDefaults(t *testing.T) {
+	oldDef := "[Engine.Input]\r\nA=StrafeLeft\r\nB=Jump\r\nC=Fire\r\n\r\n[Other]\r\nX=1\r\n"
+	newDef := "[Engine.Input]\r\nA=StrafeLeft | Button bCarBoost\r\nB=Duck\r\nC=Fire\r\nD=Use\r\n\r\n[Other]\r\nX=1\r\n\r\n[New]\r\nY=2\r\n"
+	user := "[Engine.Input]\r\nA=STRAFELEFT\r\nB=Walk\r\nC=Fire\r\n\r\n[Other]\r\nX=1\r\n"
+	got := mergeIniDefaults(user, oldDef, newDef)
+	want := "[Engine.Input]\r\nA=StrafeLeft | Button bCarBoost\r\nB=Walk\r\nC=Fire\r\nD=Use\r\n\r\n[Other]\r\nX=1\r\n\r\n[New]\r\nY=2\r\n"
+	if got != want {
+		t.Fatalf("got\n%q\nwant\n%q", got, want)
+	}
+	if again := mergeIniDefaults(got, oldDef, newDef); again != got {
+		t.Fatalf("second merge changed it:\n%q", again)
+	}
+	if same := mergeIniDefaults(user, oldDef, oldDef); same != user {
+		t.Fatal("no change in the defaults must leave User.ini alone")
+	}
+	// The player's own binding gets the new command added; a key they
+	// switched off stays off.
+	own := "[Engine.Input]\r\n;\tA=StrafeLeft\r\nRightMouse=BUTTON BBROOMACTION\r\n"
+	o2 := "[Engine.Input]\r\nA=StrafeLeft\r\nRightMouse=jump | Button bBroomAction\r\n"
+	n2 := "[Engine.Input]\r\nA=StrafeLeft | Button bCarBoost\r\nRightMouse=jump | Button bBroomAction | Button bCarBoost\r\n"
+	want = "[Engine.Input]\r\n;\tA=StrafeLeft\r\nRightMouse=BUTTON BBROOMACTION | Button bCarBoost\r\n"
+	if got := mergeIniDefaults(own, o2, n2); got != want {
+		t.Fatalf("own binding:\n%q\nwant\n%q", got, want)
+	}
+}

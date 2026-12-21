@@ -19,6 +19,12 @@
 // figure, view, the other figures and the display (CoopExtQuidWatch). If
 // the player leaves meanwhile, our game loads the last save (our match
 // stood still, it cannot go on from there).
+// The flying car (Extended Mod): our car flies where the player's car
+// flies, the view is the player's view, the display the player's display
+// (CoopExtFlyWatch); cutscenes, the crash and the end play in both games.
+// Who flies is kept for the level: after a crash both games load the save
+// and the same player flies on, without choosing again. If the player
+// leaves meanwhile, our game loads the last save, as in Quidditch.
 // At the end the player's game sends only the result, and the other game
 // ends its own match the same way (rank, house points, story and the
 // result cutscene stay the same in both games).
@@ -38,6 +44,7 @@ const ST_DONE = 4;       // this match is over
 
 const KIND_DUEL = 1;
 const KIND_QUID = 2;
+const KIND_FLY = 3;
 
 const PICK_TIME = 20;    // seconds to choose, once both are there
 const SEND_EVERY = 2;    // our state to the partner while choosing
@@ -62,6 +69,7 @@ var float OverSeen;      // duel: game time we saw it end
 var bool bWatchView;     // our view follows the partner's figure
 var CoopExtWatchCam WatchCam;
 var CoopExtQuidWatch QW;       // Quidditch: the live picture, both sides
+var CoopExtFlyWatch FW;        // flying car: the live picture, both sides
 var float PoseAt;        // we play: last pose sent
 // watching a duel: the opponent's pose from the player's game
 var bool bPoseSeen;
@@ -82,10 +90,15 @@ var float SpellTokens, SpellTokensAt;
 // whole session, also across levels).
 var bool bGuestFirst;
 
-var int QuidMap;               // 0 not known yet, 1 a Quidditch map, 2 not
+// Flying car: who flies, kept for this level across loads (defaults stay
+// while the game runs); cleared on another level or without the partner.
+var string KeptMap;
+var bool bKeptWePlay;
+
+var int QuidMap;               // 0 not known yet, 1 a Quidditch or flying car map (partner unseen), 2 not
 
 var string MatchMeText, MatchPartnerText, MatchChooseText, MatchWaitText, MatchPickedText;
-var string MatchWatchDuelText, MatchWatchQuidText, MsgMatchYou, MsgQuidLeft;
+var string MatchWatchDuelText, MatchWatchQuidText, MatchWatchFlyText, MsgMatchYou, MsgQuidLeft;
 
 function Init(CoopManager m)
 {
@@ -97,6 +110,7 @@ function Init(CoopManager m)
     MatchPickedText = Mgr.Text("MatchPickedText");
     MatchWatchDuelText = Mgr.Text("MatchWatchDuelText");
     MatchWatchQuidText = Mgr.Text("MatchWatchQuidText");
+    MatchWatchFlyText = Mgr.Text("MatchWatchFlyText");
     MsgMatchYou = Mgr.Text("MsgMatchYou");
     MsgQuidLeft = Mgr.Text("MsgQuidLeft");
 }
@@ -117,6 +131,7 @@ function LevelReset()
     bWatchView = false;
     WatchCam = None;
     QW = None;
+    FW = None;
     PoseAt = 0;
     bPoseSeen = false;
     HChargeFX = None;
@@ -127,6 +142,8 @@ function LevelReset()
     bAskedMenu = false;
     DuelOp = None;
     QuidMap = 0;
+    if (default.KeptMap != Mgr.MapName())
+        default.KeptMap = "";
 }
 
 function QuidditchDirector Director()
@@ -138,11 +155,21 @@ function QuidditchDirector Director()
     return None;
 }
 
+function FlyingFordDirector FlyDirector()
+{
+    local FlyingFordDirector d;
+
+    foreach Mgr.AllActors(class'FlyingFordDirector', d)
+        return d;
+    return None;
+}
+
 // The match of this map has started in our game (after its intro: the
 // game turns on the duel mode already while the intro cutscene plays).
 function int RunningKind()
 {
     local QuidditchDirector d;
+    local FlyingFordDirector f;
 
     if (Mgr.Player == None || Mgr.InCutscene() || Mgr.GetExt().CutsceneHeld())
         return 0;
@@ -151,6 +178,9 @@ function int RunningKind()
     d = Director();
     if (d != None && d.IsInState('GamePlay'))
         return KIND_QUID;
+    f = FlyDirector();
+    if (f != None && f.IsInState('GamePlay') && Mgr.Player.IsA('FlyingCarHarry'))
+        return KIND_FLY;
     return 0;
 }
 
@@ -191,7 +221,9 @@ function Tick(float dt)
     // the partner left and we play on alone: the match is ours again
     if (!Mgr.bConnected)
     {
-        if (Phase == ST_WATCH && Kind == KIND_QUID && MatchMap == Mgr.MapName())
+        // (the kept flight role stays: after a crash both games load the
+        // save, the link drops for a moment and the same player flies on)
+        if (Phase == ST_WATCH && (Kind == KIND_QUID || Kind == KIND_FLY) && MatchMap == Mgr.MapName())
         {
             QuidPartnerLeft();
             return;
@@ -230,6 +262,17 @@ function Open(int k)
     MatchMap = Mgr.MapName();
     if (Mgr.Player != None)
         DuelOp = Duellist(Mgr.Player.DuelOpponent);
+    // the flight goes on after a load: the same player flies
+    if (k == KIND_FLY && default.KeptMap == MatchMap)
+    {
+        Mgr.LogMsg("match: flight on "$MatchMap$" goes on, we play="$default.bKeptWePlay);
+        if (Mgr.bIsHost && default.bKeptWePlay)
+            Decided = "H";
+        else if (Mgr.bIsHost)
+            Decided = "G";
+        Start(default.bKeptWePlay);
+        return;
+    }
     Phase = ST_CHOOSE;
     Mgr.LogMsg("match: start of a "$KindName()$" on "$MatchMap$", choosing who plays");
     SendState();
@@ -241,6 +284,8 @@ function string KindName()
 {
     if (Kind == KIND_QUID)
         return "quidditch";
+    if (Kind == KIND_FLY)
+        return "flight";
     return "duel";
 }
 
@@ -338,6 +383,11 @@ function string PickRole(int p, string own, string other)
 
 function Start(bool bWePlay)
 {
+    if (Kind == KIND_FLY)
+    {
+        default.KeptMap = MatchMap;
+        default.bKeptWePlay = bWePlay;
+    }
     if (bWePlay)
     {
         Phase = ST_PLAY;
@@ -361,11 +411,11 @@ function CloseMenu()
         c.menuBook.CloseBook();
 }
 
-// The partner left while we watched their Quidditch match: ours stood
-// still and cannot go on from there, the last save starts it again.
+// The partner left while we watched their Quidditch match or flight: ours
+// stood still and cannot go on from there, the last save starts it again.
 function QuidPartnerLeft()
 {
-    Mgr.LogMsg("match: partner left during their quidditch, loading the last save");
+    Mgr.LogMsg("match: partner left during their "$KindName()$", loading the last save");
     EndWatchView();
     Phase = ST_DONE;
     Mgr.ShowMsg(MsgQuidLeft, Mgr.RemoteName);
@@ -410,11 +460,46 @@ function WatchQuid(float dt)
 
 // Watching: the camera follows the partner's figure (it moves also while
 // our game is paused, bAlwaysTick). Our own figure is hidden.
+// Watching the flight: during a cutscene (both games play it) the
+// cutscene's camera shows it.
+function WatchFly(float dt)
+{
+    if (Mgr.Player == None)
+        return;
+    if (FW == None)
+    {
+        FW = new class'CoopExtFlyWatch';
+        FW.Init(Mgr, MatchMap);
+    }
+    if (Mgr.InCutscene() || Mgr.GetExt().CutsceneHeld())
+    {
+        if (WatchCam != None && Mgr.Player.ViewTarget == WatchCam)
+            Mgr.Player.ViewTarget = Mgr.Player.Cam;
+        return;
+    }
+    if (WatchCam == None)
+    {
+        WatchCam = Mgr.Spawn(class'CoopExtWatchCam', , , Mgr.Player.Location, Mgr.Player.Rotation);
+        if (WatchCam == None)
+            return;
+        WatchCam.FixBlend = 15.0;
+        Mgr.LogMsg("match: watching "$Mgr.RemoteName$" fly");
+    }
+    bWatchView = true;
+    Mgr.Player.ViewTarget = WatchCam;
+    FW.WatchTick(dt, WatchCam);
+}
+
 function WatchTick(float dt)
 {
     if (Kind == KIND_QUID)
     {
         WatchQuid(dt);
+        return;
+    }
+    if (Kind == KIND_FLY)
+    {
+        WatchFly(dt);
         return;
     }
     Mgr.UpdatePuppet();
@@ -793,6 +878,8 @@ function EndWatchView()
         UnfreezeDuel();
     if (QW != None)
         QW.Unfreeze();
+    if (FW != None)
+        FW.Unfreeze();
     if (HChargeFX != None)
         HChargeFX.Destroy();
     HChargeFX = None;
@@ -900,7 +987,7 @@ function bool HidePartner()
     if (QuidMap == 0)
     {
         QuidMap = 2;
-        if (Director() != None)
+        if (Director() != None || FlyDirector() != None)
             QuidMap = 1;
     }
     return QuidMap == 1 || (Phase == ST_PLAY && Kind != 0);
@@ -953,6 +1040,18 @@ function PlayTick()
         Mgr.LogMsg("match: duel over, won="$bWon$" (outcome "$k$")");
         Mgr.SendPeer("MRESULT|"$MatchMap$"|duel|"$B(bWon));
         Phase = ST_DONE;
+        return;
+    }
+    // the flight ends with its cutscene and the level change (both games)
+    if (Kind == KIND_FLY)
+    {
+        if (FW == None)
+        {
+            FW = new class'CoopExtFlyWatch';
+            FW.Init(Mgr, MatchMap);
+        }
+        if (Mgr.bConnected)
+            FW.PlayerTick();
         return;
     }
     d = Director();
@@ -1070,6 +1169,17 @@ function bool PeerMessage(out string parts[24], int n)
         }
         return true;
     }
+    if (parts[2] == "MFH" || parts[2] == "MFS")
+    {
+        if (Watching() && Kind == KIND_FLY && parts[3] == MatchMap && FW != None)
+        {
+            if (parts[2] == "MFH" && n >= 22)
+                FW.PeerCar(parts, WatchCam);
+            else if (parts[2] == "MFS" && n >= 8)
+                FW.PeerHud(parts);
+        }
+        return true;
+    }
     if (parts[2] == "MRESULT")
     {
         if (n >= 6 && Watching() && parts[3] == MatchMap)
@@ -1085,6 +1195,18 @@ function PeerState(string map, int p)
         return;
     if (p < 0 || p > 2)
         p = 0;
+    // the host chooses again (it does not know who flies any more): we
+    // choose again too
+    if (!Mgr.bIsHost && Kind == KIND_FLY && map == MatchMap && (Phase == ST_PLAY || Phase == ST_WATCH))
+    {
+        Mgr.LogMsg("match: the host chooses again who flies");
+        if (bWatchView)
+            EndWatchView();
+        default.KeptMap = "";
+        Phase = ST_NONE;
+        Kind = 0;
+        MatchMap = "";
+    }
     bPeerOpen = true;
     PeerPick = p;
     if (Phase == ST_CHOOSE && BothOpenAt == 0)
@@ -1344,6 +1466,8 @@ function string HintText()
     {
         if (Kind == KIND_QUID)
             return MatchWatchQuidText;
+        if (Kind == KIND_FLY)
+            return MatchWatchFlyText;
         return MatchWatchDuelText;
     }
     if (!Choosing())

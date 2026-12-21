@@ -195,6 +195,9 @@ func (a *App) Host(name, password string) error {
 	if s.PlayerName == "" {
 		return E("err.noName")
 	}
+	if err := gameNotReady(s.GamePath); err != nil {
+		return err
+	}
 	name = cleanName(name, 32)
 	if name == "" {
 		name = s.PlayerName + "'s lobby"
@@ -211,6 +214,7 @@ func (a *App) Host(name, password string) error {
 		info: LobbyInfo{
 			Name: name, HostName: s.PlayerName, Locked: password != "",
 			Players: 1, Max: 2, Version: protoVersion, App: version,
+			Game: detectExtended(s.GamePath).Tag,
 		},
 	}
 	a.room = r
@@ -270,6 +274,10 @@ func (a *App) Join(hostPK, password string) error {
 	if s.PlayerName == "" {
 		return E("err.noName")
 	}
+	if err := gameNotReady(s.GamePath); err != nil {
+		return err
+	}
+	mine := detectExtended(s.GamePath).Tag
 	a.mu.Lock()
 	if a.mode != "idle" {
 		a.mu.Unlock()
@@ -292,6 +300,15 @@ func (a *App) Join(hostPK, password string) error {
 			return E("err.hostNewer", "version", info.App, "mine", version)
 		}
 		return E("err.hostOlder", "version", info.App, "mine", version)
+	}
+	// ... and the same Extended Mod with the same add-ons (the same maps).
+	if info.Game != mine {
+		a.mu.Unlock()
+		host := gameTagText(info.Game)
+		if info.Game == "" {
+			host = "?"
+		}
+		return E("err.gameDiffers", "host", host, "mine", gameTagText(mine))
 	}
 	a.mode = "joining"
 	a.errMsg = nil
@@ -968,8 +985,7 @@ func (a *App) launchGame(r *room) error {
 		a.mu.Unlock()
 		return err
 	}
-	if !isGameRoot(s.GamePath) {
-		err := E("err.gameNotFound")
+	if err := gameNotReady(s.GamePath); err != nil {
 		a.mu.Lock()
 		a.setErr(asMsg(err))
 		a.mu.Unlock()
@@ -1102,8 +1118,8 @@ func (a *App) StartSolo(start string) error {
 	if mods.Busy() {
 		return E("err.modBuilding")
 	}
-	if !isGameRoot(s.GamePath) {
-		return E("err.gameNotFound")
+	if err := gameNotReady(s.GamePath); err != nil {
+		return err
 	}
 	a.mu.Lock()
 	if a.mode != "idle" {
@@ -1193,6 +1209,7 @@ type UIState struct {
 	Room        *UIRoom       `json:"room"`
 	Characters  []Character   `json:"characters"`
 	GameRunning bool          `json:"gameRunning"`
+	Extended    ExtendedInfo  `json:"extended"` // the Extended Mod in the game folder
 	Version     string        `json:"version"`
 	ModBuild    ModBuildState `json:"modBuild"`
 	Starts      []StartOption `json:"starts"`           // start points for solo
@@ -1231,7 +1248,7 @@ func (a *App) State() UIState {
 	defer a.mu.Unlock()
 	st := UIState{
 		ModBuild: mb,
-		Settings: s, GameFound: isGameRoot(s.GamePath), Mode: a.mode,
+		Settings: s, GameFound: isGameRoot(s.GamePath), Extended: detectExtended(s.GamePath), Mode: a.mode,
 		Status: a.status, Error: a.errMsg, Lobbies: a.lobbies,
 		Refreshing: a.refreshing, Characters: characters, GameRunning: a.game.Running(),
 		Version: version, Starts: startOptions(s.GamePath), Update: updates.State(),

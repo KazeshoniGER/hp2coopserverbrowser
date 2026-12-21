@@ -22,13 +22,13 @@ No port forwarding, no IP addresses to type in, no router settings. Connections 
 - At 0 health in co-op you lie unconscious instead of loading a save game. The host decides in the lobby whether the partner can revive you: hold a spell on you for 4 s, release, and when it hits you get up with 30 % health; otherwise you get up when either player's next cutscene starts, beside the partner (50 % health; 30 % when reviving is on, since you could have been revived anyway). Both unconscious: as in the solo game, the last save is loaded, in both games, and both start with 30 % health. Saves are shared: a save book (or a new level) saves both games. Dying in a boss fight loads the save for both, so the whole fight starts again. In solo everything works as in the original game.
 - **Unstuck** (ESC menu, co-op only): round buttons on the right. *Unstuck* puts you back where you stood safely a few seconds ago; *To <partner>* puts you beside your partner (same level, not in a boss fight; also while you wait frozen at a cutscene for the partner, which then starts there, and while you lie unconscious, so the partner can revive you). Unconscious and fallen where the partner cannot come (far below them, in water or a harmful zone), you are brought beside them after 4 s. Parts of a level that the map shows or hides as you walk (such as the Whomping Willow seen from the tunnel) are set as they were at that place. 10 s cooldown: the buttons turn grey and show the seconds left, also in their tooltip; under the mouse they light up like the game's own icons; only positions and that show/hide state are sent.
 - **Last save** (ESC menu, co-op only, third round button with the book): for when something hangs that nothing else fixes. One player asks, the other has 30 s to agree with the same button (both see the seconds left); then both games load the last shared save. If needed, the host can force it: clicking the button again while the host's own request is open loads in both games at once. A guest's request never loads anything by itself: the go counts only while your own vote is open, and only the host can force. 10 s cooldown between two requests; only possible on the same level.
-- Health display: under your own lightning bolt a smaller one shows your partner's health; both show the player names.
-- **Duels and Quidditch:** one player plays, chosen in the ESC menu; the other watches live (see [Playing](#playing)).
+- Health display: under your own lightning bolt a smaller one shows your partner's health; both show the player names. In the flying car and on the broom, where the game shows no health of your own, the partner's is left out too.
+- **Duels, Quidditch and the flying car:** one player plays, chosen in the ESC menu; the other watches live (see [Playing](#playing)).
 - **Rejoin** after a crash or drop-out, and **Last shared save** to go on another day (see [Playing](#playing)).
-- **One-click updates**, signed by the maintainer (see [Installation](#3-hp2-coop-launcher)).
+- **One-click updates**, signed by the maintainer (see [Installation](#4-hp2-coop-launcher)).
 - Skipping a cutscene is a vote: one player starts it ("Kaze wants to skip the cutscene (1/2)"), the cutscene is skipped in both games when the other agrees. Votes and the go name the cutscene: a vote for an earlier cutscene does not skip the next one, and a go that arrives a moment before the cutscene runs in the other game (between two cutscenes of a chain) is carried out as soon as it does. A skip that arrives while the game is still fast-forwarding the previous cutscene is tried again for a few seconds; if the partner votes for a cutscene this game has already passed, the partner may skip it alone.
 
-This repository contains the launcher and the co-op mod's original classes (MIT, see [Credits](#credits)). Game files and the M212 engine are **not** included. Install them from their original sources as described below.
+This repository contains the launcher and the co-op mod's original classes (MIT, see [Credits](#credits)). Game files, the M212 engine and the HP2 PC Extended Mod are **not** included. Install them from their original sources as described below.
 
 ---
 
@@ -47,7 +47,18 @@ Join the [Discord](https://discord.gg/th3K6Epnug) if you need help with M212 HP2
 
 PS: Please do not share any binaries or executables related to the editor/engine outside of the Discord server. 
 
-### 3. HP2 Coop Launcher
+### 3. HP2 PC Extended Mod (by DivingDeep39 and Liuke Withoutacoolname)
+
+The co-op builds on the Extended Mod: the launcher starts only with it, and host and guest need the same version with the same add-ons. Install everything from its own page and follow its instructions, in this order:
+
+1. M212 engine 3.4A (step 2 above).
+2. [HP2 PC Extended Mod](https://hp-games.net/mods-cs-hp2pcextendedmod-en): the main files, then the language pack of your game.
+3. Its three add-ons from the same page: *Advanced Flying Car* (AdvFC), *Adv4* and *Adv10*.
+4. [Cut & Restored Maps](https://hp-games.net/mods-cs-cutandrestoredmaps-en).
+
+The launcher only recognises the Extended Mod (its version note `v.<date>.txt` in the game folder, its classes in `System\HGame.u` and the add-ons' notes); nothing of it is downloaded, changed or passed on. *Options* shows whether it was found and links to its page. The lobby list shows a host with another Extended version or other add-ons, and joining such a host says what differs.
+
+### 4. HP2 Coop Launcher
 
 Download it only from this repository's **[Releases](https://github.com/KazeshoniGER/hp2coopserverbrowser/releases/latest)**, or build it yourself. Never run an `HP2Coop.exe` someone sends you, see [Security](#security).
 
@@ -69,13 +80,13 @@ You do **not** need to install the co-op mod ([hp2-coop-multiplayer](https://git
 - `Build`: where the mod is compiled, with its sources.
 - `Mod`: the built packages.
 
-Single player stays plain M212. To remove the co-op, delete `HP2CoopLauncher` (and `Documents\HP2Coop-*`). An older launcher version, or the co-op mod's own installer, replaced the game's `System\HGame.u`; the launcher puts the plain M212 file back from the backup the installer made (`HGame.u.bak-hp2coop`) and removes what older versions put into the game folder. The co-op mod installer's `instances` folder is no longer used; you can delete it.
+Single player stays the game as you installed it (M212 with the Extended Mod). To remove the co-op, delete `HP2CoopLauncher` (and `Documents\HP2Coop-*`). An older launcher version, or the co-op mod's own installer, replaced the game's `System\HGame.u`; the launcher puts the plain M212 file back from the backup the installer made (`HGame.u.bak-hp2coop`) and removes what older versions put into the game folder. The co-op mod installer's `instances` folder is no longer used; you can delete it.
 
 If the game is in `Program Files`, start the launcher once as administrator, so it can create its folder there.
 
-**Characters are prepared automatically.** Once a game folder is set, the launcher builds the game side of the mod on your PC (1–3 minutes, only the first time, after launcher updates and after an M212 update changed the game's packages). No Python or other tools are needed:
+**Characters are prepared automatically.** Once a game folder is set, the launcher builds the game side of the mod on your PC (1–3 minutes, only the first time, after launcher updates and after an M212 or Extended Mod update changed the game's packages). No Python or other tools are needed:
 
-1. It gets the game's script sources (about 28 MB, from [HP2UScriptDecompile](https://github.com/metallicafan212/HP2UScriptDecompile) at a fixed commit, the same the co-op mod uses). Every file is checked against a SHA-256 list built into the launcher; a file that does not match is rejected.
+1. It exports the classes of your own Extended `HGame.u` with M212's compiler (`ucc batchexport`, kept in the launcher's settings folder until that file changes). Only the textures HGame imports are downloaded (from [HP2UScriptDecompile](https://github.com/metallicafan212/HP2UScriptDecompile) at a fixed commit); every file is checked against a SHA-256 list built into the launcher, and a file that does not match is rejected.
 2. It takes the co-op mod's classes from [hp2-coop-multiplayer](https://github.com/jenyaalexanov/hp2-coop-multiplayer) at a fixed commit; they are part of the launcher (`launcher/modsrc/coopmod`, with their license) and checked the same way, so nothing is downloaded for them. Our files replace the ones we changed (`launcher/modsrc/coopmod-changes.diff` shows every change against the original) and our own classes are added. Then it compiles `HGame.u` with M212's compiler in its build folder; if compiling fails, the previous build stays in use.
 3. It compiles our own package `HP2CoopExt.u` (`launcher/modsrc/HP2CoopExt`). The mod loads it at runtime through a small docking class (`HGame.CoopExt`); if it is missing, the game plays like the plain co-op mod (everyone as Harry). Already in it: the HUD parts, the characters (list, models, animations, wand size, voice pitch, brooms), the ESC menu's Unstuck / To-partner / Last save buttons, the vote to skip cutscenes and reviving the partner, shared cutscenes (sync, waiting for the partner, waking up in them, "both unconscious"), shared saves, rejoining, duels and Quidditch (who plays, watching), and the shared world (moving parts, the partner's triggers, enemies). HGame keeps only what must live in the game's own classes: the figures' states (unconscious, getting up, waiting) and small hooks in the cutscene, save book, HUD and ESC menu. It also shows our messages ("... revived you", "Connected with ...") readably in the middle of the screen. Without the extension nobody falls unconscious: players die as in the plain co-op mod, and messages go to the console line. Our features move into this package step by step, so updates of the co-op mod or M212 touch as little of our work as possible.
 4. It generates the character models (`HP2CoopDraconia.u`, about 40 MB) from your own game files:
@@ -104,9 +115,10 @@ Windows may show a SmartScreen warning on first start because the file has no pa
 
 **In the game:** the partner's health is shown as a smaller lightning bolt row below your own, with their name.
 
-**Duels and Quidditch:** these are made for one player. When both players are at the start, both games stand still and each player chooses in the ESC menu: *I play* or *{partner} plays*. Same choice: that player plays. Different choices: the player with priority plays (first the host; after every such decision the other one gets priority, so it stays fair). If only one answers within 20 seconds, that answer counts; if nobody answers, the player with priority plays. The other player watches:
+**Duels, Quidditch and the flying car:** these are made for one player. When both players are at the start, both games stand still and each player chooses in the ESC menu: *I play* or *{partner} plays*. Same choice: that player plays. Different choices: the player with priority plays (first the host; after every such decision the other one gets priority, so it stays fair). If only one answers within 20 seconds, that answer counts; if nobody answers, the player with priority plays. The other player watches:
 - **Duel:** the watcher sees the duel from the same camera spot as the player: the opponent moves, charges and casts as in the player's game, the player's spells fly the same way, hits and bounced spells look the same, and the spell selector on the left shows the player's choice. The watcher's own figure is hidden, also in the player's game, so it does not stand on the stage.
 - **Quidditch:** both fly as their own character: the launcher takes the broom out of Harry's broom model and puts it under each character's own model, moved with Harry's broom animations on the character's bone lengths (`launcher/broom.go`), so every character flies with all of Harry's moves, looks included. Characters whose skeleton cannot be built that way (Nearly Headless Nick, Goyle, Draconia) fly as one of the game's own broom models (Draco, Fred/George, Oliver, a Quidditch player). The watcher sees the match live as the player sees it: the same camera view (also in the trench run), the player's broom flight with its moves (turns, boost, kicks, bumps, reaching for the Snitch), the Seeker, the Snitch, the Bludgers and the other players where they are in the player's game, and the same progress bar, score and health. The watcher's own match stands still meanwhile and cannot be lost or won on its own. If the player leaves during the match, the watcher's game loads the last save (its match stood still and cannot go on from there).
+- **Flying car** (Extended Mod's *Advanced Flying Car*): the car stays the car for both. The watcher sees the player's car fly as it flies in the player's game (moves, boost trail and sound), through the player's camera, with the same damage, boost and Muggle-sighting bars. The watcher's own car flies along invisibly through the same triggers, so lightning, wind, clouds, music, hints and cutscenes happen in both games; it cannot be hit, seen or crash. A lightning strike or a searchlight on the player's car flashes and beeps in the watcher's game too. After a crash both games load the save and the same player flies on, without a new vote. If the player leaves during the flight, the watcher's game loads the last save.
 
 At the end both games take the player's result (won or lost), with the same result cutscene, house points and story.
 
@@ -137,23 +149,24 @@ Harry Potter 2 never had a co-op. This project adds one in layers, each kept apa
 
 1. **The game** (EA, 2002): your own installed copy. Its files are never changed.
 2. **M212** (Metallicafan212): an improved engine for the game. It brings the compiler we build with and *mod folders*: a folder `ModFolders\<name>\System` whose files the game loads in front of its own, without replacing them.
-3. **The co-op mod** ([hp2-coop-multiplayer](https://github.com/jenyaalexanov/hp2-coop-multiplayer), MIT): the second player, spell sync, map changes. We use its original classes at a fixed commit and change them only where we need a hook; `launcher/modsrc/coopmod-changes.diff` lists every change.
-4. **Our extension** (`HP2CoopExt`): everything we add (characters, reviving, shared cutscenes and saves, rejoin, unstuck, HUD) lives in a package of its own. The co-op mod's code only calls into it through one small class (`HGame.CoopExt`).
-5. **The launcher**: lobby, encrypted connection, and the part that puts the layers together on your PC.
+3. **The HP2 PC Extended Mod** (DivingDeep39, Liuke Withoutacoolname) with its add-ons and Cut & Restored Maps: the game's classes we build on, taken from your own `HGame.u`.
+4. **The co-op mod** ([hp2-coop-multiplayer](https://github.com/jenyaalexanov/hp2-coop-multiplayer), MIT): the second player, spell sync, map changes. We use its original classes at a fixed commit and change them only where we need a hook; `launcher/modsrc/coopmod-changes.diff` lists every change.
+5. **Our extension** (`HP2CoopExt`): everything we add (characters, reviving, shared cutscenes and saves, rejoin, unstuck, HUD) lives in a package of its own. The co-op mod's code only calls into it through one small class (`HGame.CoopExt`).
+6. **The launcher**: lobby, encrypted connection, and the part that puts the layers together on your PC.
 
-**Why it is built on your PC.** Game files must not be passed around, so this repository holds none. The launcher takes the game's script sources and the co-op mod's classes at fixed versions (each file checked against a SHA-256 list), merges our changes in and compiles with *your* M212. The result fits exactly the game and engine version you have.
+**Why it is built on your PC.** Game files must not be passed around, so this repository holds none. The launcher takes the classes of your own Extended `HGame.u`, adds the co-op mod's classes at a fixed version (each file checked against a SHA-256 list), merges our changes in and compiles with *your* M212. The result fits exactly the game, engine and Extended version you have.
 
-**Why nothing of the game is changed.** Earlier, co-op mods replaced the game's `System\HGame.u`; single player then ran the co-op code too, and every M212 update could overwrite the mod (or the mod the update). Now the launcher keeps everything in `HP2CoopLauncher` inside the game folder (see [Installation](#3-hp2-coop-launcher)):
+**Why nothing of the game is changed.** Earlier, co-op mods replaced the game's `System\HGame.u`; single player then ran the co-op code too, and every M212 update could overwrite the mod (or the mod the update). Now the launcher keeps everything in `HP2CoopLauncher` inside the game folder (see [Installation](#4-hp2-coop-launcher)):
 
 - The games run from copies of their own (`P1` host, `P2` joining player). On an NTFS drive (the usual Windows drive) these copies consist of links to the game's folders and files, so they take no extra space and always see the current game files. Only their settings are their own (window, language, user folder).
 - On a drive without links (exFAT or FAT, often external disks and USB sticks) the launcher notices that and makes real copies instead. They need about as much space as the game three times over (`P1`, `P2`, `Build`) and are brought up to date before each start. An NTFS drive is still the better place for the game.
-- Our packages reach those copies through M212's mod folder. The game's own `HGame.u` stays plain M212; in the co-op copies ours is loaded in front of it.
+- Our packages reach those copies through M212's mod folder. The game's own `HGame.u` (the Extended Mod's) stays as it is; in the co-op copies ours is loaded in front of it.
 - Compiling happens in a third copy (`Build`), with its sources and package list, so the game's folders and your M212 settings never see it. Its package list gets `IpDrv` (the network classes the co-op needs) before `HGame`; a plain M212 does not list it.
 
 **What that gives.**
 
-- Single player stays plain M212.
-- An M212 update replaces files in the game folder: the launcher notices it, links the copies to the new files and rebuilds the mod against them.
+- Single player stays the game as you installed it.
+- An M212 or Extended Mod update replaces files in the game folder: the launcher notices it, links the copies to the new files and rebuilds the mod against them.
 - A new version of the co-op mod: we move the fixed commit and look at the diff, our extension is not touched.
 - Removing the co-op is deleting one folder.
 
@@ -164,7 +177,7 @@ Goal: playing with strangers must not put anyone at risk.
 **What the launcher guarantees**
 
 - **Nothing from other players is ever downloaded or executed.** The launcher only starts the `game.exe` in your own game folder and, for an update, its own signed new version. Other players cannot send files, maps or commands.
-- **Only two downloads, both checked.** When preparing the characters, the launcher downloads the game's script sources from one pinned GitHub commit and accepts each file only if its SHA-256 matches the list built into the launcher, so nobody can change what gets compiled. The update check reads this repository's newest release and installs only what carries the maintainer's signature (see *Updates must be signed*).
+- **Only two downloads, both checked.** When preparing the characters, the launcher downloads the game textures HGame imports from one pinned GitHub commit and accepts each file only if its SHA-256 matches the list built into the launcher, so nobody can change what gets compiled. The update check reads this repository's newest release and installs only what carries the maintainer's signature (see *Updates must be signed*).
 - **Lobby and player data are treated as plain text only.** Names are sanitized, length-limited and never inserted as HTML. The interface uses a strict Content Security Policy.
 - **The local control interface is locked down.** It only listens on `127.0.0.1`. Other websites cannot control the launcher, not even via DNS rebinding: host, origin and content-type checks.
 - **Remote game data only reaches the game.** Packets from the other player are delivered only to the game's co-op port (`127.0.0.1:7777`), limited in size (max. 1500 bytes) and rate. No other program or port on your PC is reachable through the launcher.
@@ -198,7 +211,7 @@ Please do not post security issues publicly. Report them to the repository owner
 
 ## Building
 
-Optional: most players simply download the finished `HP2Coop.exe` (see [Installation](#3-hp2-coop-launcher)). Build it yourself if you want to be sure the exe is made from exactly this code. You don't need to install anything. Takes about five minutes the first time.
+Optional: most players simply download the finished `HP2Coop.exe` (see [Installation](#4-hp2-coop-launcher)). Build it yourself if you want to be sure the exe is made from exactly this code. You don't need to install anything. Takes about five minutes the first time.
 
 1. **Download this repository:** on this page, click the green **Code** button, then **Download ZIP**. You get a `.zip` file.
 2. **Unpack it:** right-click the `.zip` file → **Extract All…** → **Extract**.
@@ -211,7 +224,7 @@ Optional: most players simply download the finished `HP2Coop.exe` (see [Installa
 
 If the window shows a red "Build failed" message, copy its whole text and ask for help.
 
-**A newer version:** the launcher installs it itself (see [Updates with one click](#3-hp2-coop-launcher)). Or download and unpack the repository again (steps 1–2) and double-click `build.bat` again: the version number comes from the `VERSION` file, so your own build counts as that release.
+**A newer version:** the launcher installs it itself (see [Updates with one click](#4-hp2-coop-launcher)). Or download and unpack the repository again (steps 1–2) and double-click `build.bat` again: the version number comes from the `VERSION` file, so your own build counts as that release.
 
 ### For developers
 
@@ -325,6 +338,7 @@ launcher/
 ## Credits
 
 - **Metallicafan212** for the M212 engine
+- **DivingDeep39** and **Liuke Withoutacoolname** for the [HP2 PC Extended Mod](https://hp-games.net/mods-cs-hp2pcextendedmod-en), its add-ons and [Cut & Restored Maps](https://hp-games.net/mods-cs-cutandrestoredmaps-en), which the co-op builds on (each player installs them from there)
 - **jenyaalexanov** for [hp2-coop-multiplayer](https://github.com/jenyaalexanov/hp2-coop-multiplayer) (MIT license). Its original classes at a fixed commit are in `launcher/modsrc/coopmod` together with its license (`launcher/modsrc/coopmod/LICENSE`); `launcher/modsrc/HGame` holds our changed versions of some of them (diff: `launcher/modsrc/coopmod-changes.diff`) and our own classes.
 - **Die4Ever** for the [unrealscript-injector](https://github.com/Die4Ever/unrealscript-injector) whose `injects` mechanism `modbuild.go` follows.
 - Draconia Malfoy is generated on your PC by `launcher/draconia.go`; Harry's skeleton, Draco's head and Hermione's hands come from your own game files. The other characters' animation sets are made on your PC from Harry's (`launcher/retarget.go`).
@@ -336,7 +350,7 @@ This is an unofficial, non-commercial fan project, made as a hobby for the commu
 - HARRY POTTER characters, names and related indicia are © & ™ Warner Bros. Entertainment Inc. *Harry Potter and the Chamber of Secrets* (PC, 2002) is © Electronic Arts Inc. All other trademarks belong to their owners. The names of the game and its characters are used here only to say what the project works with.
 - **You need your own, legally obtained copy of the game.** The project does not replace a purchase and does not work without one.
 - **No game files are included or distributed**: no maps, models, textures, sounds, music, texts or compiled game packages. Everything the co-op mode needs from the game (character models, animations, the compiled `HGame.u`) is made on your own PC from your own copy. Saved games are never sent between players.
-- The game's script sources come from a third-party project ([HP2UScriptDecompile](https://github.com/metallicafan212/HP2UScriptDecompile)); the launcher downloads them on your PC and does not host them.
+- The textures HGame imports come from a third-party project ([HP2UScriptDecompile](https://github.com/metallicafan212/HP2UScriptDecompile)); the launcher downloads them on your PC and does not host them. The game's classes come from your own installed Extended Mod, which each player installs from its own page; nothing of it is in this repository.
 - **Nothing is sold.** The launcher is free; there are no payments, ads, donations, paid features or in-game purchases, and the project does not earn money in any other way.
 - The launcher does not bypass or change any copy protection or license check of the game; the game's own files stay untouched.
 

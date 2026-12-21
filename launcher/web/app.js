@@ -266,8 +266,19 @@ async function fillPreview(box, id) {
   box.append(strip);
 }
 
+// The Extended Mod's page (README: Installation).
+const EXTENDED_PAGE = "https://hp-games.net/mods-cs-hp2pcextendedmod-en";
+
+// A lobby's Extended Mod as players read it (extended.go: gameTagText).
+function gameTagText(tag) {
+  const names = { fc: "AdvFC", adv4: "Adv4", adv10: "Adv10" };
+  const parts = tag.split(" ")[0].split("+");
+  return [parts[0], ...parts.slice(1).map((p) => names[p] || p)].join(" + ");
+}
+
 function gameFolderHint() {
-  return state.gameFound ? t("setup.found") : t("setup.missing");
+  if (!state.gameFound) return t("setup.missing");
+  return state.extended.ok ? t("setup.extended", { version: state.extended.version }) : t("setup.noExtended");
 }
 
 function renderSetup() {
@@ -297,7 +308,15 @@ function fillLangSelects() {
 function setPathHint(id) {
   const h = $(id);
   h.textContent = gameFolderHint();
-  h.className = "hint " + (state.gameFound ? "ok" : "bad");
+  const ready = state.gameFound && state.extended.ok;
+  h.className = "hint " + (ready ? "ok" : "bad");
+  if (state.gameFound && !ready) {
+    const a = el("a", t("setup.extendedLink"));
+    a.href = EXTENDED_PAGE;
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    h.append(" ", a);
+  }
 }
 
 function renderOptions() {
@@ -337,6 +356,7 @@ function renderBrowse() {
     host.title = t("browse.hostId", { id: shortId(l.id) });
     host.append(el("span", " #" + shortId(l.id).slice(0, 4), "hint"));
     if (l.app && l.app !== state.version) host.append(el("div", t("browse.otherVersion", { version: l.app }), "hint bad"));
+    else if (state.extended.tag && l.game !== state.extended.tag) host.append(el("div", t("browse.otherGame", { game: l.game ? gameTagText(l.game) : "?" }), "hint bad"));
     tr.append(host);
     tr.append(el("td", l.players + "/" + l.max));
     const td = document.createElement("td");

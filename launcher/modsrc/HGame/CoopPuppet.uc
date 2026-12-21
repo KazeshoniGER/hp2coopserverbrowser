@@ -11,6 +11,7 @@ const SIDE_OFFSET = 80.0;
 const Z_CORRECT = 42.0;
 
 var CoopPuppetWand PuppetWand;   // drawn by the engine on models with a wand bone
+var ParticleFX WandFX;           // sparks at the wand tip while the partner aims
 var string CharId;
 var vector TargetLoc;
 var vector TargetVel;
@@ -266,6 +267,7 @@ simulated event Tick(float dt)
         DisableCollision();
 
     UpdatePuppetWand();
+    UpdateWandFX();
 
     if (MirrorOf != None)
     {
@@ -406,8 +408,41 @@ function UpdatePuppetWand()
         PuppetWand.ThirdPersonScale = PuppetWand.Default.ThirdPersonScale * Mgr.WandScale(CharId);
 }
 
+// Like the player's wand (baseWand.StartChargingSpell without a spell):
+// the wand's charge sparks at 20 units past the wand bone.
+function SetWandFX(bool bOn)
+{
+    if (bOn && WandFX == None && PuppetWand != None)
+    {
+        WandFX = Spawn(class'baseWand'.Default.fxChargeParticleFXClass, self, , Location);
+        if (WandFX == None)
+            return;
+        WandFX.SizeWidth.Base = 8.0;
+        WandFX.SizeLength.Base = 8.0;
+        WandFX.EnableEmission(True);
+    }
+    else if (!bOn && WandFX != None)
+    {
+        WandFX.Shutdown();   // the sparks die out, as on the player's wand
+        WandFX = None;
+    }
+}
+
+function UpdateWandFX()
+{
+    if (WandFX == None)
+        return;
+    if (WandFX.bDeleteMe || PuppetWand == None || bHidden || PuppetWand.bHidden)
+    {
+        SetWandFX(false);
+        return;
+    }
+    WandFX.SetLocation(WeaponLoc - (vect(0,0,20) >> WeaponRot));
+}
+
 simulated event Destroyed()
 {
+    SetWandFX(false);
     if (PuppetWand != None)
         PuppetWand.Destroy();
     Super.Destroyed();

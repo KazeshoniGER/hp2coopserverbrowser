@@ -36,7 +36,7 @@ var mods modBuilder
 func (mb *modBuilder) Ensure(gameRoot string, gameRunning bool) ModBuildState {
 	mb.mu.Lock()
 	defer mb.mu.Unlock()
-	if !isGameRoot(gameRoot) {
+	if !gameReady(gameRoot) {
 		return ModBuildState{State: "ready"}
 	}
 	if mb.running {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -78,6 +79,9 @@ func ensureInstance(gameRoot, name string, withMod bool) (string, error) {
 		return "", err
 	}
 	if err := ensureIniFiles(base, sys, name); err != nil {
+		return "", err
+	}
+	if err := refreshDefaults(base, sys); err != nil {
 		return "", err
 	}
 	if withMod {
@@ -512,4 +516,284 @@ func removeEditPackages(ini string, pkgs ...string) {
 			log.Printf("cleanup: removed our editor packages from %s", ini)
 		}
 	}
+}
+
+// refreshDefaults brings the instance's copies of the game's default
+// settings up to date when a mod changed them (the Extended Mod adds keys,
+// such as the flying car's speed boost, and new chapter states):
+// FrontEnd.ini is taken over, and in User.ini every key the new DefUser.ini
+// changed is set to its new value unless the player had changed that key.
+func refreshDefaults(base, sys string) error {
+	if err := refreshCopy(filepath.Join(base, "FrontEnd.ini"), filepath.Join(sys, "FrontEnd.ini")); err != nil {
+		return err
+	}
+	src, own := filepath.Join(base, "DefUser.ini"), filepath.Join(sys, "DefUser.ini")
+	newDef, err := os.ReadFile(src)
+	if err != nil {
+		return nil
+	}
+	oldDef, err := os.ReadFile(own)
+	if err != nil || bytes.Equal(oldDef, newDef) {
+		return nil
+	}
+	user := filepath.Join(sys, "User.ini")
+	if cur, err := os.ReadFile(user); err == nil {
+		merged := mergeIniDefaults(string(cur), string(oldDef), string(newDef))
+		if merged != string(cur) {
+			if err := os.WriteFile(user, []byte(merged), 0o644); err != nil {
+				return err
+			}
+			log.Printf("instance %s: User.ini takes the game's new default keys", filepath.Base(filepath.Dir(sys)))
+		}
+	}
+	return os.WriteFile(own, newDef, 0o644)
+}
+
+// refreshCopy replaces dst by a copy of src when they differ.
+func refreshCopy(src, dst string) error {
+	b, err := os.ReadFile(src)
+	if err != nil {
+		return nil
+	}
+	if old, err := os.ReadFile(dst); err == nil && bytes.Equal(old, b) {
+		return nil
+	}
+	return os.WriteFile(dst, b, 0o644)
+}
+
+type iniKey struct{ section, key string }
+
+// iniLines splits a settings text into lines; nl is its line break.
+func iniLines(text string) (lines []string, nl string) {
+	nl = "\n"
+	if strings.Contains(text, "\r\n") {
+		nl = "\r\n"
+	}
+	return strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n"), nl
+}
+
+// iniSection: the section a "[Name]" line opens (lower case), or "".
+func iniSection(l string) (string, bool) {
+	l = strings.TrimSpace(l)
+	if strings.HasPrefix(l, "[") && strings.HasSuffix(l, "]") {
+		return strings.ToLower(l[1 : len(l)-1]), true
+	}
+	return "", false
+}
+
+// iniEntry: the key and value of a "key=value" line; commented tells a
+// line the player switched off (";\tA=StrafeLeft").
+func iniEntry(l string) (key, value string, commented, ok bool) {
+	l = strings.TrimSpace(l)
+	if strings.HasPrefix(l, ";") {
+		l, commented = strings.TrimSpace(l[1:]), true
+	}
+	k, v, found := strings.Cut(l, "=")
+	k = strings.TrimSpace(k)
+	if !found || k == "" || strings.ContainsAny(k, " \t;[") {
+		return "", "", false, false
+	}
+	return k, v, commented, true
+}
+
+// iniValues reads the active "key=value" lines by section (the first value
+// of a key counts).
+func iniValues(text string) map[iniKey]string {
+	out := map[iniKey]string{}
+	lines, _ := iniLines(text)
+	sec := ""
+	for _, l := range lines {
+		if s, ok := iniSection(l); ok {
+			sec = s
+			continue
+		}
+		if k, v, commented, ok := iniEntry(l); ok && !commented {
+			ik := iniKey{sec, strings.ToLower(k)}
+			if _, seen := out[ik]; !seen {
+				out[ik] = v
+			}
+		}
+	}
+	return out
+}
+
+// commands splits a key binding into its commands ("Jump | Button bX"),
+// in lower case for comparing.
+func commands(v string) []string {
+	var out []string
+	for _, c := range strings.Split(v, "|") {
+		if c = strings.Join(strings.Fields(strings.ToLower(c)), " "); c != "" {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func sameCommands(a, b string) bool {
+	return strings.Join(commands(a), "|") == strings.Join(commands(b), "|")
+}
+
+// mergeIniDefaults applies to user what changed from oldDef to newDef:
+//   - a key the player still has at the old default gets the new value;
+//   - a key whose new default only adds commands (the Extended Mod's
+//     "| Button bCarBoost") gets those commands added to the player's own
+//     binding;
+//   - a key the player does not have is added, unless they switched it off;
+//   - anything else the player changed stays.
+func mergeIniDefaults(user, oldDef, newDef string) string {
+	oldV, newV := iniValues(oldDef), iniValues(newDef)
+	set := map[iniKey]string{} // the new line for a key the player has
+	var add []iniKey           // keys to add, in newDef's order
+	addVal := map[iniKey]string{}
+	seen := map[iniKey]bool{}
+	userKeys := map[iniKey]bool{}
+	{
+		lines, _ := iniLines(user)
+		sec := ""
+		for _, l := range lines {
+			if s, ok := iniSection(l); ok {
+				sec = s
+			} else if k, _, _, ok := iniEntry(l); ok {
+				userKeys[iniKey{sec, strings.ToLower(k)}] = true
+			}
+		}
+	}
+	cur := iniValues(user)
+	lines, _ := iniLines(newDef)
+	sec := ""
+	for _, l := range lines {
+		if s, ok := iniSection(l); ok {
+			sec = s
+			continue
+		}
+		k, _, commented, ok := iniEntry(l)
+		if !ok || commented {
+			continue
+		}
+		ik := iniKey{sec, strings.ToLower(k)}
+		if seen[ik] {
+			continue
+		}
+		seen[ik] = true
+		nv := newV[ik]
+		ov, hadOld := oldV[ik]
+		if hadOld && sameCommands(nv, ov) {
+			continue
+		}
+		cv, has := cur[ik]
+		switch {
+		case !has && !userKeys[ik]:
+			add = append(add, ik)
+			addVal[ik] = k + "=" + nv
+		case !has: // switched off by the player
+		case sameCommands(cv, nv):
+		case hadOld && sameCommands(cv, ov):
+			set[ik] = k + "=" + nv
+		case hadOld:
+			// Only commands added to the default are added to the
+			// player's binding; nothing of theirs is removed.
+			oc, nc, uc := commands(ov), commands(nv), commands(cv)
+			if len(nc) <= len(oc) || strings.Join(nc[:len(oc)], "|") != strings.Join(oc, "|") {
+				continue
+			}
+			parts := strings.Split(nv, "|")
+			v := strings.TrimRight(cv, " \t")
+			changed := false
+			for i, c := range nc[len(oc):] {
+				if !containsStr(uc, c) {
+					v += " | " + strings.TrimSpace(parts[len(oc)+i])
+					changed = true
+				}
+			}
+			if changed {
+				set[ik] = k + "=" + v
+			}
+		}
+	}
+	if len(set) == 0 && len(add) == 0 {
+		return user
+	}
+	ulines, nl := iniLines(user)
+	var out []string
+	sec = ""
+	done := map[iniKey]bool{}
+	endSection := func() {
+		// new keys of the section go before its closing blank lines
+		end := len(out)
+		for end > 0 && strings.TrimSpace(out[end-1]) == "" {
+			end--
+		}
+		tail := append([]string{}, out[end:]...)
+		out = out[:end]
+		for _, ik := range add {
+			if ik.section == sec && !done[ik] {
+				out = append(out, addVal[ik])
+				done[ik] = true
+			}
+		}
+		out = append(out, tail...)
+	}
+	sections := map[string]bool{"": true}
+	for _, l := range ulines {
+		if s, ok := iniSection(l); ok {
+			endSection()
+			sec = s
+			sections[s] = true
+			out = append(out, l)
+			continue
+		}
+		if k, _, commented, ok := iniEntry(l); ok && !commented {
+			ik := iniKey{sec, strings.ToLower(k)}
+			if v, ok := set[ik]; ok && !done[ik] {
+				out = append(out, v)
+				done[ik] = true
+				continue
+			}
+		}
+		out = append(out, l)
+	}
+	endSection()
+	for len(out) > 0 && strings.TrimSpace(out[len(out)-1]) == "" {
+		out = out[:len(out)-1]
+	}
+	var newSecs []string
+	for _, ik := range add {
+		if !done[ik] && !containsStr(newSecs, ik.section) {
+			newSecs = append(newSecs, ik.section)
+		}
+	}
+	for _, s := range newSecs {
+		out = append(out, "", "["+sectionName(newDef, s)+"]")
+		for _, ik := range add {
+			if ik.section == s && !done[ik] {
+				out = append(out, addVal[ik])
+				done[ik] = true
+			}
+		}
+	}
+	if strings.HasSuffix(user, "\n") {
+		out = append(out, "")
+	}
+	return strings.Join(out, nl)
+}
+
+func containsStr(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+// sectionName: the section's name as text writes it.
+func sectionName(text, lower string) string {
+	lines, _ := iniLines(text)
+	for _, l := range lines {
+		if s, ok := iniSection(l); ok && s == lower {
+			l = strings.TrimSpace(l)
+			return l[1 : len(l)-1]
+		}
+	}
+	return lower
 }

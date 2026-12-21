@@ -74,6 +74,7 @@ const REVIVE_HEALTH = 0.3;    // share of max health after a revive / restart
 const CUTSCENE_HEALTH = 0.5;  // ... when a cutscene wakes you and reviving is off
 var bool bDowned;             // we are unconscious
 var bool bRemoteDowned;       // the partner is unconscious
+var bool bRemoteWandFX;       // sparks at the partner's wand tip (aiming)
 // Shared saves (HP2CoopExt.CoopExtSave): the save we make now is the
 // partner's, so it is not announced back (CoopHarry.SaveGame).
 var bool bSaveFromPeer;
@@ -322,7 +323,8 @@ function WandSizeTick()
 
 function ApplyLocalCharacter()
 {
-    if (Player == None || Player.bIsGoyle)
+    // the flying car (Extended Mod) stays the car, with its own sounds
+    if (Player == None || Player.bIsGoyle || Player.IsA('FlyingCarHarry'))
         return;
     // Harry's shouts (spells, hits, jumps) are played without an explicit
     // pitch, so the actor's default sound pitch applies (64 = unchanged).
@@ -502,6 +504,7 @@ function ResetSituation()
 
     bDowned = false;
     bRemoteDowned = false;
+    bRemoteWandFX = false;
     bSaveFromPeer = false;
     if (Ext != None)
         Ext.LevelReset();
@@ -752,6 +755,7 @@ function OnPacket(string Text)
         if (bRemoteDowned != (n >= 21 && parts[20] == "1"))
             LogMsg(RemoteName$" unconscious: "$(n >= 21 && parts[20] == "1"));
         bRemoteDowned = (n >= 21 && parts[20] == "1");
+        bRemoteWandFX = (n >= 22 && parts[21] == "1");
         RChanAnim = '';
         RChanRate = 1.0;
         bRChanLoop = false;
@@ -1159,6 +1163,20 @@ function UpdatePuppet()
     Puppet.SetTarget(RLoc, RVel, RRot, RAnim, RAnimRate,
                      RChanAnim, RChanRate, bRChanLoop, RemoteName);
     Puppet.SetDowned(bRemoteDowned, bAllowRevive);
+    Puppet.SetWandFX(bRemoteWandFX);
+}
+
+// The sparks the game shows at the wand tip while aiming (holding the
+// mouse button), so the partner sees them too.
+function string WandFXFlag()
+{
+    local baseWand w;
+
+    w = baseWand(Player.Weapon);
+    if (w != None && !w.bUsingSword && w.fxChargeParticles != None
+        && w.fxChargeParticles.bEmit && !w.fxChargeParticles.bDeleteMe)
+        return "1";
+    return "0";
 }
 
 // ---------------------------------------------------------------------------
@@ -1475,7 +1493,8 @@ function SendState()
         $"|"$chanLoop
         $"|"$MyHudHealth(false)
         $"|"$MyHudHealth(true)
-        $"|"$DownedFlag();
+        $"|"$DownedFlag()
+        $"|"$WandFXFlag();
 
     Link.SendTo(s);
     SentCount++;

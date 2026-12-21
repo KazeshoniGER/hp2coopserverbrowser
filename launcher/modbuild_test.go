@@ -12,7 +12,7 @@ import (
 
 // An M212 update or a re-installed co-op mod changes the packages the mod is
 // compiled against: the stamp changes, so the mod is rebuilt. Our own
-// packages do not count.
+// packages do not count, but the game's own HGame.u (the Extended Mod's) does.
 func TestDepsStamp(t *testing.T) {
 	root := t.TempDir()
 	sys := filepath.Join(root, "System")
@@ -28,7 +28,6 @@ func TestDepsStamp(t *testing.T) {
 	write(extPkg+".u", "a")
 	write("Engine.int", "x")
 	s1 := depsStamp(root)
-	write("HGame.u", "bb")
 	write(draconiaPkg+".u", "bb")
 	write(extPkg+".u", "bb")
 	write("Engine.int", "yy")
@@ -38,6 +37,12 @@ func TestDepsStamp(t *testing.T) {
 	write("Engine.u", "v22")
 	if depsStamp(root) == s1 {
 		t.Error("stamp did not change for a changed Engine.u")
+	}
+	// The game's own HGame.u (the Extended Mod's) is the base of ours.
+	s2 := depsStamp(root)
+	write("HGame.u", "ccc")
+	if depsStamp(root) == s2 {
+		t.Error("stamp did not change for a changed HGame.u of the game")
 	}
 }
 

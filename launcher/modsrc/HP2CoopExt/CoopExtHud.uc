@@ -31,7 +31,10 @@ function Draw(Canvas Canvas, HPHud h, CoopManager mgr)
         && (Hud.managerCutScene == None || !Hud.managerCutScene.bBothBordersActive)
         && !PartnerHudMenuOpen())
     {
-        if (mgr.bConnected)
+        // Flying car and broom: the game shows no health of your own,
+        // so the partner's is left out as well.
+        if (mgr.bConnected && mgr.Player != None
+            && !mgr.Player.IsA('FlyingCarHarry') && !mgr.Player.IsA('BroomHarry'))
             DrawPartnerHealth(Canvas, mgr);
         DrawReviveInfo(Canvas, mgr);   // also while the partner is away
     }

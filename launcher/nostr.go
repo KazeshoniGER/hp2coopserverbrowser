@@ -44,7 +44,8 @@ type LobbyInfo struct {
 	Players  int    `json:"players"`
 	Max      int    `json:"max"`
 	Version  int    `json:"version"`
-	App      string `json:"app,omitempty"` // the host's launcher version
+	App      string `json:"app,omitempty"`  // the host's launcher version
+	Game     string `json:"game,omitempty"` // the host's Extended Mod: version, add-ons (extended.go)
 	Closed   bool   `json:"closed,omitempty"`
 	Seen     int64  `json:"seen"`
 }
@@ -155,6 +156,9 @@ func (c *nostrClient) FetchLobbies(timeout time.Duration) []LobbyInfo {
 		info.HostName = cleanName(info.HostName, 20)
 		if !releaseFileRe.MatchString("HP2Coop-" + info.App + ".exe") {
 			info.App = "" // only a plain x.y.z is shown
+		}
+		if !gameTagRe.MatchString(info.Game) {
+			info.Game = ""
 		}
 		if prev, ok := latest[ev.PubKey]; ok && prev.Seen >= info.Seen {
 			continue
