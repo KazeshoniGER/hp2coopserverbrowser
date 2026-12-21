@@ -82,7 +82,7 @@ You do **not** need to install the co-op mod ([hp2-coop-multiplayer](https://git
 
 Single player stays the game as you installed it (M212 with the Extended Mod). To remove the co-op, delete `HP2CoopLauncher` (and `Documents\HP2Coop-*`). An older launcher version, or the co-op mod's own installer, replaced the game's `System\HGame.u`; the launcher puts the plain M212 file back from the backup the installer made (`HGame.u.bak-hp2coop`) and removes what older versions put into the game folder. The co-op mod installer's `instances` folder is no longer used; you can delete it.
 
-If the game is in `Program Files`, start the launcher once as administrator, so it can create its folder there.
+If the game is in `Program Files`, Windows lets only administrators write there: right-click the launcher and choose **Run as administrator** each time, or move the game folder somewhere else (for example `C:\Games`).
 
 **Characters are prepared automatically.** Once a game folder is set, the launcher builds the game side of the mod on your PC (1–3 minutes, only the first time, after launcher updates and after an M212 or Extended Mod update changed the game's packages). No Python or other tools are needed:
 
@@ -122,7 +122,7 @@ Windows may show a SmartScreen warning on first start because the file has no pa
 
 At the end both games take the player's result (won or lost), with the same result cutscene, house points and story.
 
-Each launcher starts exactly **one** game. **Keep the launcher window open while playing.** It carries the connection.
+Each launcher starts exactly **one** game. **Keep the launcher window open while playing.** It carries the connection. The launcher has no other window and ends when you close it; if a game still runs, it stays in the background until the game ends, and starting it again brings its window back. What it does is logged in `%APPDATA%\HP2CoopLauncher\launcher.log`.
 
 **If someone drops out:**
 - A short internet outage is repaired by the launchers on their own (for up to 2 minutes); the games just wait.
@@ -298,6 +298,7 @@ Copy the `en` block in `launcher/web/i18n.js`, translate the values, and add the
 ```
 launcher/
   main.go     startup, local server, window, maintainer commands
+  hidden.go   runs without a console: messages, second start
   app.go      lobby state, host/join, solo, character choice
   nostr.go    lobby list and encrypted handshake
   tunnel.go   WebRTC connection to the partner

@@ -20,6 +20,8 @@ func (a *App) routes(quit func()) http.Handler {
 	sub, _ := fs.Sub(webFiles, "web")
 	mux.Handle("/", http.FileServer(http.FS(sub)))
 
+	// For a second start, which shows this launcher instead (hidden.go).
+	mux.HandleFunc("/api/hello", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(helloText)) })
 	mux.HandleFunc("/api/state", func(w http.ResponseWriter, r *http.Request) {
 		ui.Ping()
 		writeJSON(w, a.State())

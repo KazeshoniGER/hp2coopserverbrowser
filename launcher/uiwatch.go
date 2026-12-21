@@ -14,6 +14,7 @@ import (
 // ends. Nobody can use a lobby without the window anyway.
 type uiWatch struct {
 	mu   sync.Mutex
+	open time.Time // when the window was asked for
 	seen bool
 	last time.Time
 	bye  time.Time
@@ -24,7 +25,14 @@ var ui uiWatch
 const (
 	uiByeGrace   = 5 * time.Second
 	uiSilentQuit = 3 * time.Minute
+	uiNeverCame  = 5 * time.Minute // no window at all: nobody could end us
 )
+
+func (u *uiWatch) Open() {
+	u.mu.Lock()
+	u.open = time.Now()
+	u.mu.Unlock()
+}
 
 func (u *uiWatch) Ping() {
 	u.mu.Lock()
@@ -43,7 +51,7 @@ func (u *uiWatch) gone(now time.Time) bool {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	if !u.seen {
-		return false
+		return !u.open.IsZero() && now.Sub(u.open) > uiNeverCame
 	}
 	if !u.bye.IsZero() && !u.last.After(u.bye) && now.Sub(u.bye) > uiByeGrace {
 		return true // closed (a reload would have polled again)

@@ -61,7 +61,7 @@ function renderModBuild() {
   } else if (mb.state === "waiting") {
     text = t("mod.waiting");
   } else if (mb.state === "failed") {
-    text = t("mod.failed", { detail: mb.error || "" });
+    text = t("mod.failed", { detail: mb.error ? tMsg(mb.error) : "" });
   }
   box.hidden = !text;
   box.classList.toggle("failed", mb.state === "failed");

@@ -406,6 +406,7 @@ func (g *gameRunner) Start(gameRoot, player string, ini coopIni, onExit func()) 
 	// traffic goes through the launcher's encrypted link on 127.0.0.1.
 	cmd := exec.Command(exe, mapFile, "-NEWWINDOW", "-NOFRONTEND", "-MULTIHOME=127.0.0.1",
 		"INI=Game.ini", "USERINI=User.ini", "LOG=Game"+player+".log")
+	cmd.Args[0] = filepath.Base(exe) // the engine splits at the spaces of a path (runUCC)
 	cmd.Dir = sysDir
 	if err := cmd.Start(); err != nil {
 		return err

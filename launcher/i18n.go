@@ -1,6 +1,10 @@
 package main
 
-import "strings"
+import (
+	"errors"
+	"io/fs"
+	"strings"
+)
 
 // Msg is a translatable UI message. The launcher only sends keys and
 // arguments; the UI (web/i18n.js) turns them into text in the chosen
@@ -44,6 +48,9 @@ func E(key string, kv ...string) error { return UIError{M(key, kv...)} }
 func asMsg(err error) *Msg {
 	if ue, ok := err.(UIError); ok {
 		return ue.Msg
+	}
+	if errors.Is(err, fs.ErrPermission) {
+		return M("err.noAccess")
 	}
 	return M("err.generic", "detail", err.Error())
 }

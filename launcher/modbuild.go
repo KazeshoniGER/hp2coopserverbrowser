@@ -748,7 +748,7 @@ func writeRetargetSources(gameRoot, pkg string) error {
 		if err != nil {
 			return err
 		}
-		if err := runUCC(sys, filepath.Join(sys, "UCC.exe"), "batchexport", "HPModels.u", "animation", "psa", filepath.Dir(harryPSA)); err != nil {
+		if err := uccExport(sys, "HPModels.u", "animation", "psa", filepath.Dir(harryPSA)); err != nil {
 			return fmt.Errorf("export animations: %w", err)
 		}
 	}
@@ -1078,10 +1078,7 @@ func BuildMod(ctx context.Context, gameRoot string, progress func(step string, d
 		}
 	}
 	if uccErr != nil {
-		if why := uccLogErrors(); why != "" {
-			return fmt.Errorf("compile failed: %s (UCC.log in Documents\\HP2Coop-Build)", why)
-		}
-		return fmt.Errorf("compile failed (see UCC.log in Documents\\HP2Coop-Build): %w", uccErr)
+		return fmt.Errorf("compile failed: %w (see UCC.log in Documents\\HP2Coop-Build)", uccErr)
 	}
 	// The animation files (~27 MB each) are only needed to compile.
 	if old, _ := filepath.Glob(filepath.Join(root, draconiaPkg, "Models", "*.psa")); len(old) > 0 {
@@ -1135,7 +1132,7 @@ func exportGameClasses(gameRoot, sys string) (string, error) {
 	if err := os.MkdirAll(classes, 0o755); err != nil {
 		return "", err
 	}
-	if err := runUCC(sys, filepath.Join(sys, "UCC.exe"), "batchexport", "HGame.u", "class", "uc", classes); err != nil {
+	if err := uccExport(sys, "HGame.u", "class", "uc", classes); err != nil {
 		return "", err
 	}
 	// A whole HGame with the Extended Mod's own classes, or nothing.
@@ -1212,10 +1209,14 @@ func packageLoadsUC(gameRoot, classes string) []byte {
 
 // uccLogErrors: the compiler's own reasons from the build instance's
 // UCC.log (UTF-16 or plain), so a failed build says what is wrong
-// instead of only "exit status 1".
-func uccLogErrors() string {
+// instead of only "exit status 1". A log from before since is of another run.
+func uccLogErrors(since time.Time) string {
 	for _, d := range documentsDirs() {
-		b, err := os.ReadFile(filepath.Join(d, "HP2Coop-Build", "UCC.log"))
+		p := filepath.Join(d, "HP2Coop-Build", "UCC.log")
+		if fi, err := os.Stat(p); err != nil || fi.ModTime().Before(since.Add(-2*time.Second)) {
+			continue
+		}
+		b, err := os.ReadFile(p)
 		if err != nil {
 			continue
 		}
@@ -1233,6 +1234,7 @@ func uccLogErrors() string {
 			l := strings.ToLower(ln)
 			if strings.Contains(l, "error") && !strings.Contains(l, "exiting due to error") ||
 				strings.HasPrefix(l, "critical:") && !strings.Contains(l, "apperror called") ||
+				strings.Contains(l, "can't find file") || strings.HasPrefix(l, "failed to") ||
 				strings.Contains(l, "invalid parent") {
 				why = append(why, ln)
 			}

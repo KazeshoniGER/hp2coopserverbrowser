@@ -9,6 +9,7 @@ import (
 	"image/color"
 	"image/png"
 	"io"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
@@ -126,14 +127,14 @@ func exportTextures(gameRoot string) error {
 	if _, err := os.Stat(ucc); err != nil {
 		return fmt.Errorf("UCC.exe not found (is M212 installed?)")
 	}
-	if err := runUCC(sys, ucc, "batchexport", "HPModels.u", "texture", "bmp", dir); err != nil {
+	if err := uccExport(sys, "HPModels.u", "texture", "bmp", dir); err != nil {
 		return err
 	}
 	meshDir := filepath.Join(dir, "mesh")
 	if err := os.MkdirAll(meshDir, 0o700); err != nil {
 		return err
 	}
-	if err := runUCC(sys, ucc, "batchexport", "HPModels.u", "skeletalmesh", "psk", meshDir); err != nil {
+	if err := uccExport(sys, "HPModels.u", "skeletalmesh", "psk", meshDir); err != nil {
 		return err
 	}
 	// Harry's animations: for the standing pose of the preview (pose.go)
@@ -142,7 +143,7 @@ func exportTextures(gameRoot string) error {
 	if err := os.MkdirAll(animDir, 0o700); err != nil {
 		return err
 	}
-	if err := runUCC(sys, ucc, "batchexport", "HPModels.u", "animation", "psa", animDir); err != nil {
+	if err := uccExport(sys, "HPModels.u", "animation", "psa", animDir); err != nil {
 		log.Printf("preview: animations: %v", err)
 	}
 	// Only Harry's (and the own head poses, characters.go) are used; the
@@ -163,10 +164,10 @@ func exportTextures(gameRoot string) error {
 		if _, err := os.Stat(filepath.Join(sys, pkg+".u")); err != nil {
 			continue // not built on this PC
 		}
-		if err := runUCC(sys, ucc, "batchexport", pkg+".u", "texture", "bmp", dir); err != nil {
+		if err := uccExport(sys, pkg+".u", "texture", "bmp", dir); err != nil {
 			log.Printf("preview: %s textures: %v", pkg, err)
 		}
-		if err := runUCC(sys, ucc, "batchexport", pkg+".u", "skeletalmesh", "psk", meshDir); err != nil {
+		if err := uccExport(sys, pkg+".u", "skeletalmesh", "psk", meshDir); err != nil {
 			log.Printf("preview: %s models: %v", pkg, err)
 		}
 	}
@@ -177,6 +178,10 @@ func runUCC(sys, ucc string, args ...string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, ucc, args...)
+	// UCC splits its command line at the spaces of its own path ("C:\Program
+	// Files (x86)\...") and takes the pieces for its arguments: only its name.
+	cmd.Args[0] = filepath.Base(ucc)
+	start := time.Now()
 	cmd.Dir = sys
 	// UCC asks for admin rights it does not need here: run it with the
 	// user's normal rights, without a console window.
@@ -184,17 +189,65 @@ func runUCC(sys, ucc string, args ...string) error {
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("%v: %s", err, lastLine(string(out)))
+		log.Printf("ucc %s: %v\n%s", strings.Join(args, " "), err, lastLines(string(out), 12))
+		if why := uccLogErrors(start); why != "" {
+			return fmt.Errorf("%s (%v)", why, err)
+		}
+		return fmt.Errorf("%v: %s", err, lastLines(string(out), 1))
 	}
 	return nil
 }
 
-func lastLine(s string) string {
-	s = strings.TrimSpace(s)
-	if i := strings.LastIndexByte(s, '\n'); i >= 0 {
-		return s[i+1:]
+// uccExport has UCC export a package's objects of one kind into dir. UCC
+// cannot write to a path with letters outside the PC's code page (a Windows
+// user name is part of dir), so it writes beside itself, by a relative
+// path, and the files are moved from there.
+func uccExport(sys, pkg, kind, ext, dir string) error {
+	const name = "Export"
+	tmp := filepath.Join(filepath.Dir(sys), name)
+	if err := os.RemoveAll(tmp); err != nil {
+		return err
 	}
-	return s
+	defer os.RemoveAll(tmp)
+	if err := os.MkdirAll(tmp, 0o755); err != nil {
+		return err
+	}
+	if err := runUCC(sys, filepath.Join(sys, "UCC.exe"), "batchexport", pkg, kind, ext, `..\`+name); err != nil {
+		return err
+	}
+	return moveTree(tmp, dir)
+}
+
+// moveTree moves all files of src into dst (another drive too).
+func moveTree(src, dst string) error {
+	return filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(src, p)
+		if err != nil {
+			return err
+		}
+		to := filepath.Join(dst, rel)
+		if d.IsDir() {
+			return os.MkdirAll(to, 0o755)
+		}
+		if os.Rename(p, to) == nil {
+			return nil
+		}
+		return copyPlain(p, to)
+	})
+}
+
+// lastLines: the last n lines with text.
+func lastLines(s string, n int) string {
+	var out []string
+	for _, ln := range strings.Split(s, "\n") {
+		if ln = strings.TrimSpace(ln); ln != "" {
+			out = append(out, ln)
+		}
+	}
+	return strings.Join(out[max(0, len(out)-n):], "\n")
 }
 
 var texNameRE = regexp.MustCompile(`^[A-Za-z0-9_]{1,80}$`)

@@ -44,6 +44,9 @@ func main() {
 		syncCheck = true
 	}
 	updates.SetUpdatedFrom(*updatedFrom)
+	if *genKey != "" || *protectKey != "" || *signExe != "" || *buildMod != "" {
+		useParentConsole()
+	}
 
 	if *genKey != "" || *protectKey != "" || *signExe != "" {
 		var err error
@@ -87,6 +90,15 @@ func main() {
 		log.SetOutput(f)
 		defer f.Close()
 	}
+	// Started again while one runs: show that one. Not after an update: the
+	// launcher it replaced is still closing.
+	if *updatedFrom == "" && !*noBrowser {
+		if page := runningLauncher(); page != "" {
+			log.Println("already running: showing its window")
+			openUI(page)
+			return
+		}
+	}
 	log.Printf("HP2 Coop Launcher %s starting", version)
 	go cleanupOldExe()
 
@@ -127,15 +139,18 @@ func main() {
 	srv := &http.Server{Handler: app.routes(cancel)}
 	go func() { _ = srv.Serve(ln) }()
 
-	fmt.Println("HP2 Coop Launcher is running:", url)
-	fmt.Println("Keep this window open while playing. Close it or click \"Quit\" in the launcher to exit.")
+	log.Println("page:", url)
 	if !*noBrowser {
+		if err := os.WriteFile(runningFile(), []byte(url), 0o600); err != nil {
+			log.Println("running file:", err)
+		}
+		ui.Open()
 		openUI(url)
 		go watchUI(ctx, app, cancel) // closing the window ends the launcher
 	}
 
 	sig := make(chan os.Signal, 1)
-	signal.Notify(sig, os.Interrupt, syscall.SIGTERM) // Ctrl+C or console window closed
+	signal.Notify(sig, os.Interrupt, syscall.SIGTERM) // Ctrl+C (-no-browser in a terminal)
 	select {
 	case <-ctx.Done():
 	case <-sig:
@@ -158,13 +173,4 @@ func openUI(url string) {
 		}
 	}
 	_ = exec.Command("rundll32", "url.dll,FileProtocolHandler", url).Start()
-}
-
-func fatal(format string, args ...any) {
-	msg := fmt.Sprintf(format, args...)
-	log.Println(msg)
-	fmt.Println(msg)
-	fmt.Println("Press Enter to exit.")
-	_, _ = fmt.Scanln()
-	os.Exit(1)
 }

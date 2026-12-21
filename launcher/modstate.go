@@ -17,7 +17,7 @@ type modBuilder struct {
 	step    string
 	done    int
 	total   int
-	err     string
+	err     *Msg
 }
 
 // ModBuildState is shown in the UI.
@@ -26,7 +26,7 @@ type ModBuildState struct {
 	Step  string `json:"step,omitempty"`
 	Done  int    `json:"done,omitempty"`
 	Total int    `json:"total,omitempty"`
-	Error string `json:"error,omitempty"`
+	Error *Msg   `json:"error,omitempty"`
 }
 
 var mods modBuilder
@@ -55,7 +55,7 @@ func (mb *modBuilder) Ensure(gameRoot string, gameRunning bool) ModBuildState {
 	if gameRunning {
 		return ModBuildState{State: "waiting"}
 	}
-	mb.root, mb.running, mb.state, mb.step, mb.done, mb.total, mb.err = gameRoot, true, "working", "start", 0, 0, ""
+	mb.root, mb.running, mb.state, mb.step, mb.done, mb.total, mb.err = gameRoot, true, "working", "start", 0, 0, nil
 	go mb.run(gameRoot)
 	return mb.snapshot()
 }
@@ -76,7 +76,7 @@ func (mb *modBuilder) run(gameRoot string) {
 	mb.running = false
 	if err != nil {
 		log.Printf("mod build failed: %v", err)
-		mb.state, mb.err = "failed", err.Error()
+		mb.state, mb.err = "failed", asMsg(err)
 		return
 	}
 	log.Printf("mod build: done")

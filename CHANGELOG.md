@@ -2,6 +2,13 @@
 
 What is new for players in each release. `release.bat` takes the sections of all versions since the last release as the release notes on GitHub, so each section lists only what changed since the version before, in plain words.
 
+## 0.1.9
+
+- **Works from folders with spaces in their name**, such as `C:\Program Files (x86)\EA Games\Harry Potter und die Kammer des Schreckens`. Before, preparing the characters stopped there with "Extended Mod classes: exit status 1".
+- **Works for Windows user names with special letters** (ä, ş, Cyrillic ...).
+- **No more black window**: the launcher shows only its own window and ends when you close it. If a game is still running, it keeps the connection and ends together with the game; start the launcher again to get its window back.
+- When the launcher may not write into the game folder, it now says so and what to do. If preparing the characters fails, it shows the real reason.
+
 ## 0.1.8
 
 - **The host decides for enemies.** Each enemy runs in one game only, chosen by the host (the player nearer to it; the one still standing when the other is unconscious). Spells in the other game show their hit but do no damage there, so an enemy no longer loses health twice or dies in one game only.
