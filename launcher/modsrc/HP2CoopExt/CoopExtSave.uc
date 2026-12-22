@@ -10,6 +10,7 @@ class CoopExtSave extends Object;
 var CoopManager Mgr;
 var CoopExtCutscene Cut;
 var bool bSavePending;        // make a save as soon as it is safe
+var bool bLevelStart;         // ... the one of a level start
 var config int LastPeerDeath;  // wall clock of the last partner death we loaded for (kept across the load)
 var float SaveTokens, SaveTokensAt; // saves the partner may still cause (refilled over time)
 var bool bPeerSave;            // the pending save is the partner's
@@ -32,8 +33,8 @@ function Init(CoopManager m, CoopExtCutscene c)
 // have none yet).
 function LevelReset()
 {
-    // a level start is saved for both; a loaded save is that place already
-    bSavePending = InStr(Caps(Mgr.Level.GetURLMap()), ".USA") < 0;
+    bSavePending = true;
+    bLevelStart = true;
     bPeerSave = false;
     SaveTokens = PEER_SAVE_BURST;
     SaveTokensAt = Mgr.Level.TimeSeconds;
@@ -132,7 +133,7 @@ function bool PeerMessage(out string parts[24], int n)
     }
     else if (parts[2] == "SAVE")
     {
-        if (n >= 4 && parts[3] == Mgr.MapName() && !bSavePending)
+        if (n >= 4 && parts[3] == Mgr.MapName() && (!bSavePending || bLevelStart))
         {
             bSavePending = true;
             bPeerSave = true;
@@ -182,6 +183,17 @@ function Tick(float dt)
         || Mgr.Level.TimeSeconds < Mgr.JustTraveledUntil || Mgr.MyHudHealth(false) <= 0
         || !Mgr.Player.IsInState('PlayerWalking'))
         return;
+    // a level start is saved for both; a loaded save is that place already
+    // (known only now: while a level starts the URL is still the old one)
+    if (bLevelStart)
+    {
+        bLevelStart = false;
+        if (InStr(Caps(Mgr.Level.GetURLMap()), ".USA") >= 0)
+        {
+            bSavePending = bPeerSave;   // one the partner made meanwhile
+            return;
+        }
+    }
     if (bPeerSave)
     {
         SaveTokens = FMin(PEER_SAVE_BURST, SaveTokens + (Mgr.Level.TimeSeconds - SaveTokensAt) / PEER_SAVE_EVERY);

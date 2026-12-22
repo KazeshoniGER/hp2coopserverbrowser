@@ -291,6 +291,9 @@ function UnstuckTick()
         Mgr.ShowMsg(MsgUnstuckBlocked);
         return;
     }
+    // asked for the last save by mistake: this takes it back
+    if (CoopExtMain(Mgr.Ext) != None && CoopExtMain(Mgr.Ext).LoadVote != None)
+        CoopExtMain(Mgr.Ext).LoadVote.Cancel();
     if (bToFriend)
         ToPartnerSpot();
     else
@@ -333,7 +336,8 @@ function FallenTick()
     ToPartnerSpot();
 }
 
-function bool PlaceAt(vector L, rotator R)
+// (bBrought: not asked for, the buttons stay free)
+function bool PlaceAt(vector L, rotator R, optional bool bBrought)
 {
     if (!Mgr.Player.SetLocation(L))
         return false;
@@ -342,7 +346,8 @@ function bool PlaceAt(vector L, rotator R)
     Mgr.Player.SetRotation(R);
     Mgr.Player.Velocity = vect(0,0,0);
     Mgr.Player.Acceleration = vect(0,0,0);
-    UnstuckCooldown = UNSTUCK_COOLDOWN;
+    if (!bBrought)
+        UnstuckCooldown = UNSTUCK_COOLDOWN;
     return true;
 }
 

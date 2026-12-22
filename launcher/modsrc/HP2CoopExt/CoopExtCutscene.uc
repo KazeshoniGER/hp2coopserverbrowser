@@ -17,6 +17,11 @@ var CoopKeep Kept;
 var byte CutWasPlaying[64];
 var int CutSeenCount;
 var float CutPollAt;
+var config int PeerLoadAt;    // wall clock and number of the partner's lost flights lately (kept across the load)
+var config int PeerLoads;
+const PEER_LOAD_BURST = 3;    // so many in a row, then one in PEER_LOAD_EVERY
+const PEER_LOAD_EVERY = 30;
+const PEER_LOAD_REST = 120;   // quiet for so long: a burst again
 var string QueuedPeerCut;     // partner's cutscene, waits for ours to end
 var float QueuedPeerCutAt;
 // Waiting for the partner before a cutscene (see HoldCutscene).
@@ -246,6 +251,10 @@ function bool HoldCutscene(CutScene c)
     local bool bLoading;
 
     if (bCutPlayNow || c.bPlaying || (c.bPlayOnce && c.nPlayedCount > 0) || OwnOutcome(c))
+        return false;
+    // the game is lost here (the flying car hit): nobody waits, the partner's
+    // game shows it at once and loads the same save
+    if (LoadsSave(c))
         return false;
     // a short camera cut (a door opens): nobody waits, the partner's game
     // plays it at the same moment (SyncTick, PlayPeerCutscene)
@@ -603,6 +612,20 @@ function bool PartnerReconnecting()
         && Mgr.Level.TimeSeconds < Mgr.JustTraveledUntil + RECONNECT_WAIT;
 }
 
+// A cutscene that ends with loading the last save (the flying car was hit
+// by the plane, struck by lightning or seen).
+function bool LoadsSave(CutScene c)
+{
+    local int i;
+
+    if (c == None)
+        return false;
+    for (i = 0; i < ArrayCount(c.aThreadScripts); i++)
+        if (InStr(Caps(c.aThreadScripts[i]), "EXEC LOADGAME") >= 0)
+            return true;
+    return false;
+}
+
 // We are learning a spell (the arrow game). The partner's cutscene waits:
 // it would end our lesson before the spell is in our book.
 function bool InLesson()
@@ -849,6 +872,31 @@ function bool PartnerWaiting()
     return PartnerWaitCut != "" && Mgr.Level.TimeSeconds - PartnerWaitAt < 2.5;
 }
 
+// The partner names a cutscene that loads the save: only while we watch
+// their flight, only one that can play now, and not again and again (one
+// too many waits, so that both games still end at the same save).
+function bool PeerMayLoad(CutScene c)
+{
+    if (!CoopExtMain(Mgr.Ext).Match.WatchingFlight() || !c.IsInState('Idle') || (c.bPlayOnce && c.nPlayedCount > 0))
+        return false;
+    if (Mgr.WallPassed(PeerLoadAt, PEER_LOAD_REST))
+        PeerLoads = 0;
+    else if (Mgr.WallPassed(PeerLoadAt, PEER_LOAD_EVERY))
+        PeerLoads = Min(PeerLoads, PEER_LOAD_BURST - 1);
+    if (PeerLoads >= PEER_LOAD_BURST)
+    {
+        QueuedPeerCut = string(c.Name);
+        QueuedPeerCutAt = Mgr.Level.TimeSeconds;
+        return false;
+    }
+    PeerLoads++;
+    PeerLoadAt = Mgr.WallSeconds();
+    default.PeerLoads = PeerLoads;
+    default.PeerLoadAt = PeerLoadAt;
+    SaveConfig();
+    return true;
+}
+
 function PlayPeerCutscene(string cutName)
 {
     local CutScene c;
@@ -856,8 +904,9 @@ function PlayPeerCutscene(string cutName)
     if (!class'CoopManager'.static.SafeMapName(cutName))
         return;
     // Two cutscenes at once fight over the camera (black screen): ours
-    // ends first, then the partner's plays.
-    if (AnyCutscenePlaying() || InLesson())
+    // ends first, then the partner's plays. Not if the partner has lost
+    // there: that ends whatever plays here, too.
+    if ((AnyCutscenePlaying() || InLesson()) && !LoadsSave(FindCut(cutName)))
     {
         if (QueuedPeerCut != cutName)
         {
@@ -872,7 +921,9 @@ function PlayPeerCutscene(string cutName)
         if (string(c.Name) ~= cutName)
         {
             // seen here already: the partner is behind us
-            if (c.bPlaying || c.nPlayedCount > 0 || OwnOutcome(c))
+            if (c.bPlaying || (c.nPlayedCount > 0 && !LoadsSave(c)) || OwnOutcome(c))
+                return;
+            if (LoadsSave(c) && !PeerMayLoad(c))
                 return;
             Mgr.LogMsg("playing "$Mgr.RemoteName$"'s cutscene "$cutName);
             // the cutscene expects to start where the partner triggered it

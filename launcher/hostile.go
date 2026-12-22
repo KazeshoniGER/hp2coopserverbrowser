@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"time"
 )
 
 // A test partner who sends bad packets, to see that the other game neither
@@ -56,6 +57,21 @@ func (f *forger) learn(l string) {
 	}
 }
 
+// walk has the player on Adv1Willow go to and fro through the bars Block02,
+// so that the other game sees them on the far side.
+func (f *forger) walk(l string) string {
+	p := strings.Split(l, "|")
+	if p[0] != "S" || len(p) < 6 || !strings.EqualFold(p[1], "Adv1Willow") {
+		return l
+	}
+	x := time.Now().UnixMilli() / 10 % 1200 // 100 units a second, 600 to and fro
+	if x > 600 {
+		x = 1200 - x
+	}
+	p[2], p[3], p[4] = fmt.Sprint(-1660+x), "1440", "-460"
+	return strings.Join(p, "|")
+}
+
 // aim makes one message that asks for something new in the other game.
 func (f *forger) aim() string {
 	f.id++
@@ -73,7 +89,16 @@ func (f *forger) aim() string {
 		}
 		break
 	}
-	switch rand.Intn(4) {
+	// doors of Adv1Willow said to have shut, and the way through them; the
+	// flying car's crash (FlyingFordCutscene)
+	d := aimedDoors[rand.Intn(len(aimedDoors))]
+	switch rand.Intn(7) {
+	case 4:
+		return fmt.Sprintf("MV|%s|%d|%d|0|0|0|1000|%s|0,0,0|%s|0,0,0|%s", d[0], f.id, rand.Intn(2), d[1], d[1], d[1])
+	case 5:
+		return "GATE|" + f.place[0] + "|" + d[0] + "|1"
+	case 6:
+		return fmt.Sprintf("CUTSTART|%s|CutScene%d", f.place[0], []int{2, 7, 9}[rand.Intn(3)])
 	case 0:
 		return "UNSTUCK|1|" + f.place[0]
 	case 1:
@@ -82,6 +107,11 @@ func (f *forger) aim() string {
 		return fmt.Sprintf("GP|%d", rand.Intn(f.id))
 	}
 	return fmt.Sprintf("GB|%d|%d|%s|0|0|100|3", f.id, rand.Intn(9), at)
+}
+
+var aimedDoors = [][2]string{
+	{"Mover18", "-1360,1312,-416"}, {"Mover18", "-1360,1568,-480"}, {"Mover25", "-1360,1312,-416"}, {"Mover25", "-1360,1568,-480"},
+	{"Mover39", "-1200,672,-480"}, {"Mover39", "-1032,840,-416"}, {"Mover40", "-1200,672,-480"}, {"Mover40", "-1032,840,-416"},
 }
 
 func (f *forger) body() string {
@@ -123,7 +153,7 @@ func (f *forger) send(p []byte, send func([]byte)) {
 		}
 		f.learn(l)
 		if f.aimed && (strings.HasPrefix(l, "S|") || strings.HasPrefix(l, "HELLO")) {
-			send([]byte(lines[0] + "\n" + l)) // still a player to the other game
+			send([]byte(lines[0] + "\n" + f.walk(l))) // still a player to the other game
 		}
 		if len(f.real) >= 300 {
 			f.real = f.real[1:]
@@ -157,7 +187,7 @@ func (f *forger) send(p []byte, send func([]byte)) {
 var hostileKinds = []string{"S", "HELLO", "HELLOACK", "PING", "PONG", "SP", "PICK", "LTRIG", "MAP", "MV", "EN",
 	"ED", "EO", "EP", "GA", "GB", "GP", "GL", "WW", "CUTSTART", "CUTGO", "CUTREADY", "CUTWAIT", "CUTDONE", "CUTBUSY", "CUTNO",
 	"CUTWAKE", "SKIP", "SKIPGO", "SKIPALONE", "SPELLS", "SAVEBOOK", "SAVE", "SAFE", "UNSTUCK", "REVIVE", "MSTATE", "MPLAYER",
-	"MOP", "MAIM", "MHT", "MRF", "MSP", "MQH", "MQA", "MQS", "MFH", "MFS", "MRESULT", "BYE", "DEATH", "LOADVOTE", "LOADGO", "LOADFORCE", "RJHERE", "RJSAVED",
+	"MOP", "MAIM", "MHT", "MRF", "MSP", "MQH", "MQA", "MQS", "MFH", "MFS", "MRESULT", "BYE", "DEATH", "LOADVOTE", "LOADGO", "LOADFORCE", "LOADSTOP", "GATE", "RJHERE", "RJSAVED",
 	"RJRELOADED", "RJOK", "RJALIVE", "CHK", "CHN", "CHG", "L", "", "NOSUCH"}
 
 var hostileFields = []string{"", "0", "-1", "2147483647", "-2147483648", "99999999999999999999", "1e38", "-1e39", "nan", "inf",

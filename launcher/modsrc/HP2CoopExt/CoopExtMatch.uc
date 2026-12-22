@@ -208,6 +208,11 @@ function bool Watching()
     return Mgr.bConnected && Phase == ST_WATCH;
 }
 
+function bool WatchingFlight()
+{
+    return Watching() && Kind == KIND_FLY;
+}
+
 // While we play: a death in Quidditch ends the match, it must not load the
 // save in the partner's game (CoopExtSave).
 function bool Playing()
@@ -226,7 +231,10 @@ function Tick(float dt)
         // save, the link drops for a moment and the same player flies on)
         if (Phase == ST_WATCH && (Kind == KIND_QUID || Kind == KIND_FLY) && MatchMap == Mgr.MapName())
         {
-            QuidPartnerLeft();
+            // not gone: their game is already on its way to the next level
+            // or loads the save, as ours does when this cutscene ends
+            if (Mgr.Level.NextURL == "" && !CoopExtMain(Mgr.Ext).Cut.AnyCutscenePlaying())
+                QuidPartnerLeft();
             return;
         }
         if (Phase == ST_CHOOSE || Phase == ST_WATCH)

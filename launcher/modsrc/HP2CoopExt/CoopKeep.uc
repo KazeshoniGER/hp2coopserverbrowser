@@ -43,6 +43,9 @@ var Pawn AI[32];
 var Mover Movers[512];
 var Triggers Trigs[256];
 
+// CoopExtGates
+var Trigger Held[32];         // triggers of doors that wait for both players
+
 // CoopExtCheck
 var Actor Obj[1200];
 

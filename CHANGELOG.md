@@ -2,6 +2,14 @@
 
 What is new for players in each release. `release.bat` takes the sections of all versions since the last release as the release notes on GitHub, so each section lists only what changed since the version before, in plain words.
 
+## 0.1.10
+
+- **Bars and doors that shut behind you now wait for both of you.** They used to shut as soon as one player came near, sometimes in front of both (as at the Whomping Willow after freeing Ron). Now they shut when you are both through. If the second player does not follow within 30 seconds, they shut and that player is brought to the other.
+- **"Last save" keeps you together.** After loading a save, both games took each other for being on different maps: you did not see each other and cutscenes played for each alone. Fixed.
+- **Flying car:** when the car crashes, is struck or is seen, both now see it happen, load the save and fly on. Before, the watcher was left hanging. Reaching the end of the flight no longer makes the watcher's game load the last save by mistake.
+- **Asked for the last save by mistake?** *Unstuck* or *To <partner>* now takes the request back.
+- Host and guest need this same version.
+
 ## 0.1.9
 
 - **Works from folders with spaces in their name**, such as `C:\Program Files (x86)\EA Games\Harry Potter und die Kammer des Schreckens`. Before, preparing the characters stopped there with "Extended Mod classes: exit status 1".

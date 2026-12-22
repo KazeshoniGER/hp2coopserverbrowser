@@ -3,7 +3,8 @@
 // -test-play switches it on, players never have it): a chest opens in both
 // games, both collect, the guest defeats what it runs, the host collects the
 // drops. The counters of both games are logged after each step and have to
-// be the same.
+// be the same. On two maps it plays something else: bars that shut and the
+// last save (Adv1Willow), a crash of the flying car (FlyingFordCutScene).
 //================================================================================
 
 class CoopExtPlayTest extends Object
@@ -16,8 +17,12 @@ var CoopKeep Kept;
 var CoopExtFoes Foes;
 var CoopExtGoodies Goodies;
 var CoopExtCheck Check;
+var CoopExtMatch Match;
 var float Clock;
 var int Step;
+var int Round;                // these go on after a loaded save (the default is kept)
+var vector WalkTo;
+var bool bWalk;
 
 // When step n starts, in seconds with both players here (-1: no more).
 static function float StepAt(int n)
@@ -41,11 +46,128 @@ static function float StepAt(int n)
 
 function Tick(float dt)
 {
+    if (bOn && Mgr.Player != None && (Mgr.MapName() == "ADV1WILLOW" || Mgr.MapName() == "FLYINGFORDCUTSCENE"))
+    {
+        if (Mgr.PartnerOnMap() && !Mgr.InCutscene() && !Mgr.CutsceneHeld())
+            RoundTick(dt);
+        return;
+    }
     if (!bOn || Mgr.Player == None || !Mgr.PartnerOnMap() || Mgr.InCutscene() || StepAt(Step) < 0)
         return;
     Clock += dt;
     if (Clock >= StepAt(Step))
         Play(Step++);
+}
+
+function NextRound()
+{
+    default.Round++;
+    Clock = 0;
+}
+
+function PutAt(float x, float y, float z)
+{
+    local vector v;
+
+    v.X = x;
+    v.Y = y;
+    v.Z = z;
+    Mgr.LogMsg("PLAY round "$default.Round$": put there="$Mgr.Player.SetLocation(v)$" at "$Mgr.Player.Location);
+}
+
+function RoundTick(float dt)
+{
+    local Mover m;
+    local vector d;
+
+    Clock += dt;
+    if (bWalk)
+    {
+        d = WalkTo - Mgr.Player.Location;
+        d.Z = 0;
+        if (VSize(d) < 20)
+            bWalk = false;
+        else
+            Mgr.Player.SetLocation(Mgr.Player.Location + Normal(d) * FMin(VSize(d), 300 * dt));
+    }
+    if (Mgr.MapName() == "FLYINGFORDCUTSCENE")
+    {
+        if (Match.Choosing())
+        {
+            if (Mgr.bIsHost && Clock > 5)
+                Match.Pick(1);
+            return;
+        }
+        if (!Match.Playing() && !Match.Watching())
+            return;
+        if (default.Round < 2 && Clock > 12)
+        {
+            NextRound();
+            if (Match.Playing())
+            {
+                Mgr.LogMsg("PLAY round "$default.Round$": our car crashes");
+                Mgr.Player.TriggerEvent('PlaneCrashCS', None, None);
+            }
+        }
+        return;
+    }
+    switch (default.Round)
+    {
+        case 0:   // the host walks through the bars, the guest stays outside
+            if (Clock < 8)
+                return;
+            NextRound();
+            PutAt(-1270 + 44 * int(Mgr.bIsHost), 910 - 44 * int(Mgr.bIsHost), -440);
+            break;
+        case 1:
+            if (Clock < 2)
+                return;
+            NextRound();
+            WalkTo = vect(-961,612,0);
+            bWalk = Mgr.bIsHost;
+            break;
+        case 2:   // the bars wait 30 s for the guest, then he is brought
+            if (Clock < 36)
+                return;
+            NextRound();
+            Mgr.LogMsg("PLAY: after the bars at "$Mgr.Player.Location$", inside="$(Mgr.Player.Location.X - Mgr.Player.Location.Y > -1872));
+            foreach Mgr.AllActors(class'Mover', m, 'RonGate')
+                m.Trigger(Mgr.Player, Mgr.Player);
+            break;
+        case 3:
+            if (Clock < 4)
+                return;
+            NextRound();
+            PutAt(1262 + 40 * int(Mgr.bIsHost), -320, -450);
+            break;
+        case 4:   // the host goes through, the guest 5 s later
+            if (Clock < 2 + 5 * int(!Mgr.bIsHost))
+                return;
+            NextRound();
+            WalkTo = vect(1500,-320,0);
+            WalkTo.Y -= 50 * int(Mgr.bIsHost);
+            bWalk = true;
+            break;
+        case 5:
+            if (Clock < 4 + 5 * int(Mgr.bIsHost))
+                return;
+            NextRound();
+            foreach Mgr.AllActors(class'Mover', m, 'Block04')
+                Mgr.LogMsg("PLAY: after the second bars at "$Mgr.Player.Location$", shut="$m.KeyNum);
+            break;
+        case 6:   // the last save, both agree
+            if (Clock < 2 + 2 * int(!Mgr.bIsHost))
+                return;
+            NextRound();
+            CoopExtMain(Mgr.Ext).LoadVote.MenuRequest();
+            break;
+        case 7:
+            if (Clock < 12)
+                return;
+            NextRound();
+            Mgr.LogMsg("PLAY: after the load map="$Mgr.MapName()$" partner map="$Mgr.RemoteMap$" figure hidden="$(Mgr.Puppet == None || Mgr.Puppet.bHidden));
+            break;
+    }
 }
 
 function Play(int n)

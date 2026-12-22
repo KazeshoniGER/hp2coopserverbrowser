@@ -18,6 +18,7 @@ var CoopKeep Keep;
 var CoopExtSave Save;
 var CoopExtRejoin Rejoin;
 var CoopExtLoadVote LoadVote;
+var CoopExtGates Gates;
 var CoopExtMatch Match;
 var CoopExtWorld World;
 var CoopExtFoes Foes;
@@ -135,6 +136,9 @@ function Init(CoopManager m)
     World = new class'CoopExtWorld';
     World.Kept = Keep;
     World.Init(m, Match);
+    Gates = new class'CoopExtGates';
+    Gates.Kept = Keep;
+    Gates.Init(m, World, Unstuck);
     Foes = new class'CoopExtFoes';
     Foes.Kept = Keep;
     Foes.Init(m, Match);
@@ -155,6 +159,7 @@ function Init(CoopManager m)
     PlayTest.Foes = Foes;
     PlayTest.Goodies = Goodies;
     PlayTest.Check = Check;
+    PlayTest.Match = Match;
 }
 
 function Tick(float dt)
@@ -167,6 +172,7 @@ function Tick(float dt)
     LoadVote.Tick(dt);
     Match.Tick(dt);
     World.Tick(dt);
+    Gates.Tick(dt);
     Foes.Tick(dt);
     Shots.Tick(dt);
     Goodies.Tick(dt);
@@ -191,6 +197,7 @@ function LevelReset()
     LoadVote.LevelReset();
     Match.LevelReset();
     World.LevelReset();
+    Gates.LevelReset();
     Foes.LevelReset();
     Check.LevelReset();
 }
@@ -208,7 +215,7 @@ function bool PeerMessage(out string parts[24], int n)
 {
     return Rejoin.PeerMessage(parts, n) || Unstuck.PeerMessage(parts, n) || Skip.PeerMessage(parts, n) || Revive.PeerMessage(parts, n)
         || Cut.PeerMessage(parts, n) || Save.PeerMessage(parts, n) || LoadVote.PeerMessage(parts, n)
-        || Match.PeerMessage(parts, n) || World.PeerMessage(parts, n) || Foes.PeerMessage(parts, n)
+        || Match.PeerMessage(parts, n) || World.PeerMessage(parts, n) || Gates.PeerMessage(parts, n) || Foes.PeerMessage(parts, n)
         || Hazards.PeerMessage(parts, n) || Shots.PeerMessage(parts, n)
         || Goodies.PeerMessage(parts, n) || Check.PeerMessage(parts, n);
 }

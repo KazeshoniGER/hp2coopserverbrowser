@@ -450,25 +450,15 @@ static function int StrSplit(coerce string Text, string delim, out string parts[
     return n;
 }
 
+// The map we are on, as its file is called (caps, no ".unr"). Read from the
+// level itself: the URL still names the old map while a new one starts, and
+// after a loaded save it is the save file's path.
 function string MapName()
 {
     local string s;
-    s = Caps(Level.LevelEnterText);
-    if (s == "")
-        s = Caps(Level.GetURLMap());
-    return StrReplace(s, ".UNR", "");
-}
 
-// Canonical map file base name (caps, no ".unr") for travel sync.
-// Prefers the URL map name because it is what LoadLevel/ServerTravel expects.
-function string CurrentMapFile()
-{
-    local string s;
-    s = Caps(Level.GetURLMap());
-    // after a saved game is loaded the URL is the save file's path
-    if (s == "" || InStr(s, ".USA") >= 0 || InStr(s, "\\") >= 0)
-        s = MapName();
-    return StrReplace(s, ".UNR", "");
+    s = Caps(string(Level));
+    return Left(s, InStr(s, "."));
 }
 
 // ---------------------------------------------------------------------------
@@ -741,7 +731,7 @@ function DropPartner()
 function bool IsCostly(string kind)
 {
     return Left(kind, 3) == "CUT" || Left(kind, 4) == "SKIP" || Left(kind, 4) == "SAVE"
-        || Left(kind, 5) == "HELLO" || kind == "PICK" || kind == "LTRIG" || kind == "DEATH"
+        || Left(kind, 5) == "HELLO" || kind == "PICK" || kind == "LTRIG" || kind == "DEATH" || kind == "GATE"
         || (Left(kind, 2) == "RJ" && kind != "RJALIVE");
 }
 
@@ -1028,7 +1018,7 @@ function FollowPeerMap(string peerMap)
 {
     if (!SafeMapName(peerMap))
         return;
-    if (Caps(peerMap) == Caps(CurrentMapFile()))
+    if (Caps(peerMap) == MapName())
     {
         PendingFollowMap = "";
         return;
@@ -1586,7 +1576,7 @@ event Tick(float dt)
             Player.ConsoleCommand("LoadGame 0");
             return;
         }
-        Player.LoadLevel(CurrentMapFile()$".unr");
+        Player.LoadLevel(MapName()$".unr");
         return;
     }
 
@@ -1627,9 +1617,9 @@ event Tick(float dt)
 
     // Announce our map once per change: covers fresh connects (peer pulls the
     // late joiner onto his map) and arrivals after our own travel.
-    if (bConnected && Caps(LastAnnouncedMap) != Caps(CurrentMapFile()))
+    if (bConnected && LastAnnouncedMap != MapName())
     {
-        LastAnnouncedMap = CurrentMapFile();
+        LastAnnouncedMap = MapName();
         SendPeer("MAP|"$LastAnnouncedMap);
         DebugLog("announced map "$LastAnnouncedMap);
     }

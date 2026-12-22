@@ -17,11 +17,13 @@ const VOTE_COOLDOWN = 10;     // between two votes of ours
 const FORCE_AFTER = 4;        // the guest sees the vote this long before the host can force it
 const FORCE_EVERY = 30;       // both games count this, so they never disagree
 const PEER_VOTE_EVERY = 5;    // the partner's votes, at most this often
+const GO_GRACE = 3;           // a go sent just before our vote ended still counts
 
 var config int LastForce;     // wall clock of the last forced load (kept across the load)
 var int MyVoteAt;             // wall clock of our open vote, 0 = none
 var int PeerVoteAt;           // wall clock of the partner's open vote, 0 = none
 var int CooldownUntil;
+var int EndedAt;              // wall clock our vote ended without a go, 0 = none
 var int PeerVoteGotAt;
 var bool bRequest;            // clicked in the menu: done when the game runs again
 var bool bForced;             // the host forces it: we load as soon as the limits allow
@@ -49,6 +51,7 @@ function LevelReset()
 {
     MyVoteAt = 0;
     PeerVoteAt = 0;
+    EndedAt = 0;
     bRequest = false;
     bGo = false;
     bForced = false;
@@ -151,10 +154,7 @@ function Tick(float dt)
         Vote();
     }
     if (MyVoteAt != 0 && !VoteOpen(MyVoteAt))
-    {
-        MyVoteAt = 0;
-        Mgr.ShowMsg(MsgLoadEnded);
-    }
+        EndVote();
     if (PeerVoteAt != 0 && !VoteOpen(PeerVoteAt))
         PeerVoteAt = 0;
     // the hint again every 5 s while a vote is open
@@ -169,6 +169,23 @@ function Tick(float dt)
     }
     if (left == 0)
         ShownLeft = 0;
+}
+
+function EndVote()
+{
+    MyVoteAt = 0;
+    EndedAt = Mgr.WallSeconds();
+    Mgr.ShowMsg(MsgLoadEnded);
+}
+
+// We helped ourselves another way (unstuck, to the partner): our vote is off.
+function Cancel()
+{
+    if (!VoteOpen(MyVoteAt))
+        return;
+    EndVote();
+    Mgr.LogMsg("load vote: taken back");
+    Mgr.SendPeer("LOADSTOP|"$Mgr.MapName());
 }
 
 function Vote()
@@ -203,7 +220,7 @@ function Vote()
     Mgr.SendPeer("LOADVOTE|"$Mgr.MapName());
 }
 
-// LOADVOTE / LOADGO from the partner. True if it was one of ours.
+// LOADVOTE / LOADSTOP / LOADFORCE / LOADGO from the partner. True if it was one of ours.
 function bool PeerMessage(out string parts[24], int n)
 {
     if (parts[2] == "LOADVOTE")
@@ -224,6 +241,15 @@ function bool PeerMessage(out string parts[24], int n)
         ShownLeft = 0;
         Mgr.LogMsg("load vote: "$Mgr.RemoteName$" asks");
     }
+    else if (parts[2] == "LOADSTOP")
+    {
+        // (their go may be on its way already: then both load)
+        if (n >= 4 && parts[3] == Mgr.MapName() && VoteOpen(PeerVoteAt))
+        {
+            PeerVoteAt = 0;
+            Mgr.ShowMsg(MsgLoadEnded);
+        }
+    }
     else if (parts[2] == "LOADFORCE")
     {
         // only from the host, and only while the host's vote is open here
@@ -232,8 +258,10 @@ function bool PeerMessage(out string parts[24], int n)
     }
     else if (parts[2] == "LOADGO")
     {
-        // only as the answer to our own open vote
-        if (n >= 4 && parts[3] == Mgr.MapName() && VoteOpen(MyVoteAt))
+        // only as the answer to our own vote (they load already, also if it
+        // ended while the go was on its way)
+        if (n >= 4 && parts[3] == Mgr.MapName()
+            && (VoteOpen(MyVoteAt) || (EndedAt != 0 && !Mgr.WallPassed(EndedAt, GO_GRACE))))
             bGo = true;
     }
     else
