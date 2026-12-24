@@ -68,6 +68,9 @@ try {
     New-Item -ItemType Directory -Force $dist | Out-Null
     $exe = Join-Path $dist "HP2Coop.exe"
 
+    # what the launcher shows under "What's new?" (go:embed cannot reach outside its folder)
+    Copy-Item (Join-Path $root "CHANGELOG.md") (Join-Path $root "launcher\web\changelog.md") -Force
+
     Write-Host "Building HP2Coop.exe ..."
     Push-Location (Join-Path $root "launcher")
     try {

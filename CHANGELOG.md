@@ -2,6 +2,11 @@
 
 What is new for players in each release. `release.bat` takes the sections of all versions since the last release as the release notes on GitHub, so each section lists only what changed since the version before, in plain words.
 
+## 0.1.12
+
+- **What's new?** A button at the top of the launcher shows what changed in the last 10 versions. After an update it is also in the green bar, and everything new since your old version is already open.
+- Host and guest need this same version.
+
 ## 0.1.11
 
 - **The host decides when both games load, save or change the map.** The guest's game no longer does any of this by itself: a death in a boss fight, a save book or an exit is passed to the host, whose game checks it and then does it in both. If a message gets lost or the guest's game does not have that save, it notices and catches up beside the host, so you no longer end up in two different places or at two different saves.

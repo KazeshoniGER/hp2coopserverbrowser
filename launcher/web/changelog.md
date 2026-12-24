@@ -1,0 +1,168 @@
+# Changelog
+
+What is new for players in each release. `release.bat` takes the sections of all versions since the last release as the release notes on GitHub, so each section lists only what changed since the version before, in plain words.
+
+## 0.1.12
+
+- **What's new?** A button at the top of the launcher shows what changed in the last 10 versions. After an update it is also in the green bar, and everything new since your old version is already open.
+- Host and guest need this same version.
+
+## 0.1.11
+
+- **The host decides when both games load, save or change the map.** The guest's game no longer does any of this by itself: a death in a boss fight, a save book or an exit is passed to the host, whose game checks it and then does it in both. If a message gets lost or the guest's game does not have that save, it notices and catches up beside the host, so you no longer end up in two different places or at two different saves.
+- **The story is at the same point in both games** at every change of the map, also when a map starts itself again (a challenge you repeat, the way from Privet Drive into the flying car). Before, cutscenes could be missing for the guest there.
+- **Joining or loading takes over the host's world.** Doors, lifts, stairs and crates stand exactly as in the host's game, also after rejoining.
+- **The host's difficulty counts for both.**
+- **The ESC menu no longer stops the game for one of you.** Before, one player's world stood still while the other's went on. A new round button *Pause for both* stops both games, for 2 minutes at most; either of you can end it.
+- **Starting in a later chapter no longer costs you anything** (co-op and solo). You now get what can no longer be collected by then: the wizard cards and beans of the levels you can only play once, the extra health for ten bronze cards, the house points of the lessons you skipped, and the Bicorn horn in chapter 4. What still lies in the castle, the grounds and the challenges is yours to find.
+- **Rejoining brings everything back at once:** all spells, cards, beans, potions, ingredients, house points and results, as the host has them, even if there is no shared save to load. A few seconds after you are back, as soon as no enemy is near, both games save together again.
+- **House points are the same for both of you.** The game rolls dice for the other houses, and each game rolled its own; now the host's count.
+- **Every door that shuts behind you waits for both of you,** on all maps, and so do lifts that go one way only. Until now this covered only some of them.
+- **Enemies no longer stand frozen after loading a save** in the game that did not run them when the save was made.
+- **Three shared saves instead of one.** For each partner the launcher now also keeps two older ones (at least 20 minutes apart) and offers them with time and partner when you host. Saves are only made while you stand on firm ground, never in the middle of a fall.
+- **More protection against a partner who wants to spoil the game:** loads, map changes and pauses they cause need a reason your own game can see, and are limited in number. After a few that only the guest's game gave a reason for, the host decides.
+- **You are only ever brought to places where you can stand:** on the floor or on a lift, never in the air or in lava, poison and the like.
+- **Nobody can keep you waiting without end:** the time your game waits for a busy partner before a cutscene, or stands still because of a partner whose connection comes and goes, is limited. While the host is away, the guest now also has *Play on alone* in the ESC menu. When the host comes back, the guest's map starts anew beside them, so both are in the same world again. The opening cutscene of that map is skipped, then the guest stands beside the host.
+- **A partner who never gets to a duel, a Quidditch match or the flight no longer holds yours:** after 30 seconds *Play on alone* is in the ESC menu, and after about a minute the match starts without them. If the other one arrives later, they watch: never do both play the same match.
+- **Small talks no longer hold anyone up.** A few seconds of talk on the way ("Look, a bridge!") start at once for whoever walks into them, and that player can skip them alone. The other one plays on: in their game the same figures speak and move at the same moment, without taking them along. Only the big scenes still wait for both of you. This also holds after loading a save made during such a talk.
+- **Watching a duel, Quidditch or the flying car shows what the player sees:** the same view, bars, score and hints, the same moves, spells, searchlights and flashes. You also hear the same comments, spell words, hits and cheers. Before, the score stood still and much was silent.
+- **When your partner leaves the game, yours goes on.** It could happen that it stopped a little later to wait for them all the same.
+- **No more crash when the game saves while it stands still,** for example when a player came back just as a duel was being chosen.
+- **Beans found during a duel or Quidditch match count for both of you.** Some were missing for the one watching. And both see the same beans in the same colours there.
+- **Safer with strangers:** a partner can no longer flood a paused game with new models and wand sparks, take every duel without asking, or end a challenge from afar.
+- **One stock for both, now also when something goes out.** Beans you spend, potions you drink or brew with, and what a gnome steals go from the stock of both of you, and what one buys, brews or wins belongs to both. Wizard cards only one of you got are given to the other. Before, spending counted for one player only.
+- **Boss fights are one fight for both of you.** Peeves, Aragog and the Basilisk go for one player and then for the other, stand, move and attack the same in both games, and every hit counts, whoever lands it. When the boss is beaten, it is beaten for both. Before, each of you fought your own.
+- **What a spell clears away is gone for both of you:** vines, webs, slime, lit gargoyles and spell signs. That also holds after a loaded save, if one of you cleared it just while the game was being saved. A secret area one of you finds counts for both, and the boulder in the secret passages rolls at the same place in both games.
+- **Nobody falls into the pit any more when Aragog comes down.** The scene puts both players at its edge.
+- **Your partner's sword hits as hard as it should.** Its fire reached the other game without its charge.
+- **Spiders come from the same places at the same time in both games.** Each game used to let its own ones out.
+- **The people and animals of the castle are the same for both of you.** Who walks where, who comes out of a door and who leaves again is decided by the host's game, and when one of you bumps into somebody, both hear the same answer. Pupils who have left also free their place now: the original game kept it, so a busy hall could run out of places after a few minutes, and new pupils would just stand around where they come in.
+- **The Slytherins who look for you are the same in both games.** Each looks for the player nearer to it, and when one of you is caught, it counts for both.
+- **An enemy a cutscene needs no longer stands frozen in it.** The guest could hang in the scene before the fight with Aragog.
+- **Puzzles with several switches count what either of you does.** Two plates to press, four fire crabs to put out, ropes to cut: one player can do the first and the other the second. Before, each game counted only its own player, and a door could stay shut for good.
+- **What appears suddenly appears for both of you:** the fire crabs and snails of a trap, beans that jump out of a wall, fireworks. Before, they came only in the game of the player who had set them off. Gnomes and pixies thrown into their hole count together, too, whoever throws them.
+- **Skipping a cutscene no longer leaves one of you behind in it.** The vote now counts for exactly the scene you both see.
+- **What works only once is used up for both,** also while the other one is still in a cutscene.
+- **Beans lying about and gnomes look the same in both games,** and you see which bean a gnome has stolen in its hand.
+- **Pixies no longer drop out of the world in one of the two games.**
+- **One clock and one score.** The countdown of a wizard card challenge and the points of a spell challenge run down at the same pace in both games, whoever started them; time is up for both at the same moment.
+- **Things that go on step by step count what either of you does.** In the first challenge two pressure plates raise a lift one after the other; with one plate each, it stopped halfway in both games. The same for ropes, beams and levers on many maps.
+- **Lifts with several stops stop at the same one in both games.** On ten maps, among them the grand staircase, the one who had not called the lift saw it only at the first stops.
+- **You hear your partner:** the words of their spells, the sound of the wand and when they get hurt, in the voice of their character.
+- **A new start is a new start.** The game remembers for each map where people stood and which beans were taken, also from a game you played weeks ago. Those leftovers no longer turn up in the next one, where they put people in other places than your partner saw them. A shared save now brings back its own, and if you close a new game without saving, the old save has its leftovers again.
+- **The library lets out the same snails in both games.**
+- **An enemy missing in one of the games comes back there,** and one that is long gone in the other goes.
+- **Moving platforms that never stop stay in step,** for example in the wizard card challenge.
+- **What you pick up right after being brought to your partner counts for both.**
+- **Chocolate frogs hop the same way for both of you,** and what a gnome picks up is gone in both games.
+- **The guest gets the bark and mucus they pay for.** It could vanish right after the purchase.
+- **A short break of the connection no longer ends the watching of a duel, a Quidditch match or the flight,** nor the choice of who plays. Before, the watcher then fought a duel of their own next to yours, or loaded the last save. A duel that ends during such a break also counts as what it was, won or lost.
+- **After a crash of the flying car the same player flies on** at once, also when the map starts anew; nobody has to choose again.
+- **Your partner's seat stays theirs:** while they reconnect to a running game, nobody else can join in their place.
+- **Nobody can block your lobby without being seen:** who asks for the seat but never gets connected loses it after 45 seconds. Nobody can change their name in the middle of a chat, either.
+- **One player's small talk no longer stops the other's world:** chests, enemies and shots go on in both games meanwhile. And beans already lying about when the guest arrives are there for the guest, too.
+- **Beans picked up while the connection was gone count for both of you.** They could stay lying in the other game.
+- **The host waits the full 30 minutes for a partner who lost the connection twice.** The first loss used to end the wait early. And while a game runs, nobody new can take the free seat.
+- **"Rejoin" in the main menu brings the guest back into the running game,** also after playing for more than 30 minutes. It could start a new game instead, or be missing after a long session.
+- **Things thrown out of chests or by enemies are still there for both after a break of the connection,** and nobody can collect them twice.
+- **A shared save is only replaced once the new one is complete.** If copying fails, the old one stays.
+- **After a game, the guest presses *Ready* again** before the host can start the next one.
+- **Updates also get through on slow connections.** The download only stops when nothing arrives for 30 seconds.
+- **A host whose game loads over and over no longer drags the guest along without end:** after 50 loads or map changes in half an hour the guest plays on alone.
+- Character names and start-up errors are now translated into all nine languages, and many texts are clearer.
+- Cheats and quick save/load are off while you play together: they changed one game only.
+- **The arms of the Venomous Tentacula and the spiky plants are the same in both games:** they strike, lie stunned, wake up, shoot and grow back at the same moment, and what one of you cuts is cut for both.
+- **No scene at the start of a map is missing any more.** In the entrance hall, for example, a classmate did not lead you to the house point ceremony, and a scene that never ends kept you waiting for each other for more than a minute at the next one.
+- **Pushed crates end up in the same place in both games.** A wall or a step could hold one up in one of the games, for example when both of you pushed it or when it fell off a ledge.
+- **Doors that open in an instant are the same in both games**, such as many of the hidden passages that Lumos opens. When both games set one off at almost the same moment, it could stay shut for one of you.
+- **No falling unconscious in a cutscene.** The rolling boulder in the Chamber of Secrets could run over someone whom the scene was still holding. The scene then never ended for that player.
+- **No more missing beans.** Beans and other items that fell during a cutscene, or whose message got lost, stayed missing in the guest's game. The host now names what lies around again and again, slowly, so the guest's game catches up by itself. It works the other way round, too: a bean that is gone in one game no longer stays lying in the other.
+- **The game says why something does not work.** *Unstuck* tells you whether a cutscene, a boss fight or being unconscious is in the way. While your partner is still busy, the hint says that the cutscene starts by itself instead of sending them to you. And *Play on alone* says beforehand when it ends the co-op and loads the last save.
+- **The launcher asks before you leave a lobby with a game running,** because a guest cannot rejoin that game afterwards. In the password window, Enter now joins instead of cancelling.
+- **The launcher finds more by itself:** the game folder also when it has the name of another language ("Harry Potter und die Kammer des Schreckens"), and it starts in the language of your Windows. *Find automatically* no longer throws away what you typed in the other fields.
+- **Ready means ready.** You can no longer press it while the characters are still being prepared or could not be prepared; the launcher says what is wrong instead. If an update could not be installed, the reason is shown at the top.
+- **After a game that ended or crashed you go on where you were.** The lobby picks your last shared save from that game as the next start point; the host can still choose another. The guest is told when the start point changed.
+- **Switches work for both of you.** Pressure plates, spell targets and bouncy pads that are switched on by a door, a counted puzzle or one player's arrival now work for the other player too (Slytherin common room, grand staircase, Whomping Willow, the spider pit in the Spongify challenge).
+- **Places have names.** Messages in the game and the shared saves in the lobby say "Whomping Willow" instead of "Adv1Willow", in every language.
+- **Better help when something goes wrong:** plain reasons when the characters cannot be prepared, what to try when a direct connection fails, where to look for an update, that a guest has to close the old game after the host's has ended, and a button in the options that opens the folder with the log.
+- Host and guest need this same version.
+
+## 0.1.10
+
+- **Bars and doors that shut behind you now wait for both of you.** They used to shut as soon as one player came near, sometimes in front of both (as at the Whomping Willow after freeing Ron). Now they shut when you are both through. If the second player does not follow within 30 seconds, they shut and that player is brought to the other.
+- **"Last save" keeps you together.** After loading a save, both games took each other for being on different maps: you did not see each other and cutscenes played for each alone. Fixed.
+- **Flying car:** when the car crashes, is struck or is seen, both now see it happen, load the save and fly on. Before, the watcher was left hanging. Reaching the end of the flight no longer makes the watcher's game load the last save by mistake.
+- **Asked for the last save by mistake?** *Unstuck* or *To <partner>* now takes the request back.
+- Host and guest need this same version.
+
+## 0.1.9
+
+- **Works from folders with spaces in their name**, such as `C:\Program Files (x86)\EA Games\Harry Potter und die Kammer des Schreckens`. Before, preparing the characters stopped there with "Extended Mod classes: exit status 1".
+- **Works for Windows user names with special letters** (ä, ş, Cyrillic ...).
+- **No more black window**: the launcher shows only its own window and ends when you close it. If a game is still running, it keeps the connection and ends together with the game; start the launcher again to get its window back.
+- When the launcher may not write into the game folder, it now says so and what to do. If preparing the characters fails, it shows the real reason.
+
+## 0.1.8
+
+- **The host decides for enemies.** Each enemy runs in one game only, chosen by the host (the player nearer to it; the one still standing when the other is unconscious). Spells in the other game show their hit but do no damage there, so an enemy no longer loses health twice or dies in one game only.
+- **Enemies look and act the same in both games.** In the game that does not run an enemy it no longer thinks for itself: it stands, turns, moves and attacks exactly as in the game that runs it, against the same player.
+- **Enemy shots fly in both games**: fire from fire crabs, spikes, Bowtruckle twigs, poison clouds and a Horklump's head take the same path for both, and a snail leaves its trail in both games. They hurt whoever they hit in each game, so you also get hit when you walk into a shot meant for your partner.
+- **Small talk no longer stops anyone**: lines someone says while you walk on (no camera, Harry is not held) play in each game as they come, without waiting for the partner.
+- **The Whomping Willow strikes the same in both games**: the host paces its roots, they hit the ground at the same moment for both, whoever stands near them.
+- **Much less delay between the games**: the messages of a frame now travel as one packet. Before, they queued up in the game until spells, pickups and moves showed up a second or two late, even on the same PC.
+- **What a chest, jar, box or defeated enemy drops is the same in both games**: the host's game chooses how many, which colour and where they fly. Whoever picks one up takes it in both games, so each bean and each piece of Wiggentree bark counts once for both.
+- **A possible crash after saving is fixed**: the co-op mod could still look for things that were already gone from the map (a collected bean, a defeated enemy, a spell that has flown).
+- **Chapter starts give exactly the spells learned before**: Skurge is no longer there before its lesson in chapter 5, Spongify no longer before its lesson in chapter 13.
+- Waiting for the partner at a cutscene while pulling yourself up a ledge no longer lets you glide on.
+- **Safer against a modified game on the other side**: a partner can no longer fill your game with things, cast monsters' spells, flood your screen with messages or give enemies endless health.
+- Host and guest need version 0.1.8 or newer to play together.
+
+## 0.1.7
+
+- The co-op now builds on the **HP2 PC Extended Mod** with its three add-ons (AdvFC, Adv4, Adv10) and Cut & Restored Maps. Every player needs them installed; the README shows the order, *Options* links to the mod's page. Host and guest need the same Extended version with the same add-ons; the lobby list and joining say what differs.
+- **The flying car** works like duels and Quidditch: both choose in the ESC menu who flies, the other watches live through the flyer's camera, with the car's moves, boost, damage, Muggle-sighting bar, lightning and cutscenes. After a crash the same player flies on without a new vote.
+- The car is no longer replaced by your character, and your partner no longer stands in the air during the flight.
+- In the flying car and on the broom the partner's health is no longer shown, since the game shows none of your own there.
+- The sparks at the wand tip while someone aims (holding the mouse button) are now visible in the partner's game too.
+- Host and guest need version 0.1.7 or newer to play together.
+
+## 0.1.6
+
+- Doors, lifts, the moving staircases, platforms and pushed crates are the same in both games. Whoever moves one moves it for both, and whoever stands on it rides along in the partner's game too.
+- Your partner's figure presses plates, opens doors and calls lifts in your game as well, as if you had walked there yourself.
+- Enemies are the same in both games: each one is run by the player nearer to it, and the other game shows it at the same place. An enemy one of you defeats is gone for both.
+- *To <partner>* also works while you lie unconscious: you are put beside your partner, still unconscious, so they can revive you.
+- If you fall somewhere your partner cannot reach you (deep down, into water or a harmful zone) while unconscious, you are brought to your partner after 4 s.
+- Host and guest need version 0.1.6 or newer to play together.
+
+## 0.1.5
+
+- After a level change, the first cutscene waits until both games are connected again. Before, the guest's game sometimes played it alone, and the host was left with a black screen.
+- Short camera cuts without dialogue (a door opens, a platform comes down) no longer make anyone wait. Both games show them at the same moment.
+- Learning a spell (the arrow game): whoever finishes first waits until the partner has finished too, then both watch the end together. Before, the partner's lesson was cut short and the spell was missing.
+- Spells one player has learned are learned by both. A spell that went missing in an earlier session comes back as soon as you play together again.
+- *To <partner>* also works while you wait frozen at a cutscene for your partner. The cutscene then starts where your partner is.
+
+## 0.1.4
+
+- If the host has a newer launcher, the message when joining now tells you to click *Update now* at the top.
+
+## 0.1.3
+
+- The launcher now looks for a new version at start and every 30 minutes. When one is ready, the bar at the top has an *Update now* button: one click and it updates itself.
+- In *Options*, *Check now* turns into *Install version …* as soon as a new version is found. One click installs it, without asking again.
+- After an update, the new launcher says in green which version you now have.
+
+## 0.1.2
+
+- When a new version is ready, a bar across the top of the launcher says so. One click installs it.
+- The launcher also looks for a new version every 6 hours while it stays open, not only at start.
+- The bottom line shows who made the launcher and which version you have.
+
+## 0.1.1
+
+- Updates now come from GitHub. If you still have 0.1.0, download this version once by hand; after that the launcher updates itself.
+
+## 0.1.0
+
+- First release.

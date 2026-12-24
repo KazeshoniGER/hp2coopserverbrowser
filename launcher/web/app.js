@@ -594,6 +594,52 @@ function ask(title, text, no, yes, then) {
   dlg.showModal();
 }
 
+// The newest versions of CHANGELOG.md, which is built into the launcher.
+const NEWS_VERSIONS = 10;
+
+function parseNews(md) {
+  const out = [];
+  for (const line of md.split(/\r?\n/)) {
+    const head = /^## (\d+\.\d+\.\d+)\s*$/.exec(line);
+    if (head) {
+      if (out.length === NEWS_VERSIONS) break;
+      out.push({ version: head[1], items: [] });
+    } else if (out.length && line.startsWith("- ")) {
+      out[out.length - 1].items.push(line.slice(2));
+    }
+  }
+  return out;
+}
+
+// **bold**, *italic* and `code` of one line, as elements (never as HTML).
+function newsLine(text, tag = "li") {
+  const line = el(tag);
+  for (const part of text.split(/(\*\*.+?\*\*|\*.+?\*|`.+?`)/)) {
+    if (/^\*\*.+\*\*$/.test(part)) line.append(newsLine(part.slice(2, -2), "b"));
+    else if (/^\*.+\*$/.test(part)) line.append(el("i", part.slice(1, -1)));
+    else if (/^`.+`$/.test(part)) line.append(el("code", part.slice(1, -1)));
+    else line.append(part);
+  }
+  return line;
+}
+
+// The newest version is open; right after an update, all that came with it.
+async function showNews() {
+  let news = [];
+  try { news = parseNews(await (await fetch("changelog.md")).text()); } catch (_) { return; }
+  const from = news.findIndex((n) => n.version === ((state && state.update) || {}).updatedFrom);
+  $("newsList").replaceChildren(...news.map((n, i) => {
+    const box = el("details");
+    box.open = i < Math.max(1, from);
+    const items = el("ul");
+    items.append(...n.items.map((i) => newsLine(i)));
+    box.append(el("summary", n.version), items);
+    return box;
+  }));
+  if (!$("newsDialog").open) $("newsDialog").showModal();
+  $("newsList").scrollTop = 0;
+}
+
 // Which folder was found; what is typed in the other fields stays.
 async function detectGame() {
   if (!await api("detectGame")) return;
@@ -605,6 +651,8 @@ async function detectGame() {
 
 const actions = {
   closePassword: () => $("pwDialog").close("cancel"),
+  showNews,
+  closeNews: () => $("newsDialog").close(),
   openLogs: () => api("openLogs"),
   clearError: () => { localError = null; return api("clearError"); },
   retryModBuild: () => api("retryModBuild"),

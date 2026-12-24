@@ -154,3 +154,14 @@ footer {
 }
 .status { text-align: center; font-size: 14px; }
 #footerVersion { text-align: right; }
+
+/* "What's new?": the last versions, one below the other */
+.head-right { display: flex; align-items: center; gap: 16px; }
+button.small { padding: 6px 12px; font-size: 13px; }
+dialog.news { width: min(680px, 92vw); }
+.news-list { max-height: 60vh; overflow-y: auto; margin-top: 14px; padding-right: 10px; }
+.news-list details { border-top: 1px solid var(--line); padding: 10px 0; }
+.news-list summary { cursor: pointer; font-family: Georgia, serif; font-size: 18px; color: var(--gold-2); }
+.news-list ul { margin: 10px 0 4px; padding-left: 20px; }
+.news-list li { margin: 8px 0; font-size: 14px; line-height: 1.5; }
+.news-list code { background: var(--bg); padding: 1px 5px; border-radius: 4px; }

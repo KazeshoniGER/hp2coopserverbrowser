@@ -13,11 +13,15 @@
 </div>
 <div id="updatedBar" class="update-bar done" hidden>
   <b id="updatedBarText"></b>
+  <button class="link" data-action="showNews" data-i18n="btn.whatsNew"></button>
   <button class="link" data-action="closeUpdated" data-i18n="btn.close"></button>
 </div>
 <header>
   <h1>HP2 Coop</h1>
-  <div id="who" class="who"></div>
+  <div class="head-right">
+    <div id="who" class="who"></div>
+    <button class="secondary small" data-action="showNews" data-i18n="btn.whatsNew"></button>
+  </div>
 </header>
 
 <div id="error" class="banner error" hidden>
@@ -248,6 +252,13 @@
   <span id="status" class="status"></span>
   <span id="footerVersion"></span>
 </footer>
+
+<dialog id="newsDialog" class="news">
+  <h3 data-i18n="btn.whatsNew"></h3>
+  <p class="hint" data-i18n="news.hint"></p>
+  <div id="newsList" class="news-list" tabindex="0"></div>
+  <div class="row"><button data-action="closeNews" data-i18n="btn.close"></button></div>
+</dialog>
 
 <dialog id="pwDialog">
   <form method="dialog">
