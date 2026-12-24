@@ -37,6 +37,7 @@ var string Shooter;           // the spiky plant whose shot was heard last, ...
 var float VolleyAt;           // ... and when
 var CoopKeep Kept;
 var CoopExtFoes Foes;
+var CoopExtHeads Heads;
 var LevelInfo ForLevel;
 
 var int SeenNext;
@@ -113,6 +114,44 @@ function bool Known(Actor a)
     return false;
 }
 
+// Host: the heads that fall while the partner is away; they hear of them later.
+function HeadsAlone()
+{
+    local HorklumpsHead h;
+    local int i;
+
+    foreach Mgr.DynamicActors(class'HorklumpsHead', h)
+    {
+        if (h.bDeleteMe || Known(h))
+            continue;
+        Remember(h);
+        // (somebody has it, or a save brought it with its name)
+        if (h.Owner != None || Heads.HasName(h))
+            continue;
+        i = Foes.ShooterOf(h, NEAR_FOE, 5);
+        if (i >= 0)
+            Heads.Add(h, Foes.FName[i]);
+    }
+}
+
+// The host has a head lying there that we never heard of.
+function HorklumpsHead NewHead(string foe, vector L)
+{
+    local HorklumpsHead h;
+    local int i;
+
+    i = Foes.FindFoe(foe);
+    if (i < 0 || (Foes.FShots[i] & (1 << 5)) == 0 || (Left[i] & 1) != 0)
+        return None;
+    h = Mgr.Spawn(class'HorklumpsHead',,, L);
+    if (h != None)
+    {
+        Left[i] = Left[i] | 1;
+        Remember(h);
+    }
+    return h;
+}
+
 function Remember(Actor a)
 {
     Kept.Seen[SeenNext] = a;
@@ -161,6 +200,8 @@ function Tick(float dt)
     if (Mgr.Level.TimeSeconds < ScanAt)
         return;
     ScanAt = Mgr.Level.TimeSeconds + SCAN_EVERY;
+    if (Foes.bShooters && Mgr.bIsHost && !Foes.bPartnerHere)
+        HeadsAlone();
     if (!Foes.bPartnerHere || !Foes.bShooters || Foes.InBigScene())
         return;
     foreach Mgr.DynamicActors(class'Actor', a)
@@ -178,8 +219,19 @@ function Tick(float dt)
             i = Foes.ShooterOf(a, BASIL_REACH, k);
         else
             i = Foes.ShooterOf(a, NEAR_FOE, k);
-        if (i < 0 || Foes.bMine[i] == 0)
+        if (i < 0 || !Foes.RanHere(i, true))
             continue;
+        // (it bursts in both games at once: each has its own then)
+        if (k == 5 || k == 6)
+        {
+            if ((Left[i] & (1 << (k - 5))) != 0)
+            {
+                a.Destroy();    // (theirs was here first)
+                continue;
+            }
+            Left[i] = Left[i] | (1 << (k - 5));
+        }
+        Heads.Add(HorklumpsHead(a), Foes.FName[i]);
         Mgr.SendPeer("EP|"$k$"|"$Foes.FName[i]$"|"$int(a.Location.X)$"|"$int(a.Location.Y)$"|"$int(a.Location.Z)
             $"|"$int(a.Velocity.X)$"|"$int(a.Velocity.Y)$"|"$int(a.Velocity.Z)
             $"|"$(a.Rotation.Pitch & 65535)$"|"$(a.Rotation.Yaw & 65535)$"|"$(a.Rotation.Roll & 65535)
@@ -230,8 +282,9 @@ function bool PeerMessage(out string parts[24], int n)
     if (k < 0 || k >= NUM_KINDS || parts[3] != string(k))
         return true;
     i = Foes.FindFoe(parts[4]);
-    // only from an enemy the host gave the partner
-    if (i < 0 || Foes.bMine[i] != 0 || (Foes.FShots[i] & (1 << k)) == 0)
+    // only from an enemy the host gave the partner (or did a moment ago: its
+    // defeat counts so long, too)
+    if (i < 0 || !Foes.RanHere(i, false) || (Foes.FShots[i] & (1 << k)) == 0)
         return true;
     if (FoeAt[i] == 0)
         FoeTokens[i] = FOE_BURST;
@@ -266,6 +319,7 @@ function bool PeerMessage(out string parts[24], int n)
     if (a == None)
         return true;
     Setup(a, k, f, V);
+    Heads.Add(HorklumpsHead(a), parts[4]);
     if (k == 2 && f != None)
         PlayVolley(parts[4], f);
     else if (k == 2)

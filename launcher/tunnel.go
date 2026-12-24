@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"log"
 	"sync"
 	"time"
 
@@ -64,6 +65,8 @@ type peerLink struct {
 const (
 	maxGamePacket = 1500 // the mod's packets are far smaller
 	maxCtlMsg     = 1024
+	maxLinkMsg    = 16 * 1024 // no message on a link is anywhere near this
+	maxUnsent     = 64 * 1024 // more than this waiting to go out: the link is stuck
 )
 
 // rateLimiter is a simple token bucket. Zero value = default limits are set
@@ -101,7 +104,43 @@ func newLimiter(rate, burst float64) rateLimiter {
 }
 
 func newPeerConnection(extra []ICEServer) (*webrtc.PeerConnection, error) {
-	return webrtc.NewPeerConnection(webrtc.Configuration{ICEServers: iceServers(extra)})
+	var se webrtc.SettingEngine
+	se.SetSCTPMaxMessageSize(maxLinkMsg)
+	se.SetSCTPMaxReceiveBufferSize(256 * 1024)
+	return webrtc.NewAPI(webrtc.WithSettingEngine(se)).NewPeerConnection(webrtc.Configuration{ICEServers: iceServers(extra)})
+}
+
+// takeChannel (host): the joiner opens one "game" and one "ctl" channel.
+// Anything else is no launcher of ours: the whole link goes, before
+// thousands of channels eat our memory.
+func (l *peerLink) takeChannel(dc *webrtc.DataChannel) {
+	switch dc.Label() {
+	case "game":
+		if l.attachGame(dc) {
+			return
+		}
+	case "ctl":
+		if l.attachCtl(dc) {
+			dc.OnOpen(func() {
+				if l.onState != nil {
+					l.onState(true)
+				}
+			})
+			return
+		}
+	}
+	l.refuse()
+}
+
+// refuse ends a link whose other side does what no launcher does.
+func (l *peerLink) refuse() {
+	l.mu.Lock()
+	closed := l.closed
+	l.mu.Unlock()
+	if !closed {
+		log.Println("link: a channel we do not know, link closed")
+		go l.Close()
+	}
 }
 
 func (l *peerLink) wire() {
@@ -125,15 +164,16 @@ func (l *peerLink) wire() {
 	})
 }
 
-func (l *peerLink) attachCtl(dc *webrtc.DataChannel) {
+// attachCtl: false if there is one already.
+func (l *peerLink) attachCtl(dc *webrtc.DataChannel) bool {
 	l.mu.Lock()
 	taken := l.ctl != nil
-	if dc.Label() == "ctl" && !taken {
+	if !taken {
 		l.ctl = dc
 	}
 	l.mu.Unlock()
-	if dc.Label() != "ctl" || taken {
-		return
+	if taken {
+		return false
 	}
 	dc.OnMessage(func(m webrtc.DataChannelMessage) {
 		if len(m.Data) > maxCtlMsg || !l.ctlLimit.allow() {
@@ -144,6 +184,7 @@ func (l *peerLink) attachCtl(dc *webrtc.DataChannel) {
 			l.onCtl(msg)
 		}
 	})
+	return true
 }
 
 // gamePacketOK: a partner's packet starts like one from game to game (so
@@ -160,15 +201,16 @@ func gamePacketOK(p []byte) bool {
 	return bytes.HasPrefix(p, []byte("HPCOOP|"))
 }
 
-func (l *peerLink) attachGame(dc *webrtc.DataChannel) {
+// attachGame: false if there is one already.
+func (l *peerLink) attachGame(dc *webrtc.DataChannel) bool {
 	l.mu.Lock()
 	taken := l.game != nil
-	if dc.Label() == "game" && !taken {
+	if !taken {
 		l.game = dc
 	}
 	l.mu.Unlock()
-	if dc.Label() != "game" || taken {
-		return
+	if taken {
+		return false
 	}
 	dc.OnMessage(func(m webrtc.DataChannelMessage) {
 		// Only small binary game packets, at a sane rate, reach the game.
@@ -185,6 +227,7 @@ func (l *peerLink) attachGame(dc *webrtc.DataChannel) {
 			br.ToGame(m.Data)
 		}
 	})
+	return true
 }
 
 func (l *peerLink) channels() (ctl, game *webrtc.DataChannel) {
@@ -209,7 +252,9 @@ func (l *peerLink) SendCtl(msg CtlMsg) {
 	}
 	b, _ := json.Marshal(msg)
 	ctl, _ := l.channels()
-	_ = ctl.SendText(string(b))
+	if ctl.BufferedAmount() < maxUnsent {
+		_ = ctl.SendText(string(b))
+	}
 }
 
 // waitGathering returns the local description once all ICE candidates are
@@ -235,6 +280,7 @@ func newJoinerLink(extra []ICEServer) (*peerLink, string, error) {
 	}
 	l := &peerLink{pc: pc, ctlLimit: newLimiter(10, 30)}
 	l.wire()
+	pc.OnDataChannel(func(*webrtc.DataChannel) { l.refuse() }) // (we open them)
 	ordered := false
 	var noRetransmit uint16 = 0
 	game, err := pc.CreateDataChannel("game", &webrtc.DataChannelInit{Ordered: &ordered, MaxRetransmits: &noRetransmit})
@@ -281,19 +327,7 @@ func newHostLink(extra []ICEServer, offer string, setup func(*peerLink)) (*peerL
 		setup(l)
 	}
 	l.wire()
-	pc.OnDataChannel(func(dc *webrtc.DataChannel) {
-		switch dc.Label() {
-		case "game":
-			l.attachGame(dc)
-		case "ctl":
-			l.attachCtl(dc)
-			dc.OnOpen(func() {
-				if l.onState != nil {
-					l.onState(true)
-				}
-			})
-		}
-	})
+	pc.OnDataChannel(l.takeChannel)
 	if err := pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeOffer, SDP: offer}); err != nil {
 		pc.Close()
 		return nil, "", err
@@ -330,7 +364,9 @@ func (l *peerLink) Up() bool {
 
 func (l *peerLink) sendGame(p []byte) {
 	_, game := l.channels()
-	if game != nil && game.ReadyState() == webrtc.DataChannelStateOpen {
+	// (a partner who takes nothing in does not fill our memory; the game
+	// sends again what counts)
+	if game != nil && game.ReadyState() == webrtc.DataChannelStateOpen && game.BufferedAmount() < maxUnsent {
 		testFault.carry(append([]byte(nil), p...), func(b []byte) { _ = game.Send(b) })
 	}
 }

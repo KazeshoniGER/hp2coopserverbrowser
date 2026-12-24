@@ -2,6 +2,20 @@
 
 What is new for players in each release. `release.bat` takes the sections of all versions since the last release as the release notes on GitHub, so each section lists only what changed since the version before, in plain words.
 
+## 0.1.13
+
+- **Either of you can pick up a stunned gnome or imp, or a Horklump's head.** Before, this worked only for the player whose game ran that creature. The other one now sees it in your hand and sees it fly, and what you throw it at falls over in both games.
+- **Fire crabs stay on their backs** when the other player gets nearer, and a creature that has taken some hits does not start again from the first one.
+- **What you push with Flipendo flies away from you,** not from your partner.
+- **A beaten large spider stays beaten.** It could get up again in the other game when that player came nearer, and there it was in the way while it lay on its back.
+- **As many spiders for both at Aragog.** Some of his attendants were missing in the guest's game, and a few more after a short break in the connection.
+- **Enemies go for both of you when you stand close together.** Before, those that came up then all went for the host.
+- **A creature that stood somewhere else in the other game** is put right again, however far away it was, also on slopes and uneven ground, and a Horklump eaten by a gnome is gone for both.
+- **Creatures that appear during play** are matched between both games again after loading a save.
+- **Aragog's webs count once** for both of you, a Spongify pad switched on by one is on for both, Goyle wakes up at the same moment in both games, and the sellers of bark and mucus have the same stock left for both.
+- **Safer with strangers:** the launcher now also ignores old or repeated messages and lobbies, limits the chat it receives, and closes a connection that does something no launcher does. Player names can no longer contain invisible characters or ones that turn the writing around.
+- Host and guest need this same version.
+
 ## 0.1.12
 
 - **What's new?** A button at the top of the launcher shows what changed in the last 10 versions. After an update it is also in the green bar, and everything new since your old version is already open.

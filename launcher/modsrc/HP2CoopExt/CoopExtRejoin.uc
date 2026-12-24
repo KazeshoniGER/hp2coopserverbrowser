@@ -479,7 +479,7 @@ function bool PeerMessage(out string parts[24], int n)
 // drop-out (a partner cannot make us load at any other time).
 function ReloadForJoiner(string id)
 {
-    if (Len(id) > 24 || Mgr.Player == None || (ReloadAskAt != 0 && !Mgr.WallPassed(ReloadAskAt, 1)))
+    if (Len(id) > 24 || !class'CoopManager'.static.SafeMapName(id) || Mgr.Player == None || (ReloadAskAt != 0 && !Mgr.WallPassed(ReloadAskAt, 1)))
         return;
     ReloadAskAt = Mgr.WallSeconds();
     // loaded it for them already

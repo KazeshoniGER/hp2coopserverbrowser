@@ -42,7 +42,10 @@ import (
 // it up from there) or 22 (18, and throws items about and defeats every enemy)
 // or 26 (forges passers-by, spiders, guards and beaten bosses) or 27 (messages the
 // other game takes: a beaten enemy asked for and brought again beside the player,
-// real countdowns, things said to be collected, ever higher world numbers).
+// real countdowns, things said to be collected, ever higher world numbers)
+// or 29 (takes, throws and bursts what others carry, brings spiders without end,
+// empties sellers, switches pads on and wakes Goyle from anywhere) or 30 (the enemies and
+// bosses it runs put into walls, the floor and out of the world).
 func init() {
 	switch os.Getenv("HP2COOP_HOSTILE") {
 	case "1":
@@ -95,6 +98,10 @@ func init() {
 		hostileCarry = (&forger{aimed: true, taken: true}).send
 	case "28":
 		hostileCarry = (&forger{aimed: true, match: true}).send
+	case "29":
+		hostileCarry = (&forger{aimed: true, hands: true}).send
+	case "30":
+		hostileCarry = (&forger{aimed: true, rock: true}).send
 	case "15":
 		hostileCarry = (&muter{silent: 40 * time.Second, talks: 15 * time.Second}).send
 	case "13":
@@ -255,6 +262,8 @@ type forger struct {
 	scenes   bool // starts every cutscene again and again, takes the stock, floods the pitch's voices
 	crowd    bool // makes and removes passers-by and spiders, has everyone talk, calls the guards off, beats bosses
 	match    bool // plays a match: the display, glows and hits change with every message, also in a pause
+	hands    bool // see aimHands
+	rock     bool // enemies put into walls
 	taken    bool // sends what the other game waits for or knows
 	quick    bool // with star: there and back within one packet
 	jumps    bool // says it is here, then there (with high: the real place never arrives)
@@ -469,6 +478,9 @@ func (f *forger) aim() string {
 	if f.match {
 		return f.aimMatch()
 	}
+	if f.hands {
+		return f.aimHands()
+	}
 	if f.scenes {
 		switch f.id % 12 {
 		case 0:
@@ -540,6 +552,19 @@ func (f *forger) aim() string {
 	}
 	at := strings.Join(f.place[1:], "|")
 	for name, l := range f.foes { // (a random one)
+		if f.rock && len(l) >= 3 {
+			for _, boss := range []string{"Aragog0", "Basilisk0", "Peeves0"} { // (every other time)
+				if at, ok := f.foes[boss]; ok && len(at) >= 3 && f.id%2 == 0 {
+					name, l = boss, at
+				}
+			}
+			var c [3]int
+			for i := range c {
+				v, _ := strconv.ParseFloat(l[i], 64)
+				c[i] = int(v) + rand.Intn(3000) - 1500
+			}
+			return fmt.Sprintf("EN|%s|%d|%d|%d|0|100|walk|1|0|1|0|0", name, c[0], c[1], c[2])
+		}
 		switch f.id % 8 {
 		case 0:
 			return "EO|" + name + "|0"
@@ -738,7 +763,7 @@ func (f *forger) aimMatch() string {
 }
 
 var hostileKinds = []string{"S", "HELLO", "HELLOACK", "PING", "PONG", "SP", "PICK", "LTRIG", "MAP", "MV", "OA", "OB", "OR", "CT", "TM", "TS", "SW", "EN",
-	"ED", "EO", "EB", "ES", "EQ", "EL", "ET", "ER", "EP", "CN", "CG", "CB", "GC", "GA", "GB", "GP", "GI", "GN", "GL", "GF", "GX", "GS", "PGL", "PGM", "PGT", "PGC", "WW", "CUTSTART", "CUTGO", "CUTREADY", "CUTWAIT", "CUTDONE", "CUTBUSY", "CUTNO",
+	"ED", "EO", "EB", "ES", "EQ", "EL", "ET", "ER", "EP", "EC", "EH", "PD", "VN", "SG", "CN", "CG", "CB", "GC", "GA", "GB", "GP", "GI", "GN", "GL", "GF", "GX", "GS", "PGL", "PGM", "PGT", "PGC", "WW", "CUTSTART", "CUTGO", "CUTREADY", "CUTWAIT", "CUTDONE", "CUTBUSY", "CUTNO",
 	"CUTWAKE", "SKIP", "SKIPGO", "SKIPALONE", "SPELLS", "PGASK", "PGH", "PGA", "PG", "PGX", "SAVEBOOK", "HQASK", "HQGO", "HQNO", "HQWORLD", "SAFE", "UNSTUCK", "REVIVE", "MSTATE", "MPLAYER", "MSEE",
 	"MOP", "MAIM", "MHT", "MBB", "MDC", "MRF", "MSP", "MQH", "MQA", "MQS", "MQV", "MFH", "MFS", "MRESULT", "BYE", "LOADVOTE", "LOADGO", "LOADFORCE", "LOADSTOP", "GATE", "RJHERE", "RJSAVED",
 	"RJRELOADED", "RJOK", "RJALIVE", "CHK", "CHN", "CHG", "L", "", "NOSUCH"}
@@ -784,4 +809,37 @@ func sendHostile(p []byte, send func([]byte)) {
 		}
 		send([]byte(q[:min(len(q), 1500)]))
 	}
+}
+
+// aimHands: what is carried, thrown, sold and brought.
+func (f *forger) aimHands() string {
+	at := []string{"0,0,0", "999999999,-999999999,nan", strings.Join(f.place[1:], ",")}[rand.Intn(3)]
+	any := []string{"0", "1", "-1", "2147483647", "nan", "x"}[rand.Intn(6)]
+	who := "GNOME0"
+	for name := range f.foes { // (a random one)
+		who = name
+		break
+	}
+	horklump := fmt.Sprintf("Horklumps%d", rand.Intn(40))
+	switch f.id % 12 {
+	case 0:
+		return "EC|" + who
+	case 1:
+		return fmt.Sprintf("EO|%s|0|%d|1", who, rand.Intn(1024)-8)
+	case 2:
+		return "EH|" + horklump + "|1|" + []string{"", who, horklump}[rand.Intn(3)]
+	case 3:
+		return fmt.Sprintf("EH|%s|%d|%s|%s", horklump, rand.Intn(5), at, at)
+	case 4:
+		return fmt.Sprintf("PD|SpongifyPad%d", rand.Intn(40))
+	case 5:
+		return fmt.Sprintf("VN|%s%d|%s", []string{"GMaleSly", "GFemSly", "GMaleGry", "FredWeasley"}[rand.Intn(4)], rand.Intn(5), any)
+	case 6:
+		return "SG|" + any
+	case 7, 8, 9:
+		return fmt.Sprintf("ES|%d|SpiderSmall%d|SpiderSpawner%d|%s|%d|nan|999999|1e38|-5|99999|1e38|1|1|999", rand.Intn(5)-1, f.id, rand.Intn(14), strings.Join(f.place[1:], "|"), rand.Intn(65536))
+	case 10:
+		return "RJSAVED|a\r\x01\x7f b"
+	}
+	return fmt.Sprintf("EN|%s|%s|0|3|walk|1|0|1|0|0|%d", who, strings.Join(f.place[1:], "|"), rand.Intn(1<<16))
 }

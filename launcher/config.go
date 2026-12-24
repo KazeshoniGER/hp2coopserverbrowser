@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"unicode"
 
 	"github.com/nbd-wtf/go-nostr"
 )
@@ -105,11 +106,17 @@ func (st *settingsStore) saveLocked() error {
 	return os.WriteFile(st.path, b, 0o600)
 }
 
+// hiddenRune: control characters, line breaks, and what cannot be seen or
+// turns the direction of the text around it.
+func hiddenRune(r rune) bool {
+	return unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp)
+}
+
 // cleanName keeps names safe for INI files and the lobby list.
 func cleanName(s string, max int) string {
 	var b strings.Builder
 	for _, r := range strings.TrimSpace(s) {
-		if r < 32 || r == '=' || r == '[' || r == ']' || r == '"' || r == '\\' || r == '|' || r == 0x7f || (r >= 0x80 && r < 0xa0) || r == 0x202e || r == 0x202d {
+		if hiddenRune(r) || r == '=' || r == '[' || r == ']' || r == '"' || r == '\\' || r == '|' {
 			continue
 		}
 		b.WriteRune(r)

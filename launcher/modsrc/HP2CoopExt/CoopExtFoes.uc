@@ -50,13 +50,19 @@ const MAX_FOES = 128;
 const SEND_EVERY = 0.15;
 const KEEPALIVE = 1.0;        // an enemy of ours goes again at least this often
 const OWN_MARGIN = 150.0;     // nearer by this much before an enemy changes sides
+const TOGETHER = 300.0;       // the players this near to each other: neither is nearer to an enemy ...
+const SHARE_REACH = 1500.0;   // ... so those around go for one and the other in turn
 const SEND_BATCH = 24;        // (below FOE_RATE)
 const ASK_EVERY = 0.1;        // guest: asks for an enemy it does not have
 const ASK_AGAIN = 3.0;        // ... or whether the host has this one, too
 const ASK_BATCH = 4;
 const OWNER_EVERY = 2.0;       // the host repeats who runs an enemy (lost packets)
+const BLOCKED_OFF = 60.0;     // a copy that cannot get nearer than this has something in its way
 const SNAP_DIST = 400.0;      // further off than this: put it there at once
-const MAX_JUMP = 2500.0;      // a place from the partner this far off is not taken
+const MAX_JUMP = 2500.0;      // a place from the guest this far off is not taken: ours counts ...
+const BACK_FOR = 3.0;         // ... and we run it so long
+const EAT_REACH = 400.0;      // a gnome eats a Horklump this near
+const PUSHED_OFF = 10.0;      // the game moved a copy this far aside: it did not fit there
 const FOE_RATE = 200.0;
 const FOE_BURST = 300.0;
 const BOSS_TURN = 9.0;        // so long a boss goes for one player
@@ -70,6 +76,22 @@ const CUT_REACH = 4096.0;     // the guest cuts arms only this near to them
 const CUT_EARLY = 15.0;       // ... unless they were here before us
 const CATCH_REACH = 500.0;    // the partner's figure this near its guard was caught
 const CATCH_EVERY = 5.0;
+const GRAB_TIME = 3.0;         // guest: we have picked it up, the host's word is on its way
+const GRAB_REACH = 600.0;
+const SPIDERS_EACH = 40;      // guest: so many living ones of one spawner, and of all
+const SPIDERS_ALL = 80;
+// what an enemy is doing (EN, EO); above these bits: the hits it still takes
+const DOES_BEAN = 1;          // a gnome with a bean in its hand
+const DOES_LIE = 2;           // stunned: can be picked up
+const DOES_BACK = 4;          // a crab on its back
+const DOES_STAY = 8;          // ... for good; a large spider that is beaten
+const DOES_SAFE = 16;         // no spell does anything to it now
+const DOES_CARRIED = 32;
+const DOES_FLY = 64;          // thrown
+const DOES_HEAD = 128;        // a gnome with a Horklump's head
+const HEAD_REACH = 1200.0;    // ... it aims at a player this near
+const HITS_AT = 256;
+const MOST_HITS = 20;
 const GONE_KEEP = 3.0;        // a dead enemy's place still counts this long (CoopExtShots)
 
 var CoopManager Mgr;
@@ -129,12 +151,18 @@ var float FHeight[128];
 var bool bShooters;           // one of them shoots at all
 var float ScanAt, ListAt;
 var bool bPartnerHere;
+var byte bShared[128];        // host: has had its turn in that
+var byte bNextTheirs;
+var float BackAt[128];        // host: taken back from the guest, it was somewhere else there
 var float Tokens, TokensAt;
 var int SendFrom;             // with more to say than one scan sends: the next one starts here
 var float AskedAt;
 var string Wanted[16];        // guest: the enemies it asked for last
 var int WantedNo;
 var CoopExtLimbs Limbs;       // plants made of several figures
+var int Does[128];            // a copy: what the partner's game says it is doing
+var int SentDoes[128];
+var float GrabAt[128];        // guest: when we picked it up
 var int NumBrought;           // guest: of these came on this map
 
 function Init(CoopManager m, CoopExtMatch ma)
@@ -269,6 +297,13 @@ function AddNew()
     {
         if (!IsFoe(c) || c.bDeleteMe)
             continue;
+        // (fell out of the world: whether something of it stays there is
+        // chance, in each game its own)
+        if (c.Health < 0 && c.Region.ZoneNumber == 0)
+        {
+            c.Destroy();
+            continue;
+        }
         if (Listed(c))
             continue;
         if (HostSpawns() && SpawnerOf(c) != "")
@@ -295,6 +330,12 @@ static function string SpawnerOf(HChar c)
     if (Spider(c) != None && (SpiderSpawner(c.Owner) != None || AragogAttendentSpawner(c.Owner) != None))
         return string(c.Owner.Name);
     return "";
+}
+
+// (Aragog's attendants are thrown up out of the pit)
+static function bool DiesInHoles(HChar c)
+{
+    return c.default.bDespawnable && SpiderAttendent(c) == None;
 }
 
 static function class<Spider> SpiderKind(int k)
@@ -333,12 +374,25 @@ function PeerSpider(out string parts[24], int n)
     local Spider s;
     local vector L;
     local rotator R;
+    local int i, each, all;
 
     if (n < 19 || Mgr.bIsHost || InBigScene() || Len(parts[4]) > 32 || !class'CoopManager'.static.SafeMapName(parts[4])
-        || FindFoe(parts[4]) >= 0 || FreeEntry() < 0)
+        || FreeEntry() < 0)
+        return;
+    // (beaten here while we heard nothing of the host, whose one lives)
+    i = FindFoe(parts[4]);
+    if (i >= 0 && (bGone[i] == 0 || bToGo[i] != 0 || Mgr.Level.TimeSeconds - GoneAt[i] < ASK_AGAIN))
         return;
     c = SpiderKind(int(parts[3]));
     if (c == None)
+        return;
+    for (i = 0; i < NumFoes; i++)
+        if (Alive(i) && FFrom[i] != "")
+        {
+            all++;
+            each += int(FFrom[i] == parts[5]);
+        }
+    if (each >= SPIDERS_EACH || all >= SPIDERS_ALL)
         return;
     foreach Mgr.AllActors(class'HiddenHPawn', h)
         if (string(h.Name) == parts[5] && (SpiderSpawner(h) != None || AragogAttendentSpawner(h) != None))
@@ -352,6 +406,9 @@ function PeerSpider(out string parts[24], int n)
     L.Y = class'CoopManager'.static.PeerFloat(parts[7], 1000000);
     L.Z = class'CoopManager'.static.PeerFloat(parts[8], 1000000);
     R.Yaw = int(parts[9]) & 65535;
+    // (never on top of our player)
+    if (VSize(L - Mgr.Player.Location) < BROUGHT_CLEAR)
+        L = from.Location;
     s = Mgr.Spawn(c, from,, L, R);
     if (s == None)
         s = Mgr.Spawn(c, from,, from.Location, R);
@@ -371,6 +428,10 @@ function PeerSpider(out string parts[24], int n)
         s.ePreAttackAnim = ATTACK_JUMP;
     s.leaveDeadSpider = FClamp(class'CoopManager'.static.PeerFloat(parts[18], 1), 0, 1);
     s.bIgnoreZonePainDamage = SpiderAttendent(s) != None;
+    s.bDespawnable = DiesInHoles(s);
+    i = FindFoe(parts[4]);
+    if (i >= 0)
+        FName[i] = "";
     AddFoe(s, parts[4]);
 }
 
@@ -498,13 +559,14 @@ function PeerFoe(out string parts[24], int n)
         return;
     NumBrought++;
     p.DrawScale = FClamp(class'CoopManager'.static.PeerFloat(parts[9], 10), 0.1, 5.0);
-    p.Group = name("CoopF_"$parts[4]);
+    class'CoopExtSpawns'.static.SetMark(p, "CoopF_"$parts[4]);
     // (only what the defeat of one of this map's enemies sets off; its own if
     // we know it)
     for (k = 0; k < NumFoes; k++)
         if (FEvent[k] != '' && string(FEvent[k]) == parts[10] && (i < 0 || k == i))
             ev = FEvent[k];
     p.Event = ev;
+    p.bDespawnable = DiesInHoles(p);
     if (i >= 0)
         FName[i] = "";
     AddFoe(p, parts[4]);
@@ -549,6 +611,8 @@ function AddFoe(HChar c, string id)
     // until the host says otherwise, the host runs it
     bMine[e] = byte(Mgr.bIsHost);
     OwnSent[e] = 0;
+    bShared[e] = 0;
+    BackAt[e] = -100;
     bGone[e] = 0;
     bGoneSent[e] = 0;
     bNamed[e] = 0;
@@ -585,8 +649,243 @@ function AddFoe(HChar c, string id)
     bLaughs[e] = 0;
     TurnAt[e] = 0;
     HitsLeft[e] = BOSS_HITS_SPARE;
+    Does[e] = 0;
+    SentDoes[e] = -1;
+    GrabAt[e] = -100;
+    Kept.NoteSpell(e, c);
     HitsAt[e] = Mgr.Level.TimeSeconds;
     NumFoes = Max(NumFoes, e + 1);
+}
+
+// Host: a gnome the guest runs is there, and gnomes eat Horklumps, whoever runs
+// those.
+function bool Eaten(HChar p)
+{
+    local int i;
+
+    if (Horklumps(p) == None)
+        return false;
+    for (i = 0; i < NumFoes; i++)
+        if (RanHere(i, false) && Alive(i) && GNOME(Kept.Foes[i]) != None && VSize(Kept.Foes[i].Location - p.Location) < EAT_REACH)
+            return true;
+    return false;
+}
+
+// Our player has it in the hand, or is just bending down for it.
+function bool Carries(Actor a)
+{
+    return Mgr.Player.CarryingActor == a || (Mgr.Player.ActorToCarry == a && Mgr.Player.IsInState('statePickupItem'));
+}
+
+function LetGo(Actor a)
+{
+    if (Mgr.Player.CarryingActor == a)
+        Mgr.Player.DropCarryingActor();
+    else if (Mgr.Player.ActorToCarry == a)
+        Mgr.Player.ActorToCarry = None;
+}
+
+// What an enemy we run is doing (DOES_...); a boss: BossFlags.
+function int DoesOf(int i)
+{
+    local HChar p;
+    local GNOME g;
+    local int f, hits;
+
+    p = Kept.Foes[i];
+    if (IsBoss(p))
+        return BossFlags(p);
+    if (Kept.FoeAsleep[i] != 0)
+        return Does[i];
+    g = GNOME(p);
+    if (g != None || Imp(p) != None)
+    {
+        if (g != None && JellybeanLowRes(g.aHolding) != None)
+            f += DOES_BEAN;
+        if (g != None && HorklumpsHead(g.aHolding) != None)
+            f += DOES_HEAD;
+        if (p.bObjectCanBePickedUp)
+            f += DOES_LIE;
+        if (p.Owner == Mgr.Player)
+            f += DOES_CARRIED;
+        else if (p.IsInState('stateBeingThrown'))
+            f += DOES_FLY;
+    }
+    if (Imp(p) != None)
+        hits = Imp(p).numAttacks;
+    else if (Spider(p) != None)
+    {
+        hits = Spider(p).numSpells;
+        if (Kept.LiesDead(p))
+            f += DOES_STAY;
+    }
+    else if (firecrab(p) != None)
+    {
+        hits = firecrab(p).iNumSpellHitsToFlip;
+        if (Kept.IsFlipped(p))
+            f += DOES_BACK;
+        if (p.IsInState('stayFlipped') || p.IsInState('FallOverLedge'))
+            f += DOES_STAY;
+    }
+    if (Kept.IsSafe(p) && Kept.HasSpell(i))
+        f += DOES_SAFE;
+    return f + HITS_AT * Clamp(hits, 0, MOST_HITS);
+}
+
+// It stays with who runs it: it lies on its back or somebody has it.
+// (A gnome that is about to throw a head at the player there, too.)
+function bool Stays(int i)
+{
+    local int f;
+    local vector L;
+
+    if (IsBoss(Kept.Foes[i]))
+        return false;
+    f = DoesOf(i);
+    if ((f & (DOES_LIE + DOES_BACK + DOES_STAY + DOES_CARRIED + DOES_FLY)) != 0)
+        return true;
+    if ((f & DOES_HEAD) == 0)
+        return false;
+    L = Mgr.RLoc;
+    if (bMine[i] != 0)
+        L = Mgr.Player.Location;
+    return VSize(L - Kept.Foes[i].Location) < HEAD_REACH;
+}
+
+// Our copy is as the partner's game says: what works on it, whether we can
+// pick it up, the hits it still takes, and how it goes on when we run it.
+function TakeDoes(int i, int f)
+{
+    local HChar p;
+    local GNOME g;
+    local int hits;
+    local bool bDead;
+
+    p = Kept.Foes[i];
+    bDead = Kept.LiesDead(p);
+    f = Clamp(f, 0, HITS_AT * (MOST_HITS + 1) - 1);
+    if ((Does[i] & DOES_CARRIED) != 0 && (f & DOES_CARRIED) == 0)
+        OutOfHand(p);
+    hits = f / HITS_AT;
+    g = GNOME(p);
+    if (g != None || Imp(p) != None)
+    {
+        p.bObjectCanBePickedUp = (f & DOES_LIE) != 0;
+        if ((f & (DOES_LIE + DOES_CARRIED + DOES_FLY)) != 0)
+            Kept.FoePhys[i] = 2;        // (it lands, then it lies or walks)
+        else if ((Does[i] & (DOES_LIE + DOES_CARRIED + DOES_FLY)) != 0)
+            Kept.FoePhys[i] = 1;
+        if (g != None && p.bObjectCanBePickedUp)
+        {
+            // (it has dropped them in the partner's game)
+            g.iBeans = 0;
+            g.iPotions = 0;
+        }
+    }
+    if (Imp(p) != None)
+        Imp(p).numAttacks = hits;
+    else if (Spider(p) != None)
+    {
+        Spider(p).numSpells = hits;
+        if (SpiderLarge(p) != None && hits <= 0 && (f & DOES_STAY) != 0 && p.bCollideActors)
+            Kept.LayDown(p);
+    }
+    else if (firecrab(p) != None)
+        firecrab(p).iNumSpellHitsToFlip = hits;
+    if (Kept.HasSpell(i))
+        Kept.SetSpell(i, (f & DOES_SAFE) != 0, (f & DOES_BACK) != 0);
+    Does[i] = f;
+    Kept.FoeState[i] = GoesOn(p, f, Kept.FoeState[i]);
+    // (we beat it while we heard nothing of the partner, whose one counts)
+    if (bDead && !Kept.LiesDead(p))
+    {
+        OutOfHand(p);
+        Freeze(i);
+        Kept.FoeState[i] = 'Wander';
+    }
+}
+
+// The state it goes on with when we run it from now on. was: when it became a
+// copy; not once more what began with a hit then.
+static function name GoesOn(HChar p, int f, name was)
+{
+    if (class'CoopKeep'.static.LiesDead(p))
+        return '';
+    if (firecrab(p) != None)
+    {
+        if ((f & DOES_STAY) != 0 || ((f & DOES_BACK) != 0 && firecrabSmall(p) == None))
+            return 'stayFlipped';
+        if ((f & DOES_BACK) != 0)
+            return 'DoFlip';
+        if (was == 'stayFlipped' || was == 'DoFlip' || was == 'stateHitBySpell' || was == 'FallOverLedge')
+            return 'patrol';
+    }
+    else if (Imp(p) != None)
+    {
+        if ((f & (DOES_LIE + DOES_CARRIED + DOES_FLY)) != 0)
+            return 'HitGroundWhenThrown';
+        if (was == 'stateHitByFlipendo' || was == 'HitGroundWhenThrown' || was == 'stateBeingThrown' || was == 'stateBeingCarried'
+            || was == 'stateGetAwayFromHarry' || was == 'stateGotAwayFromHarry' || was == 'stateUpFromStunned')
+            return 'stateRunAway';
+    }
+    else if (GNOME(p) != None)
+    {
+        if ((f & (DOES_LIE + DOES_CARRIED + DOES_FLY)) != 0)
+            return 'stateGettingUp';
+        if (was == 'stateHitByFlip' || was == 'stateGettingUp' || was == 'stateBeingThrown' || was == 'stateWasHoldingByHarry'
+            || was == 'stateThrowMushroomLump')
+            return 'stateRunAway';
+    }
+    return was;
+}
+
+static function OutOfHand(HChar p)
+{
+    p.SetCollision(p.default.bCollideActors, p.default.bBlockActors, p.default.bBlockPlayers);
+    p.bCollideWorld = p.default.bCollideWorld;
+}
+
+// Every frame: our player picks up a gnome or an imp the partner's game runs.
+// From now on we run it; the host decides whether that holds.
+function Grab()
+{
+    local int i;
+    local Actor a;
+
+    a = Mgr.Player.CarryingActor;
+    if (a == None && Mgr.Player.IsInState('statePickupItem'))
+        a = Mgr.Player.ActorToCarry;
+    if (HChar(a) == None || !bPartnerHere)
+        return;
+    for (i = 0; i < NumFoes; i++)
+        if (Kept.Foes[i] == a && bMine[i] == 0 && bGone[i] == 0)
+        {
+            bMine[i] = 1;
+            Live(i);
+            GrabAt[i] = Mgr.Level.TimeSeconds;
+            OwnSent[i] = 0;
+            if (!Mgr.bIsHost)
+                Mgr.SendPeer("EC|"$FName[i]);
+        }
+}
+
+// Host: the guest has picked it up.
+function PeerGrabs(int i)
+{
+    local HChar p;
+
+    p = Kept.Foes[i];
+    if ((GNOME(p) != None || Imp(p) != None) && !InBigScene() && CoopExtMain(Mgr.Ext).World.GuestNear(p.Location, GRAB_REACH))
+    {
+        if (bMine[i] != 0 && p.bObjectCanBePickedUp && !Carries(p) && p.Owner != Mgr.Player)
+            bMine[i] = 0;
+        if (bMine[i] == 0)
+        {
+            OwnSent[i] = 0;
+            return;
+        }
+    }
+    Mgr.SendPeer("EO|"$FName[i]$"|0|"$DoesOf(i)$"|1");
 }
 
 // What one good hit takes from a boss.
@@ -814,7 +1113,7 @@ static function int YawDiff(int a, int b)
 
 function Tick(float dt)
 {
-    local int i, k, first, sent;
+    local int i, k, f, first, sent;
     local HChar p;
     local float now, dMe, dPa;
     local bool here;
@@ -859,6 +1158,7 @@ function Tick(float dt)
             AragogFalls(Aragog(Kept.Foes[i]));
         else if (Kept.Foes[i] != None && IsGuard(Kept.Foes[i]))
             WatchGuard(Kept.Foes[i]);
+    Grab();
     MoveCopies(dt);
     if (now < ScanAt)
         return;
@@ -874,6 +1174,7 @@ function Tick(float dt)
                 Mgr.SendPeer("EB|"$FName[i]);
             bGoneSent[i] = 0;   // the partner gets the dead ones again
             OwnSent[i] = 0;     // ... and who runs which
+            bShared[i] = 0;
             bTold[i] = 0;
             Limbs.Meet(i);
             NamedAt[i] = now;
@@ -947,14 +1248,33 @@ function Tick(float dt)
             // the host decides: the nearer player who is not unconscious
             dMe = VSize(p.Location - Mgr.Player.Location);
             dPa = VSize(p.Location - Mgr.RLoc);
-            if ((Mgr.bRemoteDowned && !Mgr.bDowned) || !CoopExtMain(Mgr.Ext).Session.PlaceCounts())
+            // (all for one player: shared anew once that is over)
+            if ((Mgr.bRemoteDowned && !Mgr.bDowned) || !CoopExtMain(Mgr.Ext).Session.PlaceCounts()
+                || (now - BackAt[i] < BACK_FOR && !Mgr.bDowned))
+            {
                 bMine[i] = 1;
+                bShared[i] = 0;
+            }
             else if (Mgr.bDowned && !Mgr.bRemoteDowned)
+            {
                 bMine[i] = 0;
+                bShared[i] = 0;
+            }
             else if (IsBoss(p))
                 BossTurn(i);
             else if (p.IsInState('CaughtHarry'))
                 bMine[i] = 1;
+            else if (Stays(i))
+            {
+                // (nobody else gets it now)
+            }
+            else if (bShared[i] == 0 && dMe < SHARE_REACH && !IsGuard(p) && Abs(dMe - dPa) < OWN_MARGIN
+                && VSize(Mgr.RLoc - Mgr.Player.Location) < TOGETHER)
+            {
+                bShared[i] = 1;
+                bMine[i] = 1 - bNextTheirs;
+                bNextTheirs = 1 - bNextTheirs;
+            }
             else if (bMine[i] != 0 && dMe > dPa + OWN_MARGIN)
                 bMine[i] = 0;
             else if (bMine[i] == 0 && dPa > dMe + OWN_MARGIN)
@@ -970,7 +1290,7 @@ function Tick(float dt)
             {
                 OwnSent[i] = 2 - bMine[i];
                 OwnSentAt[i] = now;
-                Mgr.SendPeer("EO|"$FName[i]$"|"$(1 - bMine[i]));
+                Mgr.SendPeer("EO|"$FName[i]$"|"$(1 - bMine[i])$"|"$DoesOf(i));
                 sent++;
             }
         }
@@ -982,7 +1302,8 @@ function Tick(float dt)
         Live(i);
         if (sent >= SEND_BATCH)
             continue;
-        if (VSize(p.Location - SentLoc[i]) < 10.0 && YawDiff(p.Rotation.Yaw, SentYaw[i]) < 1000
+        f = DoesOf(i);
+        if (f == SentDoes[i] && VSize(p.Location - SentLoc[i]) < 10.0 && YawDiff(p.Rotation.Yaw, SentYaw[i]) < 1000
             && HealthOf(p) == SentHealth[i] && p.AnimSequence == SentAnim[i] && now - SentAt[i] < KEEPALIVE && Basilisk(p) == None)
             continue;
         SentLoc[i] = p.Location;
@@ -990,14 +1311,15 @@ function Tick(float dt)
         SentHealth[i] = HealthOf(p);
         SentAnim[i] = p.AnimSequence;
         SentAt[i] = now;
+        SentDoes[i] = f;
         Mgr.SendPeer("EN|"$FName[i]$"|"$int(p.Location.X)$"|"$int(p.Location.Y)$"|"$int(p.Location.Z)
             $"|"$SentYaw[i]$"|"$SentHealth[i]$"|"$p.AnimSequence$"|"$p.AnimRate$"|"$p.AnimFrame$"|"$int(p.bAnimLoop)
-            $"|"$(p.Rotation.Pitch & 65535)$"|"$BossFlags(p)$NeckText(Basilisk(p)));
+            $"|"$(p.Rotation.Pitch & 65535)$"|"$f$NeckText(Basilisk(p)));
         sent++;
     }
 }
 
-// 1: laughs or between two attacks, or a gnome with a bean in its hand; the Basilisk also 2: out of sight, 4: at
+// Of a boss. 1: laughs or between two attacks; the Basilisk also 2: out of sight, 4: at
 // a hole (it smokes), 8: second fight.
 static function int BossFlags(HChar p)
 {
@@ -1005,8 +1327,6 @@ static function int BossFlags(HChar p)
     local int f;
 
     b = Basilisk(p);
-    if (GNOME(p) != None)
-        return int(JellybeanLowRes(GNOME(p).aHolding) != None);
     if (b == None)
         return int(p.IsInState('ShortWait') || p.IsInState('stateHarryHunting'));
     f = int(IsBetween(b)) + 2 * int(b.bHidden) + 8 * int(b.bDidFirstBattle);
@@ -1121,7 +1441,7 @@ function BasilSound(Basilisk b, string anim)
         Mgr.Player.ShakeView(1.5, 50, 50);
 }
 
-// EN, ED, EO, EB, ES, EQ and GC from the partner. True if it was one of ours.
+// EN, ED, EO, EB, EC, ES, EQ and GC from the partner. True if it was one of ours.
 function bool PeerMessage(out string parts[24], int n)
 {
     local int i, h;
@@ -1132,7 +1452,7 @@ function bool PeerMessage(out string parts[24], int n)
     local name A;
 
     if (parts[2] != "EN" && parts[2] != "ED" && parts[2] != "EO" && parts[2] != "EB" && parts[2] != "ES" && parts[2] != "EQ" && parts[2] != "GC"
-        && parts[2] != "EL" && parts[2] != "ER" && parts[2] != "ET")
+        && parts[2] != "EL" && parts[2] != "ER" && parts[2] != "ET" && parts[2] != "EC")
         return false;
     if (n < 4 || Mgr.Player == None || ForLevel != Mgr.Level || !PartnerHere())
         return true;
@@ -1190,6 +1510,12 @@ function bool PeerMessage(out string parts[24], int n)
                 CoopExtMain(Mgr.Ext).World.GuestNear(p.Location, CUT_REACH));
         return true;
     }
+    if (parts[2] == "EC")
+    {
+        if (Mgr.bIsHost)
+            PeerGrabs(i);
+        return true;
+    }
     if (parts[2] == "GC")
     {
         PeerCaught(p);
@@ -1210,6 +1536,11 @@ function bool PeerMessage(out string parts[24], int n)
         // who runs it: only the host's word counts
         if (!Mgr.bIsHost && n >= 5)
         {
+            // (said before the host knew that we have picked it up)
+            if (parts[4] != "1" && bMine[i] != 0 && Mgr.Level.TimeSeconds - GrabAt[i] < GRAB_TIME && (n < 7 || parts[6] != "1"))
+                return true;
+            if (parts[4] == "1" && bMine[i] == 0 && n >= 6 && Kept.FoeAsleep[i] != 0 && !IsBoss(p))
+                TakeDoes(i, int(parts[5]));
             bMine[i] = byte(parts[4] == "1");
             NamedAt[i] = Mgr.Level.TimeSeconds;
         }
@@ -1217,7 +1548,8 @@ function bool PeerMessage(out string parts[24], int n)
     }
     // the host takes the guest's word only for enemies it gave the guest (a
     // defeat may still be on its way when the host takes one back)
-    if (Mgr.bIsHost && bMine[i] != 0 && ((parts[2] != "ED" && parts[2] != "EB") || !(RanHere(i, false) || (parts[2] == "EB" && (!bPartnerHere || Mgr.Level.TimeSeconds - MetAt < BEAT_LATE)))))
+    if (Mgr.bIsHost && bMine[i] != 0 && ((parts[2] != "ED" && parts[2] != "EB") || !(RanHere(i, false) || (parts[2] == "EB" && (!bPartnerHere || Mgr.Level.TimeSeconds - MetAt < BEAT_LATE)))
+        && !(parts[2] == "ED" && Eaten(p))))
         return true;
     if (parts[2] == "EB")
     {
@@ -1232,7 +1564,9 @@ function bool PeerMessage(out string parts[24], int n)
     if (parts[2] == "ED")
     {
         bGone[i] = 1;
-        bGoneSent[i] = 1;
+        // (the host says it once more: the guest may just have made a spider
+        // again that it had beaten while alone)
+        bGoneSent[i] = byte(!Mgr.bIsHost);
         GoneAt[i] = Mgr.Level.TimeSeconds;
         LastLoc[i] = p.Location;
         Mgr.LogMsg("enemy "$FName[i]$" defeated in "$Mgr.RemoteName$"'s game");
@@ -1245,12 +1579,21 @@ function bool PeerMessage(out string parts[24], int n)
     L.Y = class'CoopManager'.static.PeerFloat(parts[5], 1000000);
     L.Z = class'CoopManager'.static.PeerFloat(parts[6], 1000000);
     d = VSize(L - p.Location);
-    if (d > MAX_JUMP)
+    if (d > MAX_JUMP && Mgr.bIsHost)
+    {
+        if (!Mgr.bDowned)
+        {
+            bMine[i] = 1;
+            BackAt[i] = Mgr.Level.TimeSeconds;
+        }
         return true;
+    }
     // (one of us is still in its other fight)
     if (Basilisk(p) != None && (n < 15 || ((int(parts[14]) & 8) != 0) != Basilisk(p).bDidFirstBattle))
         return true;
-    if (d > SNAP_DIST)
+    if (!IsBoss(p) && n >= 15)
+        TakeDoes(i, int(parts[14]));
+    if (d > SNAP_DIST && (IsBoss(p) || (Does[i] & DOES_CARRIED) == 0))
         Place(i, L);
     GoalLoc[i] = L;
     bGoal[i] = 1;
@@ -1277,9 +1620,9 @@ function bool PeerMessage(out string parts[24], int n)
         p.Health = h;
     }
     // (each comes and goes as an actor: not in a pause; the next EN says it again)
-    if (GNOME(p) != None && n >= 15 && (parts[14] == "1") != (GNOME(p).aHolding != None)
+    if (GNOME(p) != None && n >= 15 && ((Does[i] & DOES_BEAN) != 0) != (JellybeanLowRes(GNOME(p).aHolding) != None)
         && Mgr.Level.Pauser == "" && MayShow(5, 0.1))
-        HoldBean(GNOME(p), parts[14] == "1");
+        HoldBean(GNOME(p), (Does[i] & DOES_BEAN) != 0);
     A = FoeAnim(parts[9]);
     if (A != '' && p.HasAnim(A))
     {
@@ -1425,18 +1768,45 @@ function MoveCopies(float dt)
 {
     local int i;
     local HChar p;
-    local vector d;
+    local vector d, was;
 
     for (i = 0; i < NumFoes; i++)
     {
         if (Kept.FoeAsleep[i] == 0 || !Alive(i))
             continue;
         p = Kept.Foes[i];
+        if (!IsBoss(p) && (Does[i] & DOES_CARRIED) != 0 && Mgr.Puppet != None)
+        {
+            Mgr.Puppet.CarriesAt = Mgr.Level.TimeSeconds;
+            p.SetCollision(false, false, false);
+            p.bCollideWorld = false;
+            p.SetLocation(Mgr.Puppet.HandPlace());
+            continue;
+        }
         if (bGoal[i] != 0)
         {
             d = GoalLoc[i] - p.Location;
             if (VSize(d) > 1.0)
-                Place(i, p.Location + d * FMin(1.0, dt * 10.0));
+            {
+                was = p.Location;
+                Place(i, was + d * FMin(1.0, dt * 10.0));
+                // (it stands on something our floor is below of: no nearer
+                // however often it tries)
+                if (VSize(GoalLoc[i] - p.Location) > VSize(d) * (1.0 - FMin(1.0, dt * 10.0) * 0.25)
+                    && !IsBoss(p) && !AtPlayer(p))
+                    PutThere(p, was + d * FMin(1.0, dt * 10.0));
+                // (a corner of a wall between: past it at once)
+                if (VSize(p.Location - was) < 0.1 && !AtPlayer(p))
+                    PutThere(p, GoalLoc[i]);
+                // (our own player stands in its way: past them at once; on
+                // the very place: it waits)
+                if (VSize(d) > BLOCKED_OFF && VSize(p.Location - was) < 1.0 && !IsBoss(p))
+                {
+                    Place(i, GoalLoc[i]);
+                    if (VSize(p.Location - GoalLoc[i]) > VSize(d) * 0.5)
+                        p.SetLocation(was);
+                }
+            }
         }
         if (orangesnail(p) != None)
             orangesnail(p).DoTrailUpdates(dt);
@@ -1457,17 +1827,53 @@ function MoveBasil(Basilisk b, float dt)
 }
 
 // One that walks stands on our floor (the partner's place can be a little
-// off, or inside the floor, where the game does not put it at all).
+// off, or inside the floor, where the game does not put it at all). On a slope
+// the floor under its middle is too low for it, and some stand a bit in the
+// floor from the start: the game pushes it aside there. The partner's own place
+// then, just as it is.
 function Place(int i, vector L)
 {
     local HChar p;
-    local vector HitL, HitN;
+    local vector HitL, HitN, theirs, was;
 
     p = Kept.Foes[i];
+    was = p.Location;
+    theirs = L;
     if (Kept.FoePhys[i] == 1 && Aragog(p) == None && p.Trace(HitL, HitN, L - vect(0,0,120), L + vect(0,0,40), false) != None)
         L.Z = HitL.Z + p.CollisionHeight;
     if (!p.SetLocation(L))
         p.SetLocation(L + vect(0,0,4));
+    // (Peeves goes through walls)
+    if (p.Region.ZoneNumber == 0)
+        p.SetLocation(was);
+    if (VSize(p.Location - L) >= PUSHED_OFF && !IsBoss(p))
+        PutThere(p, theirs);
+}
+
+// Just there, whatever our walls and floor say (a player in the way counts).
+// Never outside the world: it would fall out of it and be gone.
+function PutThere(HChar p, vector L)
+{
+    local bool bWorld;
+    local vector was;
+
+    was = p.Location;
+    bWorld = p.bCollideWorld;
+    p.bCollideWorld = false;
+    p.SetLocation(L);
+    if (p.Region.ZoneNumber == 0)
+        p.SetLocation(was);
+    p.bCollideWorld = bWorld;
+}
+
+// Our own player stands right at it, and in its way (small spiders pass).
+function bool AtPlayer(HChar p)
+{
+    local vector d;
+
+    d = p.Location - Mgr.Player.Location;
+    return p.bBlockPlayers && Abs(d.Z) < p.CollisionHeight + Mgr.Player.CollisionHeight + PUSHED_OFF
+        && VSize(d * vect(1,1,0)) < p.CollisionRadius + Mgr.Player.CollisionRadius + PUSHED_OFF;
 }
 
 // Its own thinking off: the partner's game runs it.
@@ -1490,7 +1896,12 @@ function Copy(int i)
     // (it has our player: what follows must come)
     if (p.IsInState('CaughtHarry'))
         return;
-    Kept.FoeState[i] = p.GetStateName();
+    LetGo(p);
+    // (the head it holds stays in our game: CoopExtHeads tells the partner)
+    if (GNOME(p) != None && HorklumpsHead(GNOME(p).aHolding) != None)
+        GNOME(p).DropHorklumpHead();
+    Does[i] = DoesOf(i);
+    Kept.FoeState[i] = GoesOn(p, Does[i], p.GetStateName());
     Kept.FoePhys[i] = p.Physics;
     Kept.FoeAsleep[i] = 1;
     bGoal[i] = 0;
@@ -1508,10 +1919,15 @@ function Freeze(int i)
     local HChar p;
 
     p = Kept.Foes[i];
-    p.GotoState('');
+    if (Kept.LiesDead(p))
+        Kept.Lie(p);
+    else
+        p.GotoState('');
     p.Acceleration = vect(0,0,0);
     p.Velocity = vect(0,0,0);
     p.SetPhysics(PHYS_None);
+    p.bThrownObjectDamage = false;      // (a poison cloud: it counts where the enemy runs)
+    p.bDespawnable = false;             // (nor does a hole take it: the partner's game says so)
     p.Disable('Tick');
     p.Disable('Timer');
     p.Disable('Touch');
@@ -1532,8 +1948,18 @@ function Freeze(int i)
 // Ours again: it goes on where it was when it became a copy.
 function Live(int i)
 {
+    local float d;
+
     if (Kept.FoeAsleep[i] == 0)
         return;
+    // (on its way there it may just be inside a wall)
+    if (Alive(i) && bGoal[i] != 0 && !IsBoss(Kept.Foes[i]) && (Does[i] & (DOES_CARRIED + DOES_FLY)) == 0
+        && !InScene(Kept.Foes[i]))
+    {
+        d = VSize(GoalLoc[i] - Kept.Foes[i].Location);
+        if (d > PUSHED_OFF && d < SNAP_DIST)
+            PutThere(Kept.Foes[i], GoalLoc[i]);
+    }
     if (Alive(i) && Aragog(Kept.Foes[i]) != None)
         LiveAragog(i);
     else if (Alive(i) && Basilisk(Kept.Foes[i]) != None)
@@ -1622,10 +2048,16 @@ static function Wake(CoopKeep k)
 static function WakeOne(CoopKeep k, int i)
 {
     local HChar p;
+    local Aragog a;
 
     p = k.Foes[i];
     if (Basilisk(p) != None)
         Basilisk(p).bIdleState = false;
+    // (it was in the hand of the partner's figure)
+    if ((GNOME(p) != None || Imp(p) != None) && !p.bCollideActors && p.Owner == None)
+        OutOfHand(p);
+    p.bThrownObjectDamage = p.default.bThrownObjectDamage;
+    p.bDespawnable = DiesInHoles(p);
     p.Enable('Tick');
     p.Enable('Timer');
     p.Enable('Touch');
@@ -1655,6 +2087,17 @@ static function WakeOne(CoopKeep k, int i)
     // dies, and only its last state lets it fall)
     if (p.IsA('CornishPixie') && k.FoeState[i] != 'stateDying')
         p.SetPhysics(PHYS_Flying);
+    if (k.LiesDead(p))
+    {
+        // (at Aragog's they do not stay)
+        foreach k.AllActors(class'Aragog', a)
+            break;
+        if (a != None)
+            p.Destroy();
+        else
+            k.LayDown(p);
+        return;
+    }
     if (k.FoeState[i] == p.Class.Name || k.FoeState[i] == '')
         p.GotoState('');
     else if (p.GetStateName() != k.FoeState[i])

@@ -33,7 +33,19 @@ const (
 	protoVersion  = 1
 	maxSignalSize = 48 * 1024 // encrypted handshake incl. connection info
 	maxLobbySize  = 2 * 1024
+	maxLobbies    = 200
+	maxSeen       = 20000
+	// The clocks of two PCs may differ by this much. What is older or from
+	// further ahead is an old message sent again, or a lobby made to stay
+	// in the list.
+	clockSlack = 5 * time.Minute
 )
+
+// timely: the message was signed about now.
+func timely(at nostr.Timestamp) bool {
+	d := time.Since(at.Time())
+	return d < clockSlack && d > -clockSlack
+}
 
 // LobbyInfo is the public part of a lobby (visible to everyone).
 type LobbyInfo struct {
@@ -61,7 +73,7 @@ type Signal struct {
 	Token     string `json:"token,omitempty"`    // rejoin secret (resume, probe, resume-bye)
 	Map       string `json:"map,omitempty"`      // resume-ok: the host's current map
 	NoRevive  bool   `json:"noRevive,omitempty"` // resume-ok: reviving switched off
-	Re        string `json:"re,omitempty"`       // answer, resume-ok: which offer it answers (offerTag)
+	Re        string `json:"re,omitempty"`       // answer, resume-ok: which offer it answers (offerTag); probe, probe-state: which question
 	Version   int    `json:"version"`
 }
 
@@ -141,7 +153,10 @@ func (c *nostrClient) FetchLobbies(timeout time.Duration) []LobbyInfo {
 	latest := map[string]LobbyInfo{}
 	for re := range c.pool.FetchMany(ctx, c.relays, filter) {
 		ev := re.Event
-		if ev == nil || ev.Tags.GetD() != lobbyDTag || len(ev.Content) > maxLobbySize {
+		if ev == nil || ev.Tags.GetD() != lobbyDTag || len(ev.Content) > maxLobbySize || !timely(ev.CreatedAt) {
+			continue
+		}
+		if _, known := latest[ev.PubKey]; !known && len(latest) >= maxLobbies {
 			continue
 		}
 		if ok, err := ev.CheckSignature(); err != nil || !ok {
@@ -223,20 +238,16 @@ func (c *nostrClient) listenOnce(ctx context.Context, seen map[string]bool, hand
 	}
 	for re := range c.pool.SubscribeMany(ctx, c.relays, filter) {
 		ev := re.Event
-		if ev == nil || seen[ev.ID] {
+		if ev == nil || seen[ev.ID] || len(ev.Content) > maxSignalSize || !timely(ev.CreatedAt) {
 			continue
+		}
+		if ok, err := ev.CheckSignature(); err != nil || !ok || !ev.CheckID() {
+			continue
+		}
+		if len(seen) >= maxSeen {
+			clear(seen)
 		}
 		seen[ev.ID] = true
-		if len(seen) > 5000 {
-			clear(seen)
-			seen[ev.ID] = true
-		}
-		if len(ev.Content) > maxSignalSize {
-			continue
-		}
-		if ok, err := ev.CheckSignature(); err != nil || !ok {
-			continue
-		}
 		ck, err := nip44.GenerateConversationKey(ev.PubKey, c.sk)
 		if err != nil {
 			continue

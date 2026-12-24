@@ -1261,7 +1261,7 @@ index 838be1d..3f837ec 100644
 +    bAlwaysTick=True
 +}
 diff --git a/a/CoopManager.uc b/b/CoopManager.uc
-index fde2c92..c6920ac 100644
+index fde2c92..3a6568a 100644
 --- a/a/CoopManager.uc
 +++ b/b/CoopManager.uc
 @@ -5,14 +5,14 @@
@@ -2182,7 +2182,7 @@ index fde2c92..c6920ac 100644
              bRChanLoop = (int(parts[17]) != 0);
          }
          UpdatePuppet();
-@@ -385,60 +954,247 @@ function OnPacket(string Text)
+@@ -385,60 +954,250 @@ function OnPacket(string Text)
      {
          if (n < 14)
              return;
@@ -2278,7 +2278,10 @@ index fde2c92..c6920ac 100644
 +    for (i = 0; i < Len(s) && Len(o) < 20; i++)
 +    {
 +        c = Asc(Mid(s, i, 1));
-+        if (c >= 32 && c != 127 && c != 124)   // 124 = '|', the protocol separator
++        // 124 = '|', the protocol separator; from 8203 on: signs nobody sees
++        // or that turn the writing around
++        if (c >= 32 && (c < 127 || c > 159) && c != 124 && (c < 8203 || c > 8207) && (c < 8232 || c > 8238)
++            && (c < 8294 || c > 8297) && c != 65279)
 +            o = o $ Mid(s, i, 1);
 +    }
 +    if (o == "")
@@ -2456,7 +2459,7 @@ index fde2c92..c6920ac 100644
  }
  
  // ---------------------------------------------------------------------------
-@@ -460,37 +1216,82 @@ function Actor FindActorByName(string aname)
+@@ -460,37 +1219,82 @@ function Actor FindActorByName(string aname)
  function BroadcastSpell(baseSpell s)
  {
      local string tname;
@@ -2548,7 +2551,7 @@ index fde2c92..c6920ac 100644
      own = Player;
      if (Puppet != None && !Puppet.bHidden)
          own = Puppet;
-@@ -499,48 +1300,84 @@ function ApplyRemoteSpell(string clsPath, vector loc, rotator rrot, float charge
+@@ -499,48 +1303,84 @@ function ApplyRemoteSpell(string clsPath, vector loc, rotator rrot, float charge
      if (s != None)
      {
          s.Instigator = Pawn(own);
@@ -2647,7 +2650,7 @@ index fde2c92..c6920ac 100644
                  continue;
              d = VSize(p.Location - loc);
              if (d < bestd)
-@@ -553,6 +1390,88 @@ function ApplyRemotePickup(string aname, string clsPath, vector loc)
+@@ -553,6 +1393,88 @@ function ApplyRemotePickup(string aname, string clsPath, vector loc)
          if (p == None)
              return;
      }
@@ -2736,7 +2739,7 @@ index fde2c92..c6920ac 100644
      DebugLog("remote pickup: "$p.Name);
      bApplyingRemote = true;
      p.DoPickupProp();
-@@ -563,8 +1482,7 @@ function BroadcastLumosTrig(string trigName)
+@@ -563,8 +1485,7 @@ function BroadcastLumosTrig(string trigName)
  {
      if (Link == None || !Link.bRemoteKnown)
          return;
@@ -2746,7 +2749,7 @@ index fde2c92..c6920ac 100644
  }
  
  function ApplyRemoteLumosTrig(string trigName)
-@@ -574,7 +1492,11 @@ function ApplyRemoteLumosTrig(string trigName)
+@@ -574,7 +1495,11 @@ function ApplyRemoteLumosTrig(string trigName)
      t = LumosTrigger(FindActorByName(trigName));
      if (t == None || t.bFirstEventSent)
          return;
@@ -2758,7 +2761,7 @@ index fde2c92..c6920ac 100644
      bApplyingRemote = true;
      t.bFirstEventSent = true;
      t.TriggerEvent(t.Event, t, None);
-@@ -587,7 +1509,7 @@ function ApplyRemoteLumosTrig(string trigName)
+@@ -587,7 +1512,7 @@ function ApplyRemoteLumosTrig(string trigName)
  
  function UpdatePuppet()
  {
@@ -2767,7 +2770,7 @@ index fde2c92..c6920ac 100644
      {
          HidePuppet();
          return;
-@@ -600,6 +1522,7 @@ function UpdatePuppet()
+@@ -600,6 +1525,7 @@ function UpdatePuppet()
              LogMsg("failed to spawn puppet!");
              return;
          }
@@ -2775,7 +2778,7 @@ index fde2c92..c6920ac 100644
          if (Player != None)
          {
              Puppet.SetOwner(Player);
-@@ -607,11 +1530,292 @@ function UpdatePuppet()
+@@ -607,11 +1533,297 @@ function UpdatePuppet()
          }
          else
              Puppet.PlaceFirstTime(RLoc, RRot, RLoc, RRot);
@@ -2920,6 +2923,11 @@ index fde2c92..c6920ac 100644
 +      case "ET":
 +      case "ER":
 +      case "EP":
++      case "EC":
++      case "EH":
++      case "PD":
++      case "VN":
++      case "SG":
 +      case "CB":
 +      case "GC":
 +      case "GA":
@@ -3068,7 +3076,7 @@ index fde2c92..c6920ac 100644
  }
  
  function HidePuppet()
-@@ -626,17 +1830,67 @@ function HidePuppet()
+@@ -626,17 +1838,67 @@ function HidePuppet()
  
  event Tick(float dt)
  {
@@ -3139,7 +3147,7 @@ index fde2c92..c6920ac 100644
          }
      }
  
-@@ -645,7 +1899,8 @@ event Tick(float dt)
+@@ -645,7 +1907,8 @@ event Tick(float dt)
          SendAccum += dt;
          if (SendAccum >= SEND_RATE)
          {
@@ -3149,7 +3157,7 @@ index fde2c92..c6920ac 100644
              SendState();
          }
  
-@@ -655,16 +1910,16 @@ event Tick(float dt)
+@@ -655,16 +1918,16 @@ event Tick(float dt)
              PingAccum = 0.0;
              PingSeq++;
              PingSentAt = Level.TimeSeconds;
@@ -3170,7 +3178,7 @@ index fde2c92..c6920ac 100644
          DebugLog("announced map "$LastAnnouncedMap);
      }
  
-@@ -683,7 +1938,7 @@ event Tick(float dt)
+@@ -683,7 +1946,7 @@ event Tick(float dt)
                  EstLossPct = 100;
          }
          StatsAccum = 0.0;
@@ -3179,7 +3187,7 @@ index fde2c92..c6920ac 100644
      }
  
      if (bConnected)
-@@ -691,10 +1946,7 @@ event Tick(float dt)
+@@ -691,10 +1954,7 @@ event Tick(float dt)
          if (Level.TimeSeconds - LastRecvTime > DROP_TIMEOUT)
          {
              LogMsg("connection to "$RemoteName$" timed out");
@@ -3191,7 +3199,7 @@ index fde2c92..c6920ac 100644
          }
          else if (Level.TimeSeconds - LastRecvTime > HIDE_TIMEOUT)
          {
-@@ -725,7 +1977,7 @@ function SendState()
+@@ -725,7 +1985,7 @@ function SendState()
              chanLoop = 1;
      }
  
@@ -3200,7 +3208,7 @@ index fde2c92..c6920ac 100644
          $"|"$Player.Location.X
          $"|"$Player.Location.Y
          $"|"$Player.Location.Z
-@@ -739,9 +1991,13 @@ function SendState()
+@@ -739,9 +1999,13 @@ function SendState()
          $"|"$Player.Health
          $"|"$chanAnim
          $"|"$chanRate
@@ -3216,7 +3224,7 @@ index fde2c92..c6920ac 100644
      SentCount++;
  }
  
-@@ -757,15 +2013,20 @@ function OnPreTravel()
+@@ -757,15 +2021,20 @@ function OnPreTravel()
  
  event Destroyed()
  {
@@ -3238,10 +3246,10 @@ index fde2c92..c6920ac 100644
      RemoteRole=ROLE_None
  }
 diff --git a/a/CoopPuppet.uc b/b/CoopPuppet.uc
-index 41b429d..13d2772 100644
+index 41b429d..96fdc20 100644
 --- a/a/CoopPuppet.uc
 +++ b/b/CoopPuppet.uc
-@@ -1,227 +1,616 @@
+@@ -1,227 +1,625 @@
 -//================================================================================
 -// CoopPuppet - ghost remote Harry.
 -// - Z_CORRECT: bare Pawn draws skharry higher than PlayerPawn at the same Loc
@@ -3505,6 +3513,7 @@ index 41b429d..13d2772 100644
 +var float DownAt;      // when the figure fell
 +var CoopManager Mgr;
 +var float OuchAt;
++var float CarriesAt;   // when it last had something in its hand (no wand then)
 +
 +// Cutscene: copy the local player's pose every frame (see MirrorPose).
 +var Pawn MirrorOf;
@@ -3873,6 +3882,14 @@ index 41b429d..13d2772 100644
 +    log("[HP2Coop] partner lying: target moved by "$d$" ok="$(DownShift != vect(0,0,0)));
 +}
 +
++// Where it has what it carries.
++function vector HandPlace()
++{
++    if (Mesh != None && BoneNumber('WeaponRight') >= 0)
++        return BonePos('WeaponRight');
++    return Location + vector(Rotation) * 25;
++}
++
 +// Models with their own wand bone get a weapon the engine draws there, like
 +// the player's own wand; in cutscenes it follows the mirrored player's wand.
 +function UpdatePuppetWand()
@@ -3892,7 +3909,7 @@ index 41b429d..13d2772 100644
 +            return;
 +    }
 +    Weapon = PuppetWand;
-+    PuppetWand.bHidden = bHidden || (MirrorOf != None && (MirrorOf.Weapon == None || MirrorOf.Weapon.bHidden));
++    PuppetWand.bHidden = bHidden || Level.TimeSeconds - CarriesAt < 0.2 || (MirrorOf != None && (MirrorOf.Weapon == None || MirrorOf.Weapon.bHidden));
 +    if (Mgr != None)
 +        PuppetWand.ThirdPersonScale = PuppetWand.Default.ThirdPersonScale * Mgr.WandScale(CharId);
 +}
@@ -4086,10 +4103,10 @@ index 41b429d..13d2772 100644
 +    RemoteRole=ROLE_None
 +}
 diff --git a/a/CoopSpell.uc b/b/CoopSpell.uc
-index 3c5589a..d019253 100644
+index 3c5589a..e3ba272 100644
 --- a/a/CoopSpell.uc
 +++ b/b/CoopSpell.uc
-@@ -1,25 +1,107 @@
+@@ -1,25 +1,120 @@
 -//================================================================================
 -// CoopSpell - injected replacement of baseSpell.
 -// Broadcasts every spell projectile fired by the LOCAL harry so the peer can
@@ -4162,6 +4179,9 @@ index 3c5589a..d019253 100644
 +function ProcessTouch(Actor Other, Vector HitLocation)
 +{
 +    local CoopManager mgr;
++    local HChar pushed;
++    local CoopPuppet by;
++    local vector away;
 +
 +    foreach AllActors(class'CoopManager', mgr)
 +        break;
@@ -4179,7 +4199,17 @@ index 3c5589a..d019253 100644
 +        Destroy();
 +        return;
 +    }
++    pushed = HChar(Other);
++    by = CoopPuppet(Owner);
 +    Super.ProcessTouch(Other, HitLocation);
++    // (the game pushes it away from this game's player: HChar.HandleSpellFlipendo)
++    if (by != None && spellFlipendo(self) != None && pushed != None && !pushed.bDeleteMe && pushed.bFlipPushable
++        && pushed.Physics == PHYS_Falling)
++    {
++        away = Normal(pushed.Location - by.Location) * pushed.fFlipPushForceXY;
++        away.Z = pushed.Velocity.Z;
++        pushed.Velocity = away;
++    }
 +}
 +
 +function CreateHitEffects(Actor ActorHit, Vector vHitLocation)

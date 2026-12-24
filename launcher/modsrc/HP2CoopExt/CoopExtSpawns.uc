@@ -206,10 +206,17 @@ static function Fire(SpawnThingy t, int no, Actor Other, Pawn EventInstigator)
                 break;
         if (i == n)
         {
-            c.Group = name(MARK$t.Name$"_"$no);
+            SetMark(c, MARK$t.Name$"_"$no);
             return;
         }
     }
+}
+
+// (name("...") finds only names the game has already: this makes a new one)
+static function SetMark(Actor a, string s)
+{
+    if (Len(s) < 60)
+        a.SetPropertyText("Group", s);
 }
 
 // The name of a creature in both games.
@@ -245,7 +252,7 @@ function NameNew(HChar c)
         for (k = 0; k < Foes.NumFoes; k++)
             if (Left(MARK$Foes.FName[k], Len(id)) ~= id)
                 no = Max(no, int(Mid(MARK$Foes.FName[k], Len(id))));
-        c.Group = name(id$(no + 1));
+        SetMark(c, id$(no + 1));
         return;
     }
 }

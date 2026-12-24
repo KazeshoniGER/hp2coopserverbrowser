@@ -29,6 +29,7 @@ var HChar Foes[128];
 var byte FoeAsleep[128];      // a copy: its state and movement before, to wake it after a load
 var name FoeState[128];
 var byte FoePhys[128];
+var ESpellType FoeSpell[128]; // the spell that works on it
 
 // CoopExtCrowd
 var CoopCrowdMaker Maker;
@@ -45,6 +46,14 @@ var ChocolateFrog Frogs[32];
 // CoopExtShots
 var Actor Seen[256];          // shots already sent or not ours
 var Actor Mirror[32];         // shots from the partner
+
+// CoopExtHeads
+var HorklumpsHead Heads[32];
+
+// CoopExtOdds
+var SpongifyPad Pads[64];
+var Characters Sellers[16];
+var SleepingGoyle Goyle;
 
 // CoopExtMatch
 var Duellist DuelOp;     // the opponent, kept from the start
@@ -98,6 +107,65 @@ function Mover MoverAt(int i)
 function SetMover(int i, Mover m)
 {
     Movers[i] = m;
+}
+
+// (a plain object does not know the names of the spells)
+function NoteSpell(int i, HChar c)
+{
+    FoeSpell[i] = c.eVulnerableToSpell;
+    if (firecrab(c) != None || FoeSpell[i] == SPELL_None)
+        FoeSpell[i] = c.default.eVulnerableToSpell;
+    if (SpikyPlant(c) != None || Tentacula(c) != None)
+        FoeSpell[i] = SPELL_None;
+}
+
+function bool HasSpell(int i)
+{
+    return FoeSpell[i] != SPELL_None;
+}
+
+function bool IsSafe(Actor a)
+{
+    return a.eVulnerableToSpell == SPELL_None;
+}
+
+function bool IsFlipped(Actor a)
+{
+    return a.eVulnerableToSpell == SPELL_Flipendo;
+}
+
+function SetSpell(int i, bool bSafe, bool bBack)
+{
+    if (bSafe)
+        Foes[i].eVulnerableToSpell = SPELL_None;
+    else if (bBack && firecrab(Foes[i]) != None)
+        Foes[i].eVulnerableToSpell = SPELL_Flipendo;
+    else
+        Foes[i].eVulnerableToSpell = FoeSpell[i];
+}
+
+// A large spider that is beaten stays lying on its back. (One that has only
+// just appeared has no hits left either, until the game gives it some.)
+static function bool LiesDead(Actor a)
+{
+    return SpiderLarge(a) != None && SpiderLarge(a).numSpells <= 0 && SpiderLarge(a).numSpellsDefault > 0
+        && (!a.bCollideActors || a.IsInState('HitBySpell') || a.IsInState('OutForTheCount'));
+}
+
+// Its last state without the code of it (there is no such label): that has
+// run where it was beaten. A scene leaves one in this state alone.
+static function Lie(Actor a)
+{
+    a.GotoState('OutForTheCount', 'Lies');
+}
+
+// ... nothing hits it there, and everybody walks through it.
+static function LayDown(Actor a)
+{
+    a.eVulnerableToSpell = SPELL_None;
+    a.SetCollision(false, false, false);
+    a.LoopAnim('idleOnBack');
+    Lie(a);
 }
 
 // No spell does anything to it any more.

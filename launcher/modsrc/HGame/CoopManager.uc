@@ -1025,7 +1025,10 @@ static function string CleanName(string s)
     for (i = 0; i < Len(s) && Len(o) < 20; i++)
     {
         c = Asc(Mid(s, i, 1));
-        if (c >= 32 && c != 127 && c != 124)   // 124 = '|', the protocol separator
+        // 124 = '|', the protocol separator; from 8203 on: signs nobody sees
+        // or that turn the writing around
+        if (c >= 32 && (c < 127 || c > 159) && c != 124 && (c < 8203 || c > 8207) && (c < 8232 || c > 8238)
+            && (c < 8294 || c > 8297) && c != 65279)
             o = o $ Mid(s, i, 1);
     }
     if (o == "")
@@ -1671,6 +1674,11 @@ function int ChannelOf(string kind)
       case "ET":
       case "ER":
       case "EP":
+      case "EC":
+      case "EH":
+      case "PD":
+      case "VN":
+      case "SG":
       case "CB":
       case "GC":
       case "GA":

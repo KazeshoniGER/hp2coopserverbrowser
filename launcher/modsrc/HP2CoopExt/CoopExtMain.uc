@@ -28,6 +28,8 @@ var CoopExtSpawns Spawns;
 var CoopExtFoes Foes;
 var CoopExtHazards Hazards;
 var CoopExtShots Shots;
+var CoopExtHeads Heads;
+var CoopExtOdds Odds;
 var CoopExtGoodies Goodies;
 var CoopExtCrowd Crowd;
 var CoopExtCheck Check;
@@ -172,6 +174,16 @@ function Init(CoopManager m)
     Shots = new class'CoopExtShots';
     Shots.Kept = Keep;
     Shots.Init(m, Foes);
+    Heads = new class'CoopExtHeads';
+    Heads.Mgr = m;
+    Heads.Kept = Keep;
+    Heads.Foes = Foes;
+    Shots.Heads = Heads;
+    Heads.Shots = Shots;
+    Odds = new class'CoopExtOdds';
+    Odds.Mgr = m;
+    Odds.Kept = Keep;
+    Odds.Foes = Foes;
     Crowd = new class'CoopExtCrowd';
     Crowd.Kept = Keep;
     Crowd.Init(m);
@@ -222,6 +234,8 @@ function Tick(float dt)
     Gates.Tick(dt);
     Foes.Tick(dt);
     Shots.Tick(dt);
+    Heads.Tick(dt);
+    Odds.Tick(dt);
     Goodies.Tick(dt);
     Crowd.Tick(dt);
     Check.Tick(dt);
@@ -271,6 +285,8 @@ function LinkReset()
     Timers.LinkReset();
     Spawns.LinkReset();
     Foes.LinkReset();
+    Heads.LinkReset();
+    Odds.LinkReset();
     Goodies.LinkReset();
     LoadVote.LinkReset();
     Session.LinkReset();
@@ -282,7 +298,7 @@ function bool PeerMessage(out string parts[24], int n)
     return Rejoin.PeerMessage(parts, n) || Session.PeerMessage(parts, n) || Progress.PeerMessage(parts, n) || Unstuck.PeerMessage(parts, n) || Skip.PeerMessage(parts, n) || Revive.PeerMessage(parts, n)
         || Cut.PeerMessage(parts, n) || Save.PeerMessage(parts, n) || LoadVote.PeerMessage(parts, n)
         || Match.PeerMessage(parts, n) || World.ThingMessage(parts, n) || World.PeerMessage(parts, n) || Obstacles.PeerMessage(parts, n) || Counts.PeerMessage(parts, n) || Timers.PeerMessage(parts, n) || Spawns.PeerMessage(parts, n) || Gates.PeerMessage(parts, n) || Foes.PeerMessage(parts, n)
-        || Hazards.PeerMessage(parts, n) || Shots.PeerMessage(parts, n)
+        || Hazards.PeerMessage(parts, n) || Shots.PeerMessage(parts, n) || Heads.PeerMessage(parts, n) || Odds.PeerMessage(parts, n)
         || Goodies.PeerMessage(parts, n) || Crowd.PeerMessage(parts, n) || Check.PeerMessage(parts, n);
 }
 

@@ -45,6 +45,9 @@ function Reflect(Actor aNewOwner, float fNewCharge, float fNewSpeed)
 function ProcessTouch(Actor Other, Vector HitLocation)
 {
     local CoopManager mgr;
+    local HChar pushed;
+    local CoopPuppet by;
+    local vector away;
 
     foreach AllActors(class'CoopManager', mgr)
         break;
@@ -62,7 +65,17 @@ function ProcessTouch(Actor Other, Vector HitLocation)
         Destroy();
         return;
     }
+    pushed = HChar(Other);
+    by = CoopPuppet(Owner);
     Super.ProcessTouch(Other, HitLocation);
+    // (the game pushes it away from this game's player: HChar.HandleSpellFlipendo)
+    if (by != None && spellFlipendo(self) != None && pushed != None && !pushed.bDeleteMe && pushed.bFlipPushable
+        && pushed.Physics == PHYS_Falling)
+    {
+        away = Normal(pushed.Location - by.Location) * pushed.fFlipPushForceXY;
+        away.Z = pushed.Velocity.Z;
+        pushed.Velocity = away;
+    }
 }
 
 function CreateHitEffects(Actor ActorHit, Vector vHitLocation)

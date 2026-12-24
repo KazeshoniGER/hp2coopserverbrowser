@@ -33,6 +33,7 @@ type room struct {
 	// again (a signal lost on the relays); the joiner takes only the first.
 	offer      string
 	answer     string
+	answering  bool // host: an answer is being prepared just now
 	answered   bool
 	answeredAt time.Time // joiner, coming back: then
 	repeats    int       // host: how often our answer was sent again
@@ -103,7 +104,7 @@ func (r *room) addChat(c ChatLine) {
 func cleanChat(s string) string {
 	var b strings.Builder
 	for _, c := range strings.TrimSpace(s) {
-		if c < 32 || c == 0x7f || (c >= 0x80 && c < 0xa0) || c == 0x202e || c == 0x202d {
+		if hiddenRune(c) {
 			continue
 		}
 		b.WriteRune(c)
@@ -141,6 +142,8 @@ type App struct {
 	openLimit rateLimiter             // all join requests to an open lobby
 	backLimit rateLimiter             // the partner of a running game (they know its token)
 	chatLimit rateLimiter             // our own chat messages
+	chatIn    rateLimiter             // the partner's
+	probeNo   string                  // which question to the host the next answer must name
 	perPeer   map[string]*rateLimiter // per requesting key
 }
 
@@ -163,7 +166,7 @@ func newApp(ctx context.Context, st *settingsStore) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &App{ctx: ctx, settings: st, nc: nc, mode: "idle", joinLimit: newLimiter(10.0/60, 10), openLimit: newLimiter(30.0/60, 15), backLimit: newLimiter(20.0/60, 20), chatLimit: newLimiter(2, 5)}
+	a := &App{ctx: ctx, settings: st, nc: nc, mode: "idle", joinLimit: newLimiter(10.0/60, 10), openLimit: newLimiter(30.0/60, 15), backLimit: newLimiter(20.0/60, 20), chatLimit: newLimiter(2, 5), chatIn: newLimiter(2, 10)}
 	go nc.ListenSignals(ctx, a.onSignal)
 	go a.probeLoop()
 	return a, nil
@@ -501,7 +504,11 @@ func (a *App) handleJoinRequest(from string, sig Signal) {
 		answer := r.answer
 		a.mu.Unlock()
 		log.Println("join request repeated: answer sent again")
-		_ = a.nc.SendSignal(from, Signal{Type: "answer", SDP: answer, Re: offerTag(sig.SDP)})
+		go a.nc.SendSignal(from, Signal{Type: "answer", SDP: answer, Re: offerTag(sig.SDP)})
+		return
+	}
+	if r.answering { // one at a time; the others ask again in a moment
+		a.mu.Unlock()
 		return
 	}
 	// Limit join attempts (also slows down password guessing): a few per
@@ -517,7 +524,7 @@ func (a *App) handleJoinRequest(from string, sig Signal) {
 		// the timeout).
 		a.mu.Unlock()
 		log.Println("join request from a kicked player: rejected")
-		_ = a.nc.SendSignal(from, Signal{Type: "reject", Reason: "kicked", Re: offerTag(sig.SDP)})
+		go a.nc.SendSignal(from, Signal{Type: "reject", Reason: "kicked", Re: offerTag(sig.SDP)})
 		return
 	}
 	if r.peer != nil && r.peerPK == from && !r.connected {
@@ -553,12 +560,24 @@ func (a *App) handleJoinRequest(from string, sig Signal) {
 	case r.password != "" && subtle.ConstantTimeCompare([]byte(r.password), []byte(sig.Password)) != 1:
 		reject = "badPassword"
 	}
+	r.answering = reject == ""
 	a.mu.Unlock()
 	if reject != "" {
-		_ = a.nc.SendSignal(from, Signal{Type: "reject", Reason: reject, Re: offerTag(sig.SDP)})
+		go a.nc.SendSignal(from, Signal{Type: "reject", Reason: reject, Re: offerTag(sig.SDP)})
 		return
 	}
 
+	// (it takes seconds, and the partner of a game may ask meanwhile)
+	go a.answerJoin(r, from, sig)
+}
+
+// answerJoin gives the free seat to who asked for it.
+func (a *App) answerJoin(r *room, from string, sig Signal) {
+	defer func() {
+		a.mu.Lock()
+		r.answering = false
+		a.mu.Unlock()
+	}()
 	extra := a.settings.Get().ExtraICE
 	link, answer, err := newHostLink(extra, sig.SDP, func(l *peerLink) { a.setupLinkHandlers(r, l) })
 	if err != nil {
@@ -566,7 +585,7 @@ func (a *App) handleJoinRequest(from string, sig Signal) {
 		return
 	}
 	a.mu.Lock()
-	if a.room != r || r.peer != nil {
+	if a.room != r || r.peer != nil || r.started || r.banned[from] {
 		a.mu.Unlock()
 		link.Close()
 		return
@@ -847,7 +866,7 @@ func (a *App) onCtl(r *room, m CtlMsg) {
 			r.noRevive = m.Text == "0"
 		}
 	case "chat":
-		if txt := cleanChat(m.Text); txt != "" {
+		if txt := cleanChat(m.Text); txt != "" && a.chatIn.allow() {
 			r.addChat(ChatLine{From: r.peerName, Text: txt})
 		}
 	case "kick":
@@ -1132,14 +1151,17 @@ func (a *App) unready(r *room) {
 	}
 }
 
-func (a *App) launchGame(r *room) error {
+func (a *App) launchGame(r *room) (err error) {
 	defer func() {
 		a.mu.Lock()
 		r.launching = false
+		if err != nil && !r.isHost {
+			a.unready(r) // (else the host could have us try again and again)
+		}
 		a.mu.Unlock()
 	}()
 	s := a.settings.Get()
-	err := gameNotReady(s.GamePath)
+	err = gameNotReady(s.GamePath)
 	if err == nil {
 		err = modNotReady(s.GamePath)
 	}

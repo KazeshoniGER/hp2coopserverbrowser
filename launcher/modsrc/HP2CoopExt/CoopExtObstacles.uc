@@ -118,7 +118,7 @@ function bool IsObstacle(Actor a)
         return Trigger(a).bTriggerOnceOnly;
     return a.IsA('HAlohomora') || a.IsA('LumosTrigger') || chestbronze(a) != None || bronzecauldron(a) != None || GenericSpawner(a) != None
         || a.IsA('HDiffindo') || a.IsA('Ectoplasma') || a.IsA('gargoyle')
-        || a.IsA('SecretAreaMarker');
+        || a.IsA('SecretAreaMarker') || a.IsA('AragogWebAnchor');
 }
 
 function Build()
@@ -176,6 +176,8 @@ static function byte StateOf(Actor a)
         return byte(SecretAreaMarker(a).bFound);
     if (a.IsA('gargoyle'))
         return byte(a.IsInState('Green'));
+    if (a.IsA('AragogWebAnchor'))
+        return byte(a.IsInState('HitBySpell'));
     return byte(a.IsInState('stateHitByDiffindo') || a.IsInState('stateHitByDiffindoNoFX'));
 }
 
@@ -232,7 +234,7 @@ function AskTick()
     {
         i = AskNext;
         AskNext++;
-        if (Gen[i] == 0 && (HDiffindo(Kept.Obst[i]) != None || HAlohomora(Kept.Obst[i]) != None
+        if (Gen[i] == 0 && (HDiffindo(Kept.Obst[i]) != None || HAlohomora(Kept.Obst[i]) != None || AragogWebAnchor(Kept.Obst[i]) != None
             || (GenericSpawner(Kept.Obst[i]) != None && GenericSpawner(Kept.Obst[i]).bDestroable)))
             Mgr.SendPeer("OB|"$OName[i]$"|0|0");
     }
@@ -401,6 +403,8 @@ function Change(Actor a, bool bClear, int i)
         SecretAreaMarker(a).OnFound();
     else if (a.IsA('gargoyle'))
         a.GotoState('Green');
+    else if (AragogWebAnchor(a) != None)
+        AragogWebAnchor(a).HandleSpellDiffindo();   // (he hangs on one less)
     else if (a.Class.Name == 'Trigger')
     {
         a.SetCollision(false);
@@ -470,7 +474,8 @@ function OpenUp(Actor a)
 // Things of that name are taken off the map when they are used up (AskTick).
 static function bool Vanishes(string s)
 {
-    return Left(s, 8) ~= "Diffindo" || Left(s, 7) ~= "Padlock" || Left(s, 9) ~= "BarkSpawn" || Left(s, 10) ~= "MucusSpawn";
+    return Left(s, 8) ~= "Diffindo" || Left(s, 7) ~= "Padlock" || Left(s, 9) ~= "BarkSpawn" || Left(s, 10) ~= "MucusSpawn"
+        || Left(s, 15) ~= "AragogWebAnchor";
 }
 
 // What is cleared away may be there again.

@@ -34,6 +34,7 @@ var vector DownPivot;  // the matching PrePivot change (PrePivot turns with the 
 var float DownAt;      // when the figure fell
 var CoopManager Mgr;
 var float OuchAt;
+var float CarriesAt;   // when it last had something in its hand (no wand then)
 
 // Cutscene: copy the local player's pose every frame (see MirrorPose).
 var Pawn MirrorOf;
@@ -402,6 +403,14 @@ function CenterOnBody(bool bOn)
     log("[HP2Coop] partner lying: target moved by "$d$" ok="$(DownShift != vect(0,0,0)));
 }
 
+// Where it has what it carries.
+function vector HandPlace()
+{
+    if (Mesh != None && BoneNumber('WeaponRight') >= 0)
+        return BonePos('WeaponRight');
+    return Location + vector(Rotation) * 25;
+}
+
 // Models with their own wand bone get a weapon the engine draws there, like
 // the player's own wand; in cutscenes it follows the mirrored player's wand.
 function UpdatePuppetWand()
@@ -421,7 +430,7 @@ function UpdatePuppetWand()
             return;
     }
     Weapon = PuppetWand;
-    PuppetWand.bHidden = bHidden || (MirrorOf != None && (MirrorOf.Weapon == None || MirrorOf.Weapon.bHidden));
+    PuppetWand.bHidden = bHidden || Level.TimeSeconds - CarriesAt < 0.2 || (MirrorOf != None && (MirrorOf.Weapon == None || MirrorOf.Weapon.bHidden));
     if (Mgr != None)
         PuppetWand.ThirdPersonScale = PuppetWand.Default.ThirdPersonScale * Mgr.WandScale(CharId);
 }

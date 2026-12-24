@@ -361,20 +361,20 @@ func (a *App) handleResume(from string, sig Signal) {
 		a.mu.Unlock()
 		return // not our partner: no answer at all
 	}
-	if !a.backLimit.allow() {
+	if r.answering || !a.backLimit.allow() { // (they ask again)
 		a.mu.Unlock()
 		return
 	}
 	if ended || !r.started || r.alone || r.br == nil {
 		a.mu.Unlock()
-		_ = a.nc.SendSignal(from, Signal{Type: "resume-no", Re: offerTag(sig.SDP)})
+		go a.nc.SendSignal(from, Signal{Type: "resume-no", Re: offerTag(sig.SDP)})
 		return
 	}
 	if r.pending != nil && sig.SDP == r.offer && r.answer != "" {
 		// the same request again: the answer got lost
 		answer, m, char, noRevive := r.answer, r.br.LastMap(), r.myChar, r.noRevive
 		a.mu.Unlock()
-		_ = a.nc.SendSignal(from, Signal{Type: "resume-ok", SDP: answer, Map: m, Name: a.settings.Get().PlayerName,
+		go a.nc.SendSignal(from, Signal{Type: "resume-ok", SDP: answer, Map: m, Name: a.settings.Get().PlayerName,
 			Character: char, NoRevive: noRevive, Re: offerTag(sig.SDP)})
 		return
 	}
@@ -393,13 +393,22 @@ func (a *App) handleResume(from string, sig Signal) {
 	}
 	old := r.pending
 	r.pending = nil
+	r.answering = true
 	a.mu.Unlock()
 	if old != nil {
 		go old.Close()
 	}
+	go a.answerResume(r, from, sig)
+}
 
+// answerResume makes the new link for the partner who comes back.
+func (a *App) answerResume(r *room, from string, sig Signal) {
+	defer func() {
+		a.mu.Lock()
+		r.answering = false
+		a.mu.Unlock()
+	}()
 	extra := a.settings.Get().ExtraICE
-	var link *peerLink
 	link, answer, err := newHostLink(extra, sig.SDP, func(l *peerLink) { a.setupLinkHandlers(r, l) })
 	if err != nil {
 		return
@@ -474,7 +483,7 @@ func (a *App) handleProbe(from string, sig Signal) {
 		state = "wait"
 	}
 	a.mu.Unlock()
-	_ = a.nc.SendSignal(from, Signal{Type: "probe-state", Reason: state})
+	go a.nc.SendSignal(from, Signal{Type: "probe-state", Reason: state, Re: sig.Re})
 }
 
 // handleResumeBye (host): the partner leaves the session for good.
@@ -497,6 +506,10 @@ func (a *App) onProbeState(from string, sig Signal) {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.probeNo == "" || sig.Re != a.probeNo {
+		return // not the answer to our last question
+	}
+	a.probeNo = ""
 	if sig.Reason == "wait" {
 		a.rejoinSeen = time.Now()
 		a.rejoinName = cleanName(rec.HostName, 20)
@@ -517,7 +530,11 @@ func (a *App) probeLoop() {
 		}
 		a.mu.Unlock()
 		if rec, ok := loadRejoin(); ok && idle {
-			_ = a.nc.SendSignal(rec.HostPK, Signal{Type: "probe", Token: rec.Token})
+			no := newToken()
+			a.mu.Lock()
+			a.probeNo = no
+			a.mu.Unlock()
+			_ = a.nc.SendSignal(rec.HostPK, Signal{Type: "probe", Token: rec.Token, Re: no})
 		}
 		select {
 		case <-a.ctx.Done():
