@@ -45,7 +45,9 @@ import (
 // real countdowns, things said to be collected, ever higher world numbers)
 // or 29 (takes, throws and bursts what others carry, brings spiders without end,
 // empties sellers, switches pads on and wakes Goyle from anywhere) or 30 (the enemies and
-// bosses it runs put into walls, the floor and out of the world).
+// bosses it runs put into walls, the floor and out of the world) or 31 (throws
+// wizard cards about beside itself, real ones and such as do not exist, slowly
+// enough that all of them arrive).
 func init() {
 	switch os.Getenv("HP2COOP_HOSTILE") {
 	case "1":
@@ -102,6 +104,8 @@ func init() {
 		hostileCarry = (&forger{aimed: true, hands: true}).send
 	case "30":
 		hostileCarry = (&forger{aimed: true, rock: true}).send
+	case "31":
+		hostileCarry = (&flipper{after: 15 * time.Second, cards: true}).send
 	case "15":
 		hostileCarry = (&muter{silent: 40 * time.Second, talks: 15 * time.Second}).send
 	case "13":
@@ -150,6 +154,8 @@ func (m *muter) send(p []byte, _ func([]byte)) {
 type flipper struct {
 	floods bool
 	duel   bool // with floods: what a guest who plays a duel may send to the host, too much of it
+	cards  bool // only this: see sendCards
+	last   time.Time
 	num    [4]int
 	foes   []string
 	mu     sync.Mutex
@@ -187,6 +193,10 @@ func (f *flipper) send(p []byte, send func([]byte)) {
 	if f.since.IsZero() || t < 0 || len(p) == 0 {
 		return
 	}
+	if f.cards {
+		f.sendCards(lines[0], strings.Split(lines[min(i, len(lines)-1)], "|"), send)
+		return
+	}
 	if f.duel {
 		f.sendDuel(lines[0], strings.Split(lines[min(i, len(lines)-1)], "|"), send)
 		return
@@ -208,7 +218,7 @@ func (f *flipper) send(p []byte, send func([]byte)) {
 		}
 		if s := strings.Split(place, "|"); f.floods && len(s) > 4 {
 			f.num[0]++
-			body := fmt.Sprintf("GB|%d|%d|%s|%s|%s|0|0|0|0", 5000+f.n, f.n%8, s[2], s[3], s[4])
+			body := fmt.Sprintf("GB|%d|%d|%s|%s|%s|0|0|0|0", 5000+f.n, f.n%8+f.n/8%2*101, s[2], s[3], s[4])
 			if len(f.foes) > 0 && f.n%2 == 0 {
 				body = "ED|" + f.foes[f.n/2%len(f.foes)]
 			}
@@ -227,7 +237,7 @@ func (f *flipper) sendDuel(head string, s []string, send func([]byte)) {
 	for k := 0; k < 6; k++ {
 		f.n++
 		id := 1000000 + f.n
-		body := fmt.Sprintf("GB|%d|%d|%s|%s|%s|0|0|0|0", id, []int{8, 7, 0, 3}[f.n/6%4], s[2], s[3], s[4])
+		body := fmt.Sprintf("GB|%d|%d|%s|%s|%s|0|0|0|0", id, []int{8, 7, 0, 3, 101, 201, 100, 202, 150}[f.n/6%9], s[2], s[3], s[4])
 		switch f.n % 6 {
 		case 1:
 			body = fmt.Sprintf("GB|%d|0|90000|90000|90000|0|0|0|0", id)
@@ -243,6 +253,22 @@ func (f *flipper) sendDuel(head string, s []string, send func([]byte)) {
 		f.num[0]++
 		send([]byte(fmt.Sprintf("%s\nR|0|%d|%s", head, f.num[0], body)))
 	}
+}
+
+// sendCards: three items a second, numbered as the host's and as a guest's.
+func (f *flipper) sendCards(head string, s []string, send func([]byte)) {
+	if s[0] != "S" || len(s) < 5 || time.Since(f.last) < 333*time.Millisecond {
+		return
+	}
+	f.last = time.Now()
+	kinds := []string{"101", "104", "150", "201", "202", "100", "2147483647", "-1", "104x", "1e2", "WCMerlin"}
+	f.n++
+	f.num[0]++
+	id := 5000 + f.n
+	if f.n/len(kinds)%2 == 1 {
+		id += 1000000
+	}
+	send([]byte(fmt.Sprintf("%s\nR|0|%d|GB|%d|%s|%s|%s|%s|0|0|0|0", head, f.num[0], id, kinds[f.n%len(kinds)], s[2], s[3], s[4])))
 }
 
 // A forger sends messages in the right order and with the right epochs: real
@@ -633,7 +659,7 @@ func (f *forger) aim() string {
 	case 2:
 		return fmt.Sprintf("GP|%d", rand.Intn(f.id))
 	}
-	return fmt.Sprintf("GB|%d|%d|%s|0|0|100|3", f.id, rand.Intn(9), at)
+	return fmt.Sprintf("GB|%d|%d|%s|0|0|100|3", f.id, []int{rand.Intn(9), 99 + rand.Intn(105)}[f.id/7%2], at)
 }
 
 var aimedDoors = [][2]string{

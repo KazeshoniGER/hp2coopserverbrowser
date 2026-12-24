@@ -1307,6 +1307,8 @@ function BarrierCut_PlayAlone(string why)
 // and the figures of the watching, CoopExtMatch: they are not named here.)
 // Also the trench run of the final Quidditch match: only the player's game
 // goes there, the watching partner sees it through the player's camera.
+// (Where these scenes have no file name, as on Quidditch_Match, both play
+// them together: both figures are on the same path there.)
 function bool OwnOutcome(CutScene c)
 {
     local string f;

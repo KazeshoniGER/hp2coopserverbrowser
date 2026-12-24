@@ -239,6 +239,9 @@ function bool LevelsOwn(HProp p)
     return false;
 }
 
+// The partner picked this up; it goes from our game.
+function PeerTook(HProp p);
+
 // Host: the guest has been walking for a while (no jump across the map).
 function bool PeerSettled()
 {

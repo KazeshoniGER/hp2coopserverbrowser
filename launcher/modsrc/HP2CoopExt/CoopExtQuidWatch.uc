@@ -370,12 +370,7 @@ function Freeze()
     bOldBlockPlayers = h.bBlockPlayers;
     bOldCollideWorld = h.bCollideWorld;
     bOldInvincible = h.bInvincible;
-    h.GotoState('stateCutIdle');
-    h.SetPhysics(PHYS_None);
-    h.SetCollision(false, false, false);
-    h.bCollideWorld = false;
-    h.SetInvincible(true);
-    h.Acceleration = vect(0,0,0);
+    HoldUs(h);
     // our broom figure shows the partner's flight: with the partner's broom
     // model. It stays so after the match too: the catch and the result
     // cutscene show the partner's win or loss (the next map sets ours again).
@@ -388,6 +383,17 @@ function Freeze()
     for (i = 0; i < NumAI; i++)
         HoldStill(i);
     Mgr.LogMsg("quidditch: our match stands still, showing "$Mgr.RemoteName$"'s");
+}
+
+// Our figure does not fly itself: no keys, no bumps, no harm.
+function HoldUs(BroomHarry h)
+{
+    h.GotoState('stateCutIdle');
+    h.SetPhysics(PHYS_None);
+    h.SetCollision(false, false, false);
+    h.bCollideWorld = false;
+    h.SetInvincible(true);
+    h.Acceleration = vect(0,0,0);
 }
 
 // A cutscene moves this figure right now.
@@ -520,6 +526,9 @@ function WatchTick(float dt, CoopExtWatchCam cam)
     d = Director();
     if (!bFrozen || h == None || d == None)
         return;
+    // (a cutscene that lets our figure go makes it fly: the trench run's)
+    if (h.IsInState('PlayerWalking'))
+        HoldUs(h);
     now = Mgr.Level.TimeSeconds;
     d.bCanReachForSnitch = false;
     Quiet(d);

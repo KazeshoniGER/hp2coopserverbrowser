@@ -61,7 +61,9 @@ function bool Watched(Actor a)
 {
     if (a == Mgr.Player || a.IsA('CoopPuppet') || a.IsA('Weapon'))
         return false;
-    return a.IsA('Mover') || a.IsA('Triggers') || a.IsA('HProp') || a.IsA('HChar');
+    return a.IsA('Mover') || a.IsA('Triggers')
+        || (HProp(a) != None && !class'CoopExtGoodies'.static.LeftHere(HProp(a)))   // (those have a number, not a name)
+        || a.IsA('HChar');
 }
 
 // An arm of a Tentacula is numbered by the engine, not alike in both games.

@@ -32,15 +32,21 @@
 // over which of its numbers still lie about (GS). What is not among them
 // goes in the other game, too, and what the other one had taken it says again.
 //
-// From the partner only: a number from our own list of items (never a class
-// name), a colour from the game's own 17, a place near one of the players,
-// at most ITEM_RATE a second and 256 at once. Nothing else is spawned.
+// What was left lying is still there when the players come back to a map
+// (the game keeps it, the level's own marks it does not). So each of these
+// is marked itself, and is told again like what the partner has missed.
+//
+// From the partner only: a number from our own list of items or a wizard
+// card's (never a class name), a colour from the game's own 17, a place near
+// one of the players, at most ITEM_RATE a second and 256 at once. Nothing
+// else is spawned.
 //================================================================================
 
 class CoopExtGoodies extends Object;
 
 const LOOSE_BATCH = 8;         // items from before the partner came, told at once
-const NUM_KINDS = 10;
+const CARDS = 100;            // kinds of items: a wizard card is this and its number
+const LAST_CARD = 101;
 const DUEL_ITEMS = 8;         // each duel map has two chests with four each
 const DUEL_KINDS = 7;         // ... beans, or a frog if the player is hurt
 const GUEST_IDS = 1000000;    // the numbers of what the guest's game chose
@@ -153,6 +159,7 @@ static function class<HProp> Kind(int k)
 static function int KindOf(Actor a)
 {
     local class c;
+    local WizardCardIcon w;
 
     // (asked for every item of the level: no calls)
     c = a.Class;
@@ -176,6 +183,9 @@ static function int KindOf(Actor a)
         return 8;
     if (c == class'DD39WWellCauldronBottle')
         return 9;
+    w = WizardCardIcon(a);
+    if (w != None && w.Id > 0 && w.Id <= LAST_CARD)
+        return CARDS + w.Id;
     return -1;
 }
 
@@ -377,7 +387,8 @@ function Tick(float dt)
     {
         Mgr.Level.Group = 'CoopOwn';
         foreach Mgr.DynamicActors(class'HProp', p)
-            p.Group = 'CoopOwn';
+            if (!LeftHere(p))
+                p.Group = 'CoopOwn';
     }
 
     // (what is thrown out now is looked at in a moment: when we know, or when
@@ -389,6 +400,8 @@ function Tick(float dt)
         k = KindOf(p);
         if (k < 0 || p.bDeleteMe || Kept.NextPlaced(p) || NextItem(p) || Slot(p) >= 0 || Kept.IsPlaced(p))
             continue;
+        if (p.Group == '')
+            p.Group = 'CoopThrown';
         // what is here at the start is the level's own
         if (!bBaseDone || !bTogether)
         {
@@ -450,7 +463,7 @@ function bool Bought(HProp p, int k)
 {
     local Characters c;
 
-    if (k != 7 && k != 8)
+    if (k != 7 && k != 8 && k < CARDS)
         return false;
     foreach Mgr.RadiusActors(class'Characters', c, 250, p.Location)
         if (c.managerVendor != None)
@@ -473,7 +486,7 @@ function bool ShareLoose()
             return true;
         n++;
         k = KindOf(p);
-        p.Group = '';
+        p.Group = 'CoopThrown';
         if (k >= 0)
             Announce(p, k);
     }
@@ -484,6 +497,12 @@ function bool ShareLoose()
 function bool LevelsOwn(HProp p)
 {
     return p.Group == 'CoopOwn';
+}
+
+// ... or was thrown out there during an earlier visit.
+static function bool LeftHere(HProp p)
+{
+    return p.Group == 'CoopThrown' || p.Group == 'CoopLoose' || p.Group == 'CoopSaved';
 }
 
 static function string Describe(HProp p, int k)
@@ -611,7 +630,7 @@ function LinkReset()
 function bool LateFind(HProp p)
 {
     if (LateLeft <= 0 || Mgr.Level.TimeSeconds - LateAt > LATE_TIME || !LevelsOwn(p)
-        || (KindOf(p) < 0 && WizardCardIcon(p) == None && !p.IsA('ChallengeStar')))
+        || (KindOf(p) < 0 && !p.IsA('ChallengeStar')))
         return false;
     LateLeft--;
     return true;
@@ -895,11 +914,7 @@ function bool PeerMessage(out string parts[24], int n)
         if (i < 0)
             return true;
         if (!Taken(Kept.Item[i]))
-        {
-            Mgr.bApplyingRemote = true;
-            Kept.Item[i].DoPickupProp();
-            Mgr.bApplyingRemote = false;
-        }
+            Mgr.TakeForPeer(Kept.Item[i]);
         ItemId[i] = -1;
     }
     return true;
@@ -1188,7 +1203,12 @@ function HProp Make(out string parts[24])
         return None;
     Tokens -= 1;
     k = int(parts[4]);
-    if (k < 0 || k >= NUM_KINDS || parts[4] != string(k))
+    if (k < 0 || parts[4] != string(k))
+        return None;
+    c = Kind(k);
+    if (k > CARDS)
+        c = CardOf(k - CARDS);
+    if (c == None)
         return None;
     L = Place(parts[5], parts[6], parts[7]);
     // (the host tells of all that lies about)
@@ -1198,7 +1218,6 @@ function HProp Make(out string parts[24])
     V.Y = class'CoopManager'.static.PeerFloat(parts[9], 2000);
     V.Z = class'CoopManager'.static.PeerFloat(parts[10], 2000);
     s = Clamp(int(parts[11]), 0, 16);
-    c = Kind(k);
     b = class<Jellybean>(c);
     // a bean chooses its colour as it appears: it takes the host's
     if (b != None)
@@ -1214,7 +1233,20 @@ function HProp Make(out string parts[24])
         b.default.iSkinTexture = oldSkin;
         b.default.bInitialized = oldInit;
     }
-    if (p != None)
-        p.Velocity = V;
+    if (p == None)
+        return None;
+    p.Velocity = V;
+    p.Group = 'CoopThrown';
     return p;
+}
+
+// The game's own wizard card with this number.
+function class<HProp> CardOf(int n)
+{
+    local StatusItemWizardCards l;
+
+    l = CoopExtMain(Mgr.Ext).Progress.ListOf(n);
+    if (l == None)
+        return None;
+    return class<HProp>(l.GetCardClassFromId(n));
 }

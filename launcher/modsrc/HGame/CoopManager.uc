@@ -1479,6 +1479,8 @@ function TakeForPeer(HProp p)
     bApplyingRemote = true;
     p.DoPickupProp();
     bApplyingRemote = false;
+    if (GetExt() != None)
+        Ext.PeerTook(p);
 }
 
 function BroadcastLumosTrig(string trigName)

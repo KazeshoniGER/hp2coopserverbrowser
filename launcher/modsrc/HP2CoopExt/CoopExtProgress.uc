@@ -608,6 +608,28 @@ function CardsTick()
     Mgr.SendPeer("PGC"$CardBits(false));
 }
 
+// A card the partner picked up is ours at the same moment.
+function PeerTook(HProp p)
+{
+    local WizardCardIcon w;
+
+    w = WizardCardIcon(p);
+    if (w == None || Pending() || Mgr.Player == None || Mgr.Player.managerStatus == None)
+        return;
+    SpanTick();
+    PeerCard(w.Id);
+}
+
+function PeerCard(int n)
+{
+    if ((Mgr.bIsHost && CardSum >= CARDS_MAX) || !GiveCard(n))
+        return;
+    CardSum++;
+    Mgr.LogMsg("card "$n$" from "$Mgr.RemoteName);
+    if (Mgr.bIsHost)
+        Keep();
+}
+
 // Given when the partner had it in the message before as well: one picked up
 // in both games is still flying to the corner of the screen in ours.
 function TakeCards(out string parts[24], int n)
@@ -631,15 +653,8 @@ function TakeCards(out string parts[24], int n)
         PeerCards[k] = m;
         for (i = 0; both != 0 && i < CARD_BITS; i++)
         {
-            if ((both & (1 << i)) == 0 || (Mgr.bIsHost && CardSum >= CARDS_MAX))
-                continue;
-            if (GiveCard(k * CARD_BITS + i + 1))
-            {
-                CardSum++;
-                Mgr.LogMsg("card "$(k * CARD_BITS + i + 1)$" from "$Mgr.RemoteName);
-                if (Mgr.bIsHost)
-                    Keep();
-            }
+            if ((both & (1 << i)) != 0)
+                PeerCard(k * CARD_BITS + i + 1);
         }
     }
 }

@@ -2,6 +2,13 @@
 
 What is new for players in each release. `release.bat` takes the sections of all versions since the last release as the release notes on GitHub, so each section lists only what changed since the version before, in plain words.
 
+## 0.1.14
+
+- **What was left lying in an area you come back to is there for both.** Beans, cards and potion ingredients from chests you opened earlier could be missing in the guest's game, above all when the guest joined after a load.
+- **Wizard cards from chests are the host's too.** The other player now also sees a card that falls out while they are far away from the chest, and it lies in the same place in both games. Any card one of you picks up now counts for both at once, not up to 16 seconds later.
+- **Whoever watches a Quidditch match can no longer steer their own figure** after the flight through the trench.
+- Host and guest need this same version.
+
 ## 0.1.13
 
 - **Either of you can pick up a stunned gnome or imp, or a Horklump's head.** Before, this worked only for the player whose game ran that creature. The other one now sees it in your hand and sees it fly, and what you throw it at falls over in both games.

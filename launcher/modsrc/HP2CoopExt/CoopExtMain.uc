@@ -386,6 +386,11 @@ function bool LevelsOwn(HProp p)
     return Goodies.LevelsOwn(p);
 }
 
+function PeerTook(HProp p)
+{
+    Progress.PeerTook(p);
+}
+
 function bool PeerSettled()
 {
     return Session.PeerSettled();
