@@ -34,6 +34,34 @@ function PlayerInput(float DeltaTime)
     else
         bCoopSkipWasDown = false;
     Super.PlayerInput(DeltaTime);
+    // the game runs on behind the open menu: a key held down when it opened
+    // does not keep us walking
+    if (coop != None && coop.bConnected && Player != None && HPConsole(Player.Console) != None
+        && HPConsole(Player.Console).bUWindowActive)
+    {
+        aForward = 0;
+        aStrafe = 0;
+        aTurn = 0;
+        aLookUp = 0;
+        aUp = 0;
+    }
+}
+
+// HP2 Coop Launcher: while we watch the partner's duel, our keys choose no spell.
+function HandleDuelPlayerInput()
+{
+    if (coop != None && coop.GetExt() != None && coop.GetExt().BlockSpells())
+        return;
+    Super.HandleDuelPlayerInput();
+}
+
+// HP2 Coop Launcher: a duellist whose words a jinx has twisted says one of
+// several by chance; who watches the duel hears the same one.
+function Cast()
+{
+    if (bInDuelingMode && fTimeAfterHit > 1.0 && coop != None && coop.GetExt() != None && coop.GetExt().Babble())
+        return;
+    Super.Cast();
 }
 
 function CoopManager GetCoop()
@@ -74,13 +102,27 @@ function CoopRebindAnimChannel(Animation harryAnims)
     log("[HP2Coop] anim channel rebuilt: hasCast="$HarryAnimChannel.HasAnim('Cast')$" hasKnockBack="$HarryAnimChannel.HasAnim('KnockBack'));
 }
 
+// A scene moves our figure while the partner plays on: what he sets off can
+// roll over it, crush it or drop it. Then the scene never ends here. The game
+// itself only keeps ordinary hits away from a figure in a scene.
+function bool HeldByScene()
+{
+    return bIsCaptured && Director == None && coop != None && coop.PartnerOnMap();
+}
+
+function TakeDamage(int Damage, Pawn InstigatedBy, vector HitLocation, vector Momentum, name DamageType)
+{
+    if (!HeldByScene())
+        Super.TakeDamage(Damage, InstigatedBy, HitLocation, Momentum, DamageType);
+}
+
 // HP2 Coop Launcher: in co-op (partner on the same map) Harry does not
 // die and reload a save game: he lies unconscious until the partner revives
 // him with a spell. Solo, without a partner, in boss fights and in
 // Quidditch (one player plays it, HP2CoopExt): as before.
 function KillHarry(bool bImmediateDeath)
 {
-    if (IsInState('stateCoopDowned'))
+    if (IsInState('stateCoopDowned') || HeldByScene())
         return;
     if (baseBoss(BossTarget) == None && Director == None && GetCoop().CanGoDown())
     {
@@ -88,11 +130,9 @@ function KillHarry(bool bImmediateDeath)
         GotoState('stateCoopDowned');
         return;
     }
+    // died for real (a boss fight): the game then loads the save, for both
+    // (ConsoleCommand below)
     Super.KillHarry(bImmediateDeath);
-    // died for real (e.g. in a boss fight): the partner loads the save too,
-    // so the whole fight starts again for both
-    if (IsInState('stateDead') && coop != None)
-        coop.OnSoloDeath();
 }
 
 // Casting at the unconscious partner: just the spell sound, no incantation.
@@ -252,16 +292,104 @@ function CoopSoloDeath(bool bCoopHealth)
     GotoState('stateDead');
 }
 
-// Every save is also made in the partner's game (save books, level start).
+// Every save is made in both games, when the host says so (HP2CoopExt).
 function SaveGame()
 {
-    if (coop != None && !coop.bSaveFromPeer)
-        coop.OnLocalSave();
+    if (coop != None && coop.CatchSave())
+        return;
     Super.SaveGame();
     // HP2 Coop Launcher: the launcher keeps a copy of every shared save
     // (start point "last shared save")
     if (coop != None && coop.bConnected)
         coop.SendLauncher("SAVED|"$coop.MapName());
+}
+
+// The game loads the save by console command (a death, Goyle, a cutscene
+// script). In co-op the host decides that for both games (HP2CoopExt);
+// everything else goes on to the game unchanged.
+function string ConsoleCommand(string Command)
+{
+    if (coop != None && coop.CatchCommand(Command))
+        return "";
+    return Super.ConsoleCommand(Command);
+}
+
+// An exit, or the menu's duel or Quidditch match: the same.
+function LoadLevel(string LevelName)
+{
+    if (coop != None && coop.CatchTravel(LevelName))
+        return;
+    Super.LoadLevel(LevelName);
+}
+
+// The menu does not stop the game while the partner plays on (a pause for
+// both: button in the ESC menu, HP2CoopExt).
+function bool SetPause(bool bPause)
+{
+    if (bPause && coop != None && coop.bConnected)
+        return false;
+    return Super.SetPause(bPause);
+}
+
+// Commands that load or change one game only.
+exec function QuickSave()
+{
+    if (coop == None || !coop.bConnected)
+        Super.QuickSave();
+}
+
+exec function QuickLoad()
+{
+    if (coop == None || !coop.bConnected)
+        Super.QuickLoad();
+}
+
+exec function RestartLevel()
+{
+    if (coop == None || !coop.bConnected)
+        Super.RestartLevel();
+}
+
+exec function God()
+{
+    if (coop == None || !coop.bConnected)
+        Super.God();
+}
+
+exec function Fly()
+{
+    if (coop == None || !coop.bConnected)
+        Super.Fly();
+}
+
+exec function Ghost()
+{
+    if (coop == None || !coop.bConnected)
+        Super.Ghost();
+}
+
+exec function PlayersOnly()
+{
+    if (coop == None || !coop.bConnected)
+        Super.PlayersOnly();
+}
+
+exec function KillAll(class<Actor> aClass)
+{
+    if (coop == None || !coop.bConnected)
+        Super.KillAll(aClass);
+}
+
+exec function KillPawns()
+{
+    if (coop == None || !coop.bConnected)
+        Super.KillPawns();
+}
+
+exec function Summon(string ClassName)
+{
+    if (coop == None || !coop.bConnected)
+        Super.Summon(ClassName);
 }
 
 // HP2 Coop Launcher: the game is paused while waiting for a partner who

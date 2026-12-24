@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"log"
+	"os"
 	"sync"
 )
 
@@ -90,6 +91,18 @@ func (mb *modBuilder) Retry() {
 		mb.state, mb.root = "", ""
 	}
 	mb.mu.Unlock()
+}
+
+// modNotReady: why no game can start with the mod now, nil if it can. An older
+// build that is complete will do (the stamp is written last).
+func modNotReady(gameRoot string) error {
+	if mods.Busy() {
+		return E("err.modBuilding")
+	}
+	if _, err := os.Stat(stampFile(gameRoot)); err != nil {
+		return E("err.modMissing")
+	}
+	return nil
 }
 
 // Busy is true while a build runs: the game must not be started then.

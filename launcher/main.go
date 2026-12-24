@@ -104,7 +104,7 @@ func main() {
 
 	st, err := loadSettings()
 	if err != nil {
-		fatal("Could not save settings: %v", err)
+		fatal("settings", err)
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -112,7 +112,7 @@ func main() {
 
 	app, err := newApp(ctx, st)
 	if err != nil {
-		fatal("Startup failed: %v", err)
+		fatal("start", err)
 	}
 	app.Refresh()
 	// At start, then every 30 minutes, so an open launcher offers a new version soon.
@@ -133,7 +133,7 @@ func main() {
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
-		fatal("Could not start the local server: %v", err)
+		fatal("server", err)
 	}
 	url := "http://" + ln.Addr().String() + "/"
 	srv := &http.Server{Handler: app.routes(cancel)}

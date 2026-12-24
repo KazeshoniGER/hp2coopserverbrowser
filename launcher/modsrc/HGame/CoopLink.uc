@@ -28,6 +28,7 @@ const LAUNCHER_PORT = 7779;  // the host's launcher sends from here
 
 const PKT_MAX = 1000;        // characters, well under the tunnel's 1500 bytes
 const LINES_MAX = 48;        // messages per packet
+const BODY_MAX = 850;        // characters of one message: with the header it must fit a packet
 const READ_MAX = 32;         // packets read per frame
 const MSG_RATE = 400.0;       // messages a second we take from the partner
 const MSG_BURST = 400.0;
@@ -56,6 +57,8 @@ const RESYNC_MAX = 5;        // more than this in RESYNC_SPAN: it does not work
 const RESYNC_SPAN = 30.0;
 const BROKEN_PAUSE = 5.0;    // then: silence this long, so both games wait and start anew
 const EPOCH_EVERY = 0.5;     // the partner's epoch changes at most this often
+const BYE_EVERY = 0.3;       // good-bye again (one burst of losses must not take them all)
+const BYE_TIMES = 5;
 const EPOCH_LATE = 3.0;      // an older epoch counts only after this much silence
 
 const STREAMS = 96;
@@ -108,6 +111,9 @@ var int NextStream;
 var string Pkt;
 var int PktLines;
 var int FlushSize;
+var bool bLeaving;           // only says good-bye any more
+var float ByeIn;
+var int Byes;
 var bool bLast;              // no budget: there is no next flush
 
 // for the log
@@ -330,6 +336,13 @@ function SendReliable(int chan, string body)
             bMapLost = true;
         return;
     }
+    // (too long for a packet: it would never arrive, and the link would
+    // start over again and again)
+    if (Len(body) > BODY_MAX)
+    {
+        mgr.LogMsg("link: message too long ("$Left(body, 12)$", "$Len(body)$")");
+        return;
+    }
     if (NumOut >= OUT_SLOTS)
     {
         Resync("queue full");
@@ -371,6 +384,31 @@ function LastWords(optional string line)
         if (NumOut == 0 && line == "")
             return;
     }
+}
+
+// Good-bye some more times, then this link ends.
+function Leave()
+{
+    bLeaving = true;
+    ByeIn = BYE_EVERY;
+}
+
+event Tick(float dt)
+{
+    if (!bLeaving)
+        return;
+    ByeIn -= dt;
+    if (ByeIn > 0)
+        return;
+    if (Byes >= BYE_TIMES)
+    {
+        Destroy();
+        return;
+    }
+    Byes++;
+    ByeIn = BYE_EVERY;
+    Put("BYE|");
+    SendPacket();
 }
 
 function string Header()
@@ -527,7 +565,7 @@ function TakeAck(int chan, int next, int mask)
 // From the engine's own tick: the first packet of this frame.
 event ReceivedText(IpAddr Addr, string Text)
 {
-    if (mgr != None)
+    if (mgr != None && !bLeaving)
         Receive(Addr, Text);
 }
 

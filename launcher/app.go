@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -30,13 +31,16 @@ type room struct {
 	peerPK string
 	// handshake: the host's answer is sent again when the request comes
 	// again (a signal lost on the relays); the joiner takes only the first.
-	offer     string
-	answer    string
-	answered  bool
-	peerName  string
-	peerChar  string
-	connected bool
-	inGame    bool
+	offer      string
+	answer     string
+	answered   bool
+	answeredAt time.Time // joiner, coming back: then
+	repeats    int       // host: how often our answer was sent again
+	named      bool      // the partner has said their name
+	peerName   string
+	peerChar   string
+	connected  bool
+	inGame     bool
 
 	// Per-lobby choice: starts with the profile character, can be changed
 	// for this round without touching the profile. Locked while ready.
@@ -55,10 +59,16 @@ type room struct {
 	br           *gameBridge
 	started      bool      // the host started the game in this session
 	token        string    // rejoin secret of this session
-	startedAt    time.Time // joiner: when the host started the game (saves from before are not this game's)
+	startedAt    time.Time // when the host started the game (saves from before are not this game's)
 	lost         bool      // the link broke during the game: waiting / reconnecting
-	lostAt       time.Time //
+	lostAt       time.Time // ... since then
+	tries        int       // joiner: which reconnect is at work (only the newest goes on)
 	alone        bool      // host: plays on alone, no rejoin
+	launching    bool      // our game is being started
+	startDue     bool      // joiner: the host's game is being started, ours comes next
+	endedToken   string    // host: the token of the session that ended (a late partner gets a no)
+	gameGone     bool      // host: the partner's launcher said their game is gone
+	askedBack    bool      // joiner: we asked to come back into the running game
 	hostAlone    bool      // joiner: the host plays on alone, our games stay apart
 	pending      *peerLink // a new link being built after a loss
 	pendingOffer string
@@ -111,6 +121,7 @@ type App struct {
 	settings *settingsStore
 	nc       *nostrClient
 	game     gameRunner
+	keeping  atomic.Int32 // shared saves being copied just now
 
 	mode       string // idle | joining | lobby
 	room       *room
@@ -121,11 +132,14 @@ type App struct {
 	errMsg     *Msg
 	stopHost   context.CancelFunc
 	joinTimer  *time.Timer
+	joinNo     int // which attempt to join is the newest
 
 	rejoinSeen time.Time // the host of our saved session still waits (probe answer)
 	rejoinName string
 
-	joinLimit rateLimiter             // all join requests together
+	joinLimit rateLimiter             // all join requests to a lobby with a password (slows down guessing)
+	openLimit rateLimiter             // all join requests to an open lobby
+	backLimit rateLimiter             // the partner of a running game (they know its token)
 	chatLimit rateLimiter             // our own chat messages
 	perPeer   map[string]*rateLimiter // per requesting key
 }
@@ -149,7 +163,7 @@ func newApp(ctx context.Context, st *settingsStore) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &App{ctx: ctx, settings: st, nc: nc, mode: "idle", joinLimit: newLimiter(10.0/60, 10), chatLimit: newLimiter(2, 5)}
+	a := &App{ctx: ctx, settings: st, nc: nc, mode: "idle", joinLimit: newLimiter(10.0/60, 10), openLimit: newLimiter(30.0/60, 15), backLimit: newLimiter(20.0/60, 20), chatLimit: newLimiter(2, 5)}
 	go nc.ListenSignals(ctx, a.onSignal)
 	go a.probeLoop()
 	return a, nil
@@ -311,6 +325,8 @@ func (a *App) Join(hostPK, password string) error {
 		return E("err.gameDiffers", "host", host, "mine", gameTagText(mine))
 	}
 	a.mode = "joining"
+	a.joinNo++
+	no := a.joinNo
 	a.errMsg = nil
 	a.status = M("status.preparing")
 	a.mu.Unlock()
@@ -318,13 +334,18 @@ func (a *App) Join(hostPK, password string) error {
 	go func() {
 		link, offer, err := newJoinerLink(s.ExtraICE)
 		if err != nil {
-			a.failJoin(M("err.prepareFailed", "detail", err.Error()))
+			a.mu.Lock()
+			ours := a.joinNo == no
+			a.mu.Unlock()
+			if ours {
+				a.failJoin(nil, M("err.prepareFailed", "detail", err.Error()))
+			}
 			return
 		}
-		r := &room{info: info, hostPK: hostPK, peer: link, peerPK: hostPK, peerName: info.HostName, myChar: s.Character}
+		r := &room{info: info, hostPK: hostPK, peer: link, peerPK: hostPK, peerName: info.HostName, myChar: s.Character, pendingOffer: offer}
 		a.setupLinkHandlers(r, link)
 		a.mu.Lock()
-		if a.mode != "joining" { // cancelled meanwhile
+		if a.mode != "joining" || a.joinNo != no { // cancelled meanwhile (and another one begun)
 			a.mu.Unlock()
 			link.Close()
 			return
@@ -336,7 +357,7 @@ func (a *App) Join(hostPK, password string) error {
 			stuck := a.mode == "joining" && a.room == r
 			a.mu.Unlock()
 			if stuck {
-				a.failJoin(M("err.hostTimeout"))
+				a.failJoin(r, M("err.hostTimeout"))
 			}
 		})
 		a.mu.Unlock()
@@ -345,7 +366,7 @@ func (a *App) Join(hostPK, password string) error {
 			Password: password, SDP: offer,
 		}
 		if err := a.nc.SendSignal(hostPK, req); err != nil {
-			a.failJoin(M("err.sendFailed", "detail", err.Error()))
+			a.failJoin(r, M("err.sendFailed", "detail", err.Error()))
 			return
 		}
 		// A request can get lost on the relays: ask again until the host
@@ -372,11 +393,16 @@ func (a *App) Join(hostPK, password string) error {
 const (
 	joinResendEvery = 4 * time.Second
 	joinResends     = 5
+	seatTimeout     = 45 * time.Second // host: longer than any joiner waits
 )
 
-func (a *App) failJoin(msg *Msg) {
+// failJoin ends r, if we are still in it.
+func (a *App) failJoin(r *room, msg *Msg) {
 	a.mu.Lock()
-	r := a.room
+	if a.room != r {
+		a.mu.Unlock()
+		return
+	}
 	a.room = nil
 	a.mode = "idle"
 	a.status = nil
@@ -385,22 +411,25 @@ func (a *App) failJoin(msg *Msg) {
 		a.joinTimer.Stop()
 	}
 	a.mu.Unlock()
-	closeRoom(r)
+	a.closeRoom(r)
 }
 
 // closeRoom ends the links and the bridge of a room that is no longer ours.
-func closeRoom(r *room) {
+func (a *App) closeRoom(r *room) {
 	if r == nil {
 		return
 	}
-	for _, l := range []*peerLink{r.peer, r.pending} {
+	a.mu.Lock()
+	links, br := []*peerLink{r.peer, r.pending}, r.br
+	a.mu.Unlock()
+	for _, l := range links {
 		if l != nil {
 			l.Close()
 		}
 	}
-	if r.br != nil {
-		r.br.Tell("GONE") // the game stops waiting for the partner
-		r.br.Close()
+	if br != nil {
+		br.Tell("GONE") // the game stops waiting for the partner
+		br.Close()
 	}
 }
 
@@ -426,8 +455,12 @@ func (a *App) onSignal(from string, sig Signal) {
 	case "answer", "reject":
 		a.mu.Lock()
 		r := a.room
-		ok := a.mode == "joining" && r != nil && r.hostPK == from && !r.answered
+		// (coming back into a game has its own answers: no peer yet then)
+		ok := a.mode == "joining" && r != nil && r.hostPK == from && !r.answered && r.peer != nil &&
+			(sig.Re == offerTag(r.pendingOffer) || (sig.Type == "reject" && sig.Re == "")) // (an older host's no)
+		var peer *peerLink
 		if ok {
+			peer = r.peer
 			r.answered = true // a repeated answer is ignored
 		}
 		a.mu.Unlock()
@@ -439,11 +472,11 @@ func (a *App) onSignal(from string, sig Signal) {
 			if !rejectReasons[reason] {
 				reason = "hostError"
 			}
-			a.failJoin(M("err.rejected." + reason))
+			a.failJoin(r, M("err.rejected."+reason))
 			return
 		}
-		if err := r.peer.AcceptAnswer(sig.SDP); err != nil {
-			a.failJoin(M("err.badAnswer", "detail", err.Error()))
+		if err := peer.AcceptAnswer(sig.SDP); err != nil {
+			a.failJoin(r, M("err.badAnswer", "detail", err.Error()))
 			return
 		}
 		a.mu.Lock()
@@ -462,29 +495,34 @@ func (a *App) handleJoinRequest(from string, sig Signal) {
 		a.mu.Unlock()
 		return
 	}
-	// Limit join attempts (also slows down password guessing): a few per
-	// player and a cap for everyone together.
-	if !a.joinLimit.allow() {
+	if r.peer != nil && r.peerPK == from && !r.connected && sig.SDP == r.offer && r.repeats < joinResends {
+		// the same request again: our answer got lost on the relays
+		r.repeats++
+		answer := r.answer
 		a.mu.Unlock()
-		log.Println("join request dropped: too many requests")
+		log.Println("join request repeated: answer sent again")
+		_ = a.nc.SendSignal(from, Signal{Type: "answer", SDP: answer, Re: offerTag(sig.SDP)})
+		return
+	}
+	// Limit join attempts (also slows down password guessing): a few per
+	// player and a cap for everyone together. The player's own comes first:
+	// one key alone cannot use up everyone's.
+	if !a.peerLimit(from) {
+		a.mu.Unlock()
 		return
 	}
 	reject := ""
 	if r.banned[from] {
 		// Answer kicked players right away (they would otherwise wait for
-		// the timeout); the global join limit above still applies.
+		// the timeout).
 		a.mu.Unlock()
 		log.Println("join request from a kicked player: rejected")
-		_ = a.nc.SendSignal(from, Signal{Type: "reject", Reason: "kicked"})
+		_ = a.nc.SendSignal(from, Signal{Type: "reject", Reason: "kicked", Re: offerTag(sig.SDP)})
 		return
 	}
 	if r.peer != nil && r.peerPK == from && !r.connected {
-		if sig.SDP == r.offer {
-			// the same request again: our answer got lost on the relays
-			answer := r.answer
+		if sig.SDP == r.offer { // answered often enough
 			a.mu.Unlock()
-			log.Println("join request repeated: answer sent again")
-			_ = a.nc.SendSignal(from, Signal{Type: "answer", SDP: answer})
 			return
 		}
 		// a new attempt of the same player (the last one timed out on
@@ -498,26 +536,33 @@ func (a *App) handleJoinRequest(from string, sig Signal) {
 		a.mu.Unlock()
 		return
 	}
-	if !a.peerLimit(from) {
+	limit := &a.openLimit
+	if r.password != "" {
+		limit = &a.joinLimit
+	}
+	if !limit.allow() {
 		a.mu.Unlock()
+		log.Println("join request dropped: too many requests")
 		return
 	}
 	switch {
-	case r.peer != nil && r.peerPK != from:
+	case r.peer != nil && r.peerPK != from, r.started:
+		// (a running game keeps the seat for its partner: they come back
+		// with its token, see handleResume)
 		reject = "full"
 	case r.password != "" && subtle.ConstantTimeCompare([]byte(r.password), []byte(sig.Password)) != 1:
 		reject = "badPassword"
 	}
 	a.mu.Unlock()
 	if reject != "" {
-		_ = a.nc.SendSignal(from, Signal{Type: "reject", Reason: reject})
+		_ = a.nc.SendSignal(from, Signal{Type: "reject", Reason: reject, Re: offerTag(sig.SDP)})
 		return
 	}
 
 	extra := a.settings.Get().ExtraICE
 	link, answer, err := newHostLink(extra, sig.SDP, func(l *peerLink) { a.setupLinkHandlers(r, l) })
 	if err != nil {
-		_ = a.nc.SendSignal(from, Signal{Type: "reject", Reason: "hostError"})
+		_ = a.nc.SendSignal(from, Signal{Type: "reject", Reason: "hostError", Re: offerTag(sig.SDP)})
 		return
 	}
 	a.mu.Lock()
@@ -528,7 +573,7 @@ func (a *App) handleJoinRequest(from string, sig Signal) {
 	}
 	r.peer = link
 	r.peerPK = from
-	r.offer, r.answer = sig.SDP, answer
+	r.offer, r.answer, r.repeats, r.named = sig.SDP, answer, 0, false
 	r.peerName = cleanName(sig.Name, 20)
 	r.peerChar = sig.Character
 	if !validCharacter(r.peerChar) {
@@ -536,7 +581,20 @@ func (a *App) handleJoinRequest(from string, sig Signal) {
 	}
 	a.status = M("status.peerConnecting", "name", r.peerName)
 	a.mu.Unlock()
-	_ = a.nc.SendSignal(from, Signal{Type: "answer", SDP: answer})
+	// who takes the seat and never gets through does not keep it (the host
+	// sees no player yet and could not kick anyone)
+	time.AfterFunc(seatTimeout, func() { a.freeSeat(r, link) })
+	_ = a.nc.SendSignal(from, Signal{Type: "answer", SDP: answer, Re: offerTag(sig.SDP)})
+}
+
+func (a *App) freeSeat(r *room, l *peerLink) {
+	a.mu.Lock()
+	idle := a.room == r && r.peer == l && !r.connected && !r.started
+	a.mu.Unlock()
+	if idle {
+		log.Println("join: no connection came about, the seat is free again")
+		a.peerGone(r, l)
+	}
 }
 
 func (a *App) setupLinkHandlers(r *room, l *peerLink) {
@@ -547,13 +605,20 @@ func (a *App) setupLinkHandlers(r *room, l *peerLink) {
 			a.onDisconnected(r, l)
 		}
 	}
-	l.onCtl = func(m CtlMsg) { a.onCtl(r, m) }
+	l.onCtl = func(m CtlMsg) {
+		a.mu.Lock()
+		ours := r.peer == l || r.pending == l
+		a.mu.Unlock()
+		if ours { // (not a late word over a link we have dropped)
+			a.onCtl(r, m)
+		}
+	}
 }
 
 func (a *App) onConnected(r *room, l *peerLink) {
 	a.mu.Lock()
 	if a.room == r && r.lost && l == r.pending {
-		if l.ctl == nil { // the control channel may open a moment later
+		if !l.hasCtl() { // the control channel may open a moment later
 			a.mu.Unlock()
 			return
 		}
@@ -566,7 +631,7 @@ func (a *App) onConnected(r *room, l *peerLink) {
 		return
 	}
 	// The control channel may open a moment after the connection itself.
-	if r.peer == nil || r.peer.ctl == nil {
+	if !l.hasCtl() {
 		a.mu.Unlock()
 		return
 	}
@@ -584,31 +649,34 @@ func (a *App) onConnected(r *room, l *peerLink) {
 	}
 	peer := r.peer
 	hello := CtlMsg{Type: "hello", Character: r.myChar, Ready: r.myReady}
-	start := ""
-	revive := ""
-	if r.isHost {
-		start = r.start
-		revive = reviveText(!r.noRevive)
-	}
+	words := r.settingsWords()
 	a.mu.Unlock()
 	hello.Name = a.settings.Get().PlayerName
-	go func() {
-		// give the ctl channel a moment to be open on both sides
-		for i := 0; i < 50; i++ {
-			if peer.ctlOpen() {
-				break
-			}
-			time.Sleep(100 * time.Millisecond)
-		}
-		peer.SendCtl(hello)
-		if start != "" {
-			peer.SendCtl(CtlMsg{Type: "startpoint", Text: start})
-		}
-		if revive != "" {
-			peer.SendCtl(CtlMsg{Type: "revive", Text: revive})
-		}
-	}()
+	go sendFirst(peer, append([]CtlMsg{hello}, words...))
 	a.republish()
+}
+
+// settingsWords (host): what the guest must know of the lobby's settings.
+func (r *room) settingsWords() []CtlMsg {
+	if !r.isHost {
+		return nil
+	}
+	words := []CtlMsg{{Type: "revive", Text: reviveText(!r.noRevive)}}
+	if r.start != "" {
+		words = append(words, CtlMsg{Type: "startpoint", Text: r.start})
+	}
+	return words
+}
+
+// sendFirst sends the first words over a new link, once its control channel
+// is open.
+func sendFirst(peer *peerLink, words []CtlMsg) {
+	for i := 0; i < 50 && !peer.ctlOpen(); i++ {
+		time.Sleep(100 * time.Millisecond)
+	}
+	for _, m := range words {
+		peer.SendCtl(m)
+	}
 }
 
 func (a *App) onDisconnected(r *room, l *peerLink) {
@@ -623,13 +691,14 @@ func (a *App) onDisconnected(r *room, l *peerLink) {
 		return
 	}
 	a.mu.Unlock()
-	a.peerGone(r)
+	a.peerGone(r, l)
 }
 
 // peerGone: the partner left (or the lobby link broke before a game).
-func (a *App) peerGone(r *room) {
+// l: their link; a seat taken anew since then is left alone.
+func (a *App) peerGone(r *room, l *peerLink) {
 	a.mu.Lock()
-	if a.room != r {
+	if a.room != r || r.peer != l {
 		a.mu.Unlock()
 		return
 	}
@@ -650,7 +719,9 @@ func (a *App) peerGone(r *room) {
 			r.br.Tell("GONE") // the game stops waiting for the partner
 		}
 		r.peerReady, r.myReady = false, false
-		r.info.Players = 1
+		if !r.started { // (else the seat is free when our game ends)
+			r.info.Players = 1
+		}
 		if name != "" {
 			a.status = M("status.peerLeft", "name", name)
 		}
@@ -661,9 +732,9 @@ func (a *App) peerGone(r *room) {
 	wasJoining := a.mode == "joining"
 	a.mu.Unlock()
 	if wasJoining {
-		a.failJoin(M("err.directFailed"))
+		a.failJoin(r, M("err.directFailed"))
 	} else {
-		a.failJoin(M("err.connectionLost"))
+		a.failJoin(r, M("err.connectionLost"))
 	}
 }
 
@@ -675,8 +746,9 @@ func (a *App) onCtl(r *room, m CtlMsg) {
 	}
 	switch m.Type {
 	case "hello":
-		if n := cleanName(m.Name, 20); n != "" {
-			r.peerName = n
+		// (once: nobody changes into someone else in the middle of a chat)
+		if n := cleanName(m.Name, 20); n != "" && !r.named {
+			r.peerName, r.named = n, true
 		}
 		if validCharacter(m.Character) {
 			r.peerChar = m.Character
@@ -688,21 +760,35 @@ func (a *App) onCtl(r *room, m CtlMsg) {
 		}
 	case "ready":
 		r.peerReady = m.Ready
+	case "session": // the host's game is being started; ours follows at "start"
+		if !r.isHost && r.myReady && !r.inGame && !r.launching && validToken(m.Text) {
+			r.token, r.started, r.hostAlone, r.startedAt = m.Text, true, false, time.Now()
+			r.startDue = true
+			a.noteSession(r)
+		}
 	case "start":
+		r.startDue = false
 		// only follow the host if we pressed Ready ourselves
-		if !r.isHost && r.myReady && !r.inGame {
+		if !r.isHost && r.myReady && !r.inGame && !r.launching {
+			r.launching = true
 			r.hostAlone = false
 			if validToken(m.Text) {
 				r.token = m.Text
 				r.started = true
 				r.startedAt = time.Now()
-				saveRejoin(rejoinRecord{HostPK: r.hostPK, HostName: r.peerName, LobbyName: r.info.Name,
-					Token: r.token, Character: r.myChar, At: time.Now().Unix(), Since: r.startedAt.Unix()})
+				a.noteSession(r)
 			}
+			r.rejoin = false
 			go a.launchGame(r)
+		} else if !r.isHost && !r.myReady && !r.inGame && !r.launching && r.peer != nil && validToken(m.Text) {
+			// we took our Ready back while the host's game was starting: it
+			// waits as for a game that closed, and we can still go in
+			r.token, r.started, r.hostAlone, r.startedAt = m.Text, true, false, time.Now()
+			go r.peer.SendCtl(CtlMsg{Type: "gameGone"})
 		}
 	case "rejoinReq": // the partner's game is gone, they want back in
 		if r.isHost && r.started && !r.alone && r.br != nil && r.peer != nil {
+			r.gameGone = false
 			peer, mp := r.peer, r.br.LastMap()
 			go peer.SendCtl(CtlMsg{Type: "rejoinOk", Text: mp})
 		} else if r.isHost && r.peer != nil {
@@ -712,9 +798,11 @@ func (a *App) onCtl(r *room, m CtlMsg) {
 	case "rejoinOk":
 		// the host's map may be unknown yet (its launcher started anew and
 		// no state came since): the saved game brings its own map then
-		if !r.isHost && r.started && !r.inGame && (m.Text == "" || mapNameRe.MatchString(m.Text)) {
+		if !r.isHost && r.started && r.askedBack && !r.inGame && !r.launching && (m.Text == "" || mapNameRe.MatchString(m.Text)) {
 			r.rejoinMap = m.Text
 			r.rejoin = true
+			r.askedBack = false
+			r.launching = true
 			go a.launchGame(r)
 		}
 	case "alone": // the host plays on alone: no way back into this game
@@ -730,7 +818,9 @@ func (a *App) onCtl(r *room, m CtlMsg) {
 			}
 		}
 	case "gameGone": // the joiner's game closed: pause ours until they are back
-		if r.isHost && r.br != nil {
+		// (once for each game of theirs)
+		if r.isHost && r.started && !r.alone && !r.gameGone && r.br != nil {
+			r.gameGone = true
 			r.br.Tell("AWAY")
 		}
 	case "gameEnded": // the host's game ended
@@ -740,10 +830,14 @@ func (a *App) onCtl(r *room, m CtlMsg) {
 			if r.br != nil {
 				r.br.Tell("GONE")
 			}
+			a.unready(r) // (also while our game still runs: the host cannot start the next one yet)
 		}
 	case "startpoint":
 		if !r.isHost && validStartSyntax(m.Text) {
 			if r.start != m.Text {
+				if r.myReady && !r.inGame {
+					a.status = M("status.startChanged", "name", r.peerName)
+				}
 				r.myReady = false // the host waits for us to confirm again
 			}
 			r.start = m.Text
@@ -758,13 +852,14 @@ func (a *App) onCtl(r *room, m CtlMsg) {
 		}
 	case "kick":
 		if !r.isHost {
-			go a.failJoin(M("err.rejected.kicked"))
+			go a.failJoin(r, M("err.rejected.kicked"))
 		}
 	case "leave":
 		if !r.isHost {
+			r.started = false
 			clearRejoin()
 		}
-		go a.peerGone(r)
+		go a.peerGone(r, r.peer)
 	}
 }
 
@@ -806,12 +901,18 @@ func (a *App) SetReady(ready bool) error {
 		a.mu.Unlock()
 		return nil
 	}
+	if ready {
+		if err := modNotReady(a.settings.Get().GamePath); err != nil {
+			a.mu.Unlock()
+			return err
+		}
+	}
 	if ready && !r.isHost {
 		start := r.start
 		if start == "" {
 			start = "new"
 		}
-		if _, _, _, p := roomStart(a.settings.Get().GamePath, start, r.peerPK); p != nil {
+		if _, p := roomStart(a.settings.Get().GamePath, start, r.peerPK); p != nil {
 			a.mu.Unlock()
 			return UIError{p}
 		}
@@ -854,6 +955,37 @@ func (a *App) SetStartPoint(id string) error {
 		peer.SendCtl(CtlMsg{Type: "startpoint", Text: id})
 	}
 	return nil
+}
+
+// goOnFromSave: the host's game is over (or crashed). The next one starts from
+// the last save both made in it, unless the host picks something else.
+func (a *App) goOnFromSave(r *room) {
+	a.mu.Lock()
+	pk, since, before := r.peerPK, r.startedAt.Unix(), r.start
+	a.mu.Unlock()
+	// one made just before the end is still being copied
+	for i := 0; i < 200 && a.keeping.Load() > 0; i++ {
+		time.Sleep(50 * time.Millisecond)
+	}
+	a.mu.Lock()
+	over := a.room != r || r.inGame || r.launching || r.start != before
+	a.mu.Unlock()
+	if over {
+		return
+	}
+	for _, c := range sharedSaves() {
+		if c.PartnerPK != pk || c.At < since {
+			continue
+		}
+		if a.SetStartPoint(saveStartID(c)) == nil {
+			a.mu.Lock()
+			if a.room == r {
+				a.status = M("status.goOnSave")
+			}
+			a.mu.Unlock()
+		}
+		return
+	}
 }
 
 func reviveText(allow bool) string {
@@ -929,7 +1061,7 @@ func (a *App) Kick() error {
 	a.mu.Unlock()
 	peer.SendCtl(CtlMsg{Type: "kick"})
 	time.Sleep(150 * time.Millisecond)
-	a.peerGone(r)
+	a.peerGone(r, peer)
 	a.mu.Lock()
 	if a.room == r {
 		a.status = M("status.kicked", "name", name)
@@ -961,47 +1093,73 @@ func (a *App) Start() error {
 		a.mu.Unlock()
 		return E("err.notAllReady")
 	}
+	if r.inGame || r.launching || a.game.Running() {
+		a.mu.Unlock()
+		return E("err.gameAlreadyRunning")
+	}
+	r.launching = true
 	r.token = newToken()
-	r.started = true
-	r.alone, r.lost = false, false
-	token := r.token
+	r.started, r.startedAt = true, time.Now()
+	r.alone, r.lost, r.gameGone = false, false, false
+	token, peer := r.token, r.peer
 	a.mu.Unlock()
+	// (first: should the link break while our game starts, they can come back)
+	peer.SendCtl(CtlMsg{Type: "session", Text: token})
 	if err := a.launchGame(r); err != nil {
 		a.mu.Lock()
 		r.started, r.token = false, ""
+		peer = r.peer
 		a.mu.Unlock()
+		peer.SendCtl(CtlMsg{Type: "gameEnded"})
 		return err
 	}
-	r.peer.SendCtl(CtlMsg{Type: "start", Text: token})
+	a.mu.Lock()
+	peer = r.peer // (gone meanwhile?)
+	a.mu.Unlock()
+	peer.SendCtl(CtlMsg{Type: "start", Text: token})
 	return nil
 }
 
+// unready (joiner): the next game needs our Ready again; the host cannot
+// start one on our computer without it. Call with a.mu held.
+func (a *App) unready(r *room) {
+	if !r.myReady {
+		return
+	}
+	r.myReady = false
+	if peer := r.peer; peer != nil {
+		go peer.SendCtl(CtlMsg{Type: "ready", Ready: false})
+	}
+}
+
 func (a *App) launchGame(r *room) error {
+	defer func() {
+		a.mu.Lock()
+		r.launching = false
+		a.mu.Unlock()
+	}()
 	s := a.settings.Get()
-	if mods.Busy() {
-		err := E("err.modBuilding")
+	err := gameNotReady(s.GamePath)
+	if err == nil {
+		err = modNotReady(s.GamePath)
+	}
+	if err != nil {
 		a.mu.Lock()
 		a.setErr(asMsg(err))
 		a.mu.Unlock()
 		return err
 	}
-	if err := gameNotReady(s.GamePath); err != nil {
-		a.mu.Lock()
-		a.setErr(asMsg(err))
-		a.mu.Unlock()
-		return err
-	}
-	var err error
 	a.mu.Lock()
 	ini := coopIni{PlayerName: s.PlayerName, Character: r.myChar, PeerCharacter: r.peerChar, PeerName: r.peerName, WasHost: r.isHost, Lang: s.Language, NoRevive: r.noRevive,
 		FollowMaps: followMaps(s.GamePath)}
 	var startProblem *Msg
-	ini.Map, ini.StartGState, ini.StartSpells, startProblem = roomStart(s.GamePath, r.start, r.peerPK)
+	ini.gameStart, startProblem = roomStart(s.GamePath, r.start, r.peerPK)
 	fromShared := startProblem == nil && strings.HasPrefix(r.start, "save:")
 	if r.rejoin {
 		// back into a running game: on the host's map, from our last shared
-		// save (the mod loads it); the host's progress comes with the map
-		ini.Map, ini.StartGState, ini.StartSpells, startProblem = defaultMap, "", "", nil
+		// save (the mod loads it); the host's progress comes from its game
+		ini.gameStart, startProblem = gameStart{Map: defaultMap}, nil
+		ini.Rejoin = true
 		fromShared = false
 		if r.rejoinMap != "" {
 			if _, e := os.Stat(filepath.Join(s.GamePath, "Maps", r.rejoinMap+".unr")); e == nil {
@@ -1009,11 +1167,12 @@ func (a *App) launchGame(r *room) error {
 			}
 		}
 		if rejoinSaveExists(r.startedAt) {
-			ini.StartGState = "LOADSAVE"
+			ini.GState = "LOADSAVE"
+			ini.Map = loadingMap(s.GamePath, ini.Map)
 		}
 	}
 	br := r.br
-	peer := r.peer
+	start, partner := r.start, r.peerPK
 	a.mu.Unlock()
 	player := "P2"
 	if r.isHost {
@@ -1021,7 +1180,7 @@ func (a *App) launchGame(r *room) error {
 	}
 	if startProblem == nil && fromShared {
 		// our own copy of the last shared save into our save slot
-		if e := restoreSharedSave(player); e != nil {
+		if e := restoreSharedSave(start, partner, player); e != nil {
 			log.Println("shared save: restore failed:", e)
 			startProblem = M("err.saveMismatch")
 		}
@@ -1054,37 +1213,64 @@ func (a *App) launchGame(r *room) error {
 				a.mu.Unlock()
 			}
 		}
-		if err == nil && br != nil {
-			// not after the host chose to play on alone (it may have come in
-			// while this game was being prepared)
-			a.mu.Lock()
-			ended := a.room != r || r.alone || r.hostAlone
-			a.mu.Unlock()
-			if !ended {
-				br.SetLink(peer)
-			}
-		}
 	}
 	if err == nil {
+		a.mu.Lock()
+		if a.room != r { // we left while the game was being prepared
+			a.mu.Unlock()
+			if br != nil {
+				br.Close()
+			}
+			return nil
+		}
+		switch {
+		case r.alone || r.hostAlone || (!r.isHost && !r.started):
+			// not after the host chose to play on alone or its game ended (it
+			// may have come in while this game was being prepared)
+			br.Tell("GONE")
+		case r.peer != nil:
+			br.SetLink(r.peer)
+		case !r.lost:
+			br.Tell("GONE") // they left meanwhile
+		}
+		// (first: the game may be gone again before Start returns)
+		r.inGame = true
+		a.status = M("status.gameRunning")
+		a.mu.Unlock()
 		err = a.game.Start(s.GamePath, player, ini, func() {
 			a.mu.Lock()
 			r.inGame = false
 			var peer *peerLink
 			var br *gameBridge
+			var pending *peerLink
 			guestGone := false
 			if a.room == r {
 				a.status = M("status.gameEnded")
 				if r.isHost && r.started {
 					// the host's game is the session: it ends with it
+					if r.token != "" {
+						r.endedToken = r.token
+					}
 					r.started, r.token, r.lost, r.alone = false, "", false, false
+					r.peerReady = false // (they press Ready again, see "gameEnded")
 					peer, br = r.peer, r.br
 					r.br = nil
+					pending, r.pending = r.pending, nil
+					if peer == nil {
+						r.info.Players = 1
+					}
 				} else if !r.isHost && r.started {
 					// our game is gone: the host's game pauses at once
 					peer, guestGone = r.peer, true
 				}
+				if !r.isHost {
+					a.unready(r)
+				}
 			}
 			a.mu.Unlock()
+			if pending != nil {
+				pending.Close()
+			}
 			if peer != nil {
 				if guestGone {
 					peer.SendCtl(CtlMsg{Type: "gameGone"})
@@ -1094,12 +1280,18 @@ func (a *App) launchGame(r *room) error {
 			}
 			if br != nil {
 				br.Close()
+				a.goOnFromSave(r)
 			}
 		})
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if err == nil && a.room != r {
+		a.game.Stop() // we left while it was starting
+		return nil
+	}
 	if err != nil {
+		r.inGame = false
 		if ue, ok := err.(UIError); ok {
 			a.setErr(ue.Msg)
 		} else {
@@ -1107,19 +1299,17 @@ func (a *App) launchGame(r *room) error {
 		}
 		return err
 	}
-	r.inGame = true
 	r.rejoin = false
-	a.status = M("status.gameRunning")
 	return nil
 }
 
 // StartSolo launches the normal single-player game (no co-op session).
 func (a *App) StartSolo(start string) error {
 	s := a.settings.Get()
-	if mods.Busy() {
-		return E("err.modBuilding")
-	}
 	if err := gameNotReady(s.GamePath); err != nil {
+		return err
+	}
+	if err := modNotReady(s.GamePath); err != nil {
 		return err
 	}
 	a.mu.Lock()
@@ -1142,7 +1332,7 @@ func (a *App) StartSolo(start string) error {
 	}
 	ini := coopIni{Host: "0.0.0.0", Port: hostGamePort, PlayerName: s.PlayerName, Character: s.Character, Solo: true, Lang: s.Language}
 	var ok bool
-	ini.Map, ini.StartGState, ini.StartSpells, ok = resolveStart(s.GamePath, start)
+	ini.gameStart, ok = resolveStart(s.GamePath, start)
 	if !ok {
 		return E("err.badStartPoint")
 	}
@@ -1173,24 +1363,25 @@ func (a *App) Leave() {
 	if a.joinTimer != nil {
 		a.joinTimer.Stop()
 	}
-	a.mu.Unlock()
 	if r == nil {
+		a.mu.Unlock()
 		return
 	}
-	if !r.isHost && r.started {
+	peer, started, lost, token, info := r.peer, r.started, r.lost, r.token, r.info
+	a.mu.Unlock()
+	if !r.isHost && started {
 		// leaving for good: the host need not wait for us
 		clearRejoin()
-		if r.lost && validToken(r.token) {
-			_ = a.nc.SendSignal(r.hostPK, Signal{Type: "resume-bye", Token: r.token})
+		if lost && validToken(token) {
+			_ = a.nc.SendSignal(r.hostPK, Signal{Type: "resume-bye", Token: token})
 		}
 	}
-	if r.peer != nil {
-		r.peer.SendCtl(CtlMsg{Type: "leave"})
+	if peer != nil {
+		peer.SendCtl(CtlMsg{Type: "leave"})
 		time.Sleep(150 * time.Millisecond)
 	}
-	closeRoom(r)
+	a.closeRoom(r)
 	if r.isHost {
-		info := r.info
 		info.Closed = true
 		go func() { _ = a.nc.PublishLobby(info) }()
 	}
@@ -1216,6 +1407,8 @@ type UIState struct {
 	Starts      []StartOption `json:"starts"`           // start points for solo
 	Rejoin      string        `json:"rejoin,omitempty"` // host of a session that waits for us
 	Update      UpdateState   `json:"update"`
+
+	Places map[string]string `json:"places"` // map file -> its name in our language
 }
 
 type UIRoom struct {
@@ -1237,6 +1430,7 @@ type UIRoom struct {
 	Started      bool          `json:"started"`                // a game of this session runs
 	Lost         bool          `json:"lost"`                   // the link broke during the game
 	Alone        bool          `json:"alone"`                  // host plays on alone
+	HostEnded    bool          `json:"hostEnded"`              // joiner: the host's game is over, ours still runs
 	Relaunch     bool          `json:"relaunch"`               // joiner: our game is gone, can start it again
 	PeerName     string        `json:"peerName"`
 }
@@ -1252,7 +1446,7 @@ func (a *App) State() UIState {
 		Settings: s, GameFound: isGameRoot(s.GamePath), Extended: detectExtended(s.GamePath), Mode: a.mode,
 		Status: a.status, Error: a.errMsg, Lobbies: a.lobbies,
 		Refreshing: a.refreshing, Characters: characters, GameRunning: a.game.Running(),
-		Version: version, Starts: startOptions(s.GamePath), Update: updates.State(),
+		Version: version, Starts: startOptions(s.GamePath), Update: updates.State(), Places: placeNames(s.Language),
 	}
 	if !a.lastScan.IsZero() {
 		st.LastScan = a.lastScan.Unix()
@@ -1271,11 +1465,12 @@ func (a *App) State() UIState {
 			MyChar: r.myChar, MyReady: r.myReady, AllReady: r.connected && r.myReady && r.peerReady,
 			Chat: append([]ChatLine{}, r.chat...), Start: r.start, Revive: !r.noRevive,
 			Started: r.started, Lost: r.lost, Alone: r.alone,
-			Relaunch: !r.isHost && r.started && !r.inGame && r.connected && !r.lost, PeerName: r.peerName}
+			HostEnded: !r.isHost && r.inGame && !r.started,
+			Relaunch:  !r.isHost && r.started && !r.startDue && !r.inGame && r.connected && !r.lost, PeerName: r.peerName}
 		if ur.Start == "" {
 			ur.Start = "new"
 		}
-		_, _, _, ur.StartProblem = roomStart(s.GamePath, ur.Start, r.peerPK)
+		_, ur.StartProblem = roomStart(s.GamePath, ur.Start, r.peerPK)
 		ur.StartOK = ur.StartProblem == nil
 		if r.isHost {
 			ur.Starts = lobbyStartOptions(s.GamePath)

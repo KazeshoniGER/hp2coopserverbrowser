@@ -2,6 +2,7 @@ package main
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
@@ -30,6 +31,7 @@ import (
 const (
 	waitForRejoin   = 30 * time.Minute // the host waits this long at most
 	reconnectFor    = 2 * time.Minute  // the joiner tries this long by itself
+	answerTime      = 12 * time.Second // an answered connection may take so long to come up
 	reconnectEvery  = 8 * time.Second
 	lostGrace       = 5 * time.Second // a link may recover by itself
 	probeEvery      = 20 * time.Second
@@ -92,6 +94,23 @@ func loadRejoin() (rejoinRecord, bool) {
 	return r, true
 }
 
+// noteSession (joiner): the session we are in still runs. The way back stays
+// open for waitForRejoin after the last note. Call with a.mu held.
+func (a *App) noteSession(r *room) {
+	if r.isHost || !r.started || !r.connected || r.hostAlone || !validToken(r.token) {
+		return
+	}
+	saveRejoin(rejoinRecord{HostPK: r.hostPK, HostName: r.peerName, LobbyName: r.info.Name,
+		Token: r.token, Character: r.myChar, At: time.Now().Unix(), Since: r.startedAt.Unix()})
+}
+
+// offerTag names an offer in its answer: one to an earlier offer of ours does
+// not fit the connection we build now.
+func offerTag(sdp string) string {
+	sum := sha256.Sum256([]byte(sdp))
+	return hex.EncodeToString(sum[:8])
+}
+
 func clearRejoin() { _ = os.Remove(rejoinPath()) }
 
 // ---------- link trouble during a game ----------
@@ -121,6 +140,7 @@ func (a *App) linkTrouble(r *room, l *peerLink) {
 		}
 		host := r.isHost
 		name := r.peerName
+		since := r.lostAt
 		if host {
 			a.status = M("status.peerLostWaiting", "name", name)
 		} else {
@@ -130,22 +150,23 @@ func (a *App) linkTrouble(r *room, l *peerLink) {
 		go l.Close()
 		log.Println("link lost during the game; host:", host)
 		if host {
-			go a.waitTimeout(r)
+			go a.waitTimeout(r, since)
 		} else {
 			go a.reconnect(r, reconnectFor)
 		}
 	})
 }
 
-// waitTimeout ends the host's wait after waitForRejoin.
-func (a *App) waitTimeout(r *room) {
+// waitTimeout ends the host's wait after waitForRejoin; since: the loss it
+// belongs to (a later one has its own).
+func (a *App) waitTimeout(r *room, since time.Time) {
 	select {
 	case <-a.ctx.Done():
 		return
 	case <-time.After(waitForRejoin):
 	}
 	a.mu.Lock()
-	still := a.room == r && r.lost && !r.alone
+	still := a.room == r && r.lost && !r.alone && r.lostAt.Equal(since)
 	a.mu.Unlock()
 	if still {
 		log.Println("rejoin: waited long enough, playing on alone")
@@ -166,7 +187,7 @@ func (a *App) PlayAlone() error {
 		return nil
 	}
 	r.alone = true
-	r.token = ""
+	r.token, r.endedToken = "", r.token
 	wasLost := r.lost
 	r.lost = false
 	br, peer, pending := r.br, r.peer, r.pending
@@ -214,12 +235,27 @@ func (a *App) onLocalGame(r *room, cmd string) {
 func (a *App) reconnect(r *room, until time.Duration) {
 	end := time.Now().Add(until)
 	extra := a.settings.Get().ExtraICE
+	a.mu.Lock()
+	r.tries++
+	mine := r.tries
+	a.mu.Unlock()
 	for attempt := 1; ; attempt++ {
 		a.mu.Lock()
-		active := a.room == r && r.lost
+		active := a.room == r && r.lost && r.tries == mine
+		// the host has just answered: this connection gets its time
+		hold := active && r.answered && time.Since(r.answeredAt) < answerTime
 		a.mu.Unlock()
 		if !active {
 			return
+		}
+		if hold {
+			select {
+			case <-a.ctx.Done():
+				return
+			case <-time.After(time.Second):
+			}
+			attempt--
+			continue
 		}
 		if time.Now().After(end) {
 			a.giveUpRejoin(r, M("err.rejoinFailed"))
@@ -231,21 +267,21 @@ func (a *App) reconnect(r *room, until time.Duration) {
 		} else {
 			a.setupLinkHandlers(r, link)
 			a.mu.Lock()
-			if a.room != r || !r.lost {
+			if a.room != r || !r.lost || r.tries != mine {
 				a.mu.Unlock()
 				link.Close()
 				return
 			}
 			old := r.pending
 			r.pending, r.pendingOffer, r.answered = link, offer, false
-			token := r.token
+			token, char := r.token, r.myChar
 			a.mu.Unlock()
 			if old != nil {
 				go old.Close()
 			}
 			log.Println("rejoin: asking the host, attempt", attempt)
 			_ = a.nc.SendSignal(r.hostPK, Signal{Type: "resume", Token: token, SDP: offer,
-				Name: a.settings.Get().PlayerName, Character: r.myChar})
+				Name: a.settings.Get().PlayerName, Character: char})
 		}
 		select {
 		case <-a.ctx.Done():
@@ -267,7 +303,7 @@ func (a *App) giveUpRejoin(r *room, msg *Msg) {
 	if br != nil {
 		br.Tell("GONE")
 	}
-	a.failJoin(msg)
+	a.failJoin(r, msg)
 }
 
 // onResumed: a new link of a started game is up.
@@ -281,7 +317,7 @@ func (a *App) onResumed(r *room, l *peerLink) {
 		}
 		return
 	}
-	r.lost = false
+	r.lost, r.gameGone = false, false
 	r.connected = true
 	r.peer = l
 	r.pending = nil
@@ -291,16 +327,21 @@ func (a *App) onResumed(r *room, l *peerLink) {
 	if r.br != nil {
 		r.br.SetLink(l)
 	}
-	launch := !r.isHost && r.rejoin && !r.inGame
-	r.rejoin = false
+	// ("rejoin" stays: the game starts from the last shared save, see launchGame)
+	launch := !r.isHost && r.rejoin && !r.inGame && !r.launching
+	if launch {
+		r.launching = true
+	} else if !r.launching {
+		r.rejoin = false
+	}
 	a.mode = "lobby"
 	a.status = M("status.reconnected", "name", r.peerName)
-	if !r.isHost {
-		saveRejoin(rejoinRecord{HostPK: r.hostPK, HostName: r.peerName, LobbyName: r.info.Name,
-			Token: r.token, Character: r.myChar, At: time.Now().Unix(), Since: r.startedAt.Unix()})
-	}
+	a.noteSession(r)
+	r.startDue = false
+	words := r.settingsWords()
 	a.mu.Unlock()
 	log.Println("rejoin: connected again")
+	go sendFirst(l, words) // (their launcher may have been started anew)
 	if launch {
 		go a.launchGame(r)
 	}
@@ -315,25 +356,26 @@ func (a *App) handleResume(from string, sig Signal) {
 	}
 	a.mu.Lock()
 	r := a.room
-	if r == nil || !r.isHost || r.peerPK != from || !tokenMatch(r.token, sig.Token) {
+	ended := r != nil && tokenMatch(r.endedToken, sig.Token)
+	if r == nil || !r.isHost || r.peerPK != from || (!tokenMatch(r.token, sig.Token) && !ended) {
 		a.mu.Unlock()
 		return // not our partner: no answer at all
 	}
-	if !a.joinLimit.allow() {
+	if !a.backLimit.allow() {
 		a.mu.Unlock()
 		return
 	}
-	if !r.started || r.alone || r.br == nil {
+	if ended || !r.started || r.alone || r.br == nil {
 		a.mu.Unlock()
-		_ = a.nc.SendSignal(from, Signal{Type: "resume-no"})
+		_ = a.nc.SendSignal(from, Signal{Type: "resume-no", Re: offerTag(sig.SDP)})
 		return
 	}
 	if r.pending != nil && sig.SDP == r.offer && r.answer != "" {
 		// the same request again: the answer got lost
-		answer, m := r.answer, r.br.LastMap()
+		answer, m, char, noRevive := r.answer, r.br.LastMap(), r.myChar, r.noRevive
 		a.mu.Unlock()
 		_ = a.nc.SendSignal(from, Signal{Type: "resume-ok", SDP: answer, Map: m, Name: a.settings.Get().PlayerName,
-			Character: r.myChar, NoRevive: r.noRevive})
+			Character: char, NoRevive: noRevive, Re: offerTag(sig.SDP)})
 		return
 	}
 	// The partner is back before we noticed the old link was gone (their
@@ -347,6 +389,7 @@ func (a *App) handleResume(from string, sig Signal) {
 		}
 		r.peer = nil
 		r.br.SetLink(nil)
+		go a.waitTimeout(r, r.lostAt)
 	}
 	old := r.pending
 	r.pending = nil
@@ -375,23 +418,24 @@ func (a *App) handleResume(from string, sig Signal) {
 	if validCharacter(sig.Character) {
 		r.peerChar = sig.Character
 	}
-	m := r.br.LastMap()
+	m, char, noRevive := r.br.LastMap(), r.myChar, r.noRevive
 	a.status = M("status.peerRejoining", "name", r.peerName)
 	a.mu.Unlock()
 	log.Println("rejoin: partner is coming back")
 	_ = a.nc.SendSignal(from, Signal{Type: "resume-ok", SDP: answer, Map: m, Name: a.settings.Get().PlayerName,
-		Character: r.myChar, NoRevive: r.noRevive})
+		Character: char, NoRevive: noRevive, Re: offerTag(sig.SDP)})
 }
 
 // onResumeAnswer (joiner): the host's answer to a resume request.
 func (a *App) onResumeAnswer(from string, sig Signal) {
 	a.mu.Lock()
 	r := a.room
-	if r == nil || r.isHost || r.hostPK != from || !r.lost || r.pending == nil || r.answered {
+	if r == nil || r.isHost || r.hostPK != from || !r.lost || r.pending == nil || r.answered ||
+		sig.Re != offerTag(r.pendingOffer) {
 		a.mu.Unlock()
 		return
 	}
-	r.answered = true
+	r.answered, r.answeredAt = true, time.Now()
 	if sig.Type == "resume-no" {
 		a.mu.Unlock()
 		clearRejoin()
@@ -419,12 +463,14 @@ func (a *App) onResumeAnswer(from string, sig Signal) {
 func (a *App) handleProbe(from string, sig Signal) {
 	a.mu.Lock()
 	r := a.room
-	if r == nil || !r.isHost || r.peerPK != from || !tokenMatch(r.token, sig.Token) || !a.joinLimit.allow() {
+	ended := r != nil && tokenMatch(r.endedToken, sig.Token)
+	if r == nil || !r.isHost || r.peerPK != from || (!tokenMatch(r.token, sig.Token) && !ended) || !a.backLimit.allow() {
 		a.mu.Unlock()
 		return
 	}
 	state := "no"
-	if r.started && !r.alone && r.lost {
+	// (their launcher may be back before we notice that the link is gone)
+	if !ended && r.started && !r.alone {
 		state = "wait"
 	}
 	a.mu.Unlock()
@@ -466,6 +512,9 @@ func (a *App) probeLoop() {
 	for {
 		a.mu.Lock()
 		idle := a.mode == "idle"
+		if a.room != nil {
+			a.noteSession(a.room)
+		}
 		a.mu.Unlock()
 		if rec, ok := loadRejoin(); ok && idle {
 			_ = a.nc.SendSignal(rec.HostPK, Signal{Type: "probe", Token: rec.Token})
@@ -501,6 +550,7 @@ func (a *App) Rejoin() error {
 	}
 	a.room = r
 	a.mode = "joining"
+	a.joinNo++
 	a.errMsg = nil
 	a.rejoinSeen = time.Time{}
 	a.status = M("status.rejoining", "name", r.peerName)
@@ -521,6 +571,7 @@ func (a *App) RelaunchGame() error {
 		return E("err.rejoinRefused")
 	}
 	peer := r.peer
+	r.askedBack = true
 	a.status = M("status.rejoining", "name", r.peerName)
 	a.mu.Unlock()
 	peer.SendCtl(CtlMsg{Type: "rejoinReq"})

@@ -6,6 +6,9 @@
 // them in front of the second, or even in front of both (the trigger often
 // reaches through the bars). So such a door waits: its trigger is held back,
 // and it shuts when both are really through, or HOLD_TIME after the first.
+// Whatever else shuts a doorway for good (a cutscene, a dispatcher, a
+// counter, a trigger that does more than that) goes on as always; there the
+// door itself waits (CoopDoorWait) until both are on the same side.
 //
 // For the rest (nobody came after, doors we do not hold), when one has shut:
 // - who set it off while still in front of it (its trigger reaches through
@@ -17,17 +20,28 @@
 // never both at once. The partner can only name a door of this map that has
 // just shut here too and that we saw them go through; every door moves us
 // once at most, and all together once in MOVE_EVERY.
+//
+// No list of names: this goes for every door of every map that nobody can
+// open again, and for lifts that go only once (who missed it is brought).
 //================================================================================
 
 class CoopExtGates extends Object;
 
-const MAX_GATES = 96;
+const MAX_GATES = 256;
 const SCAN_EVERY = 0.1;
 const TRIGGER_AFTER = 0.3;    // shut this long: who stands in the trigger
 const PARTNER_AFTER = 1.2;    // ... then who is left outside (the partner's own move is seen by then)
 const TELL_EVERY = 1.0;
 const MOVE_EVERY = 15.0;
 const MAX_HELD = 32;
+const MAX_WAIT = 32;
+const STEP_UP = 26.0;         // one walks over what is lower
+const CLEAR = 200.0;          // nobody this near to a door that is measured
+const SIDE_WALL = 256.0;      // a doorway has walls this near on both sides
+const DOOR_FLOOR = 200.0;     // ... and a floor this near
+const DOOR_HALF = 160.0;      // through a doorway: this near to its middle
+const LATE_EVENT = 10.0;      // the partner's game shut it: our own event for that comes this late at most
+const LIFT_AWAY = 150.0;      // a lift this far from us has left without us
 const HOLD_TIME = 30.0;       // a door waits this long for the second player
 const THROUGH = 48.0;         // so far behind the shut door one is through
 const DOORWAY = 300.0;        // near it: who goes back is not through any more
@@ -50,15 +64,16 @@ var CoopExtUnstuck Unstuck;
 var LevelInfo ForLevel;
 
 var CoopExtTrail Mine, Theirs;
-var int Gate[96];             // number of the mover (CoopKeep.MoverAt)
-var byte KeyWas[96];
-var float ShutAt[96];         // 0: nothing to look at
-var byte bStood[96];          // we stood in its trigger as it began to move
-var vector StoodAt[96];       // ... the middle of that trigger
-var byte bTrigDone[96];       // looked at its triggers
-var byte bMoved[96];          // moved us once already
-var byte Side[96];            // the partner has gone through it: 1 no, 2 yes, 0 not told yet
-var float ToldAt[96];
+var int Gate[256];             // number of the mover (CoopKeep.MoverAt)
+var int LookFrom;             // Tick: each door gets its turn
+var byte KeyWas[256];
+var float ShutAt[256];         // 0: nothing to look at
+var byte bStood[256];          // we stood in its trigger as it began to move
+var vector StoodAt[256];       // ... the middle of that trigger
+var byte bTrigDone[256];       // looked at its triggers
+var byte bMoved[256];          // moved us once already
+var byte Side[256];            // the partner has gone through it: 1 no, 2 yes, 0 not told yet
+var float ToldAt[256];
 var int NumGates;
 var float ScanAt;
 var float MovedAt;
@@ -73,6 +88,19 @@ var float HereAt;             // the partner was here last
 var bool bHolding;            // looked for them on this level
 var string MsgLocked;
 
+var vector Spot[18], SpotDir[18]; // FindSpots' answer
+var int NumSpots;
+var int TryNext;
+var float TryAt;
+var byte bTryWait[256];       // may this door wait? (looked at one by one)
+var int WaitGate[32];         // doors that wait themselves, -1: free
+var int WaitKey[32];          // where it stands open
+var vector WaitAt[32], WaitDir[32];   // middle of the doorway, through it
+var byte bWaitMe[32], bWaitThem[32];
+var float WaitSince[32];      // somebody is through and it wants to shut
+var float WaitLook[32];
+var float LateUntil[32];      // shut by the partner's game: until then our event is swallowed
+
 function Init(CoopManager m, CoopExtWorld w, CoopExtUnstuck u)
 {
     Mgr = m;
@@ -86,23 +114,30 @@ function Init(CoopManager m, CoopExtWorld w, CoopExtUnstuck u)
 
 function LevelReset()
 {
+    local int i;
+
     ForLevel = None;
     NumGates = 0;
     NumHeld = 0;
+    for (i = 0; i < MAX_WAIT; i++)
+        WaitGate[i] = -1;
     bHolding = false;
     ScanAt = 0;
     MovedAt = -100;
+    TryAt = 0;
     HereAt = -100;
     Mine.Clear();
     Theirs.Clear();
 }
 
-// The movers of this level that shut once and stay.
+// The movers of this level that something sets off (which of them stay shut
+// for good is looked at when they move).
 function Build()
 {
     local int i;
     local Mover m;
     local Trigger t;
+    local CoopDoorWait w;
 
     LevelReset();
     ForLevel = Mgr.Level;
@@ -110,10 +145,15 @@ function Build()
     foreach Mgr.AllActors(class'Trigger', t)
         if (t.Group == HELD_MARK)
             Release(t);
+    foreach Mgr.AllActors(class'CoopDoorWait', w)
+    {
+        WakeDoor(w.Tag, w.bFired);
+        w.Destroy();
+    }
     for (i = 0; i < World.NumMovers && NumGates < MAX_GATES; i++)
     {
         m = Kept.MoverAt(i);
-        if (m == None || !MovesOnce(m) || Known(m))
+        if (m == None || !SetOff(m) || Known(m))
             continue;
         Gate[NumGates] = i;
         KeyWas[NumGates] = m.KeyNum;
@@ -122,9 +162,10 @@ function Build()
         bTrigDone[NumGates] = 0;
         bStood[NumGates] = 0;
         bMoved[NumGates] = 0;
+        bTryWait[NumGates] = 1;
         NumGates++;
     }
-    Mgr.LogMsg("gates: "$NumGates$" doors that move once");
+    Mgr.LogMsg("gates: "$NumGates$" doors and lifts");
 }
 
 // The leaves of one door count as one: the first of them stands for all.
@@ -148,55 +189,78 @@ function vector ShutPlace(Mover m)
     return m.BasePos + m.KeyPos[World.LastKey(m)];
 }
 
-// Set off once and it stays there: a mover that stops for good, or one that
-// toggles and is set off only by what works once. (Lifts and doors one can
-// use again are not meant.)
-function bool MovesOnce(Mover m)
+function bool IsLift(Mover m)
 {
-    if (m.IsA('GridMover') || m.Tag == '')
-        return false;
-    if (m.InitialState == 'TriggerOpenTimed')
-        return m.bTriggerOnceOnly;
-    return m.InitialState == 'TriggerToggle' && OnceOnly(m.Tag, 0);
+    return m.InitialState == 'ElevatorTriggerGradual' || m.InitialState == 'ElevatorTrigger';
 }
 
-// All that sends this event does so once (a dispatcher: what sets it off).
-function bool OnceOnly(name ev, int depth)
+// Doors and lifts that an event moves (not crates, not what one opens by
+// walking into it, not what moves all the time).
+function bool SetOff(Mover m)
+{
+    if (m.IsA('GridMover') || m.Tag == '' || m.NumKeys < 2)
+        return false;
+    return IsLift(m) || m.InitialState == 'TriggerToggle' || m.InitialState == 'TriggerOpenTimed'
+        || m.InitialState == 'TriggerControl' || m.InitialState == 'TriggerPound';
+}
+
+// It stays where it is or goes next: it moves only once, or no player can
+// set it off again.
+function bool ForGood(Mover m)
+{
+    return (m.InitialState == 'TriggerOpenTimed' && m.bTriggerOnceOnly) || !Usable(m.Tag, 0);
+}
+
+// Something a player can use again and again sends this event, also through
+// a dispatcher. What works once (a trigger, an enemy, a rope, a counter) and
+// cutscenes are not meant: a player shut out cannot rely on them.
+function bool Usable(name ev, int depth)
 {
     local Actor a;
-    local bool bAny, bSends;
+    local bool bSends;
     local int k;
 
-    if (ev == '' || depth > 3)
+    if (ev == '')
         return false;
+    if (depth > 3)
+        return true;
     foreach Mgr.AllActors(class'Actor', a)
     {
-        bSends = a.Event == ev && Mover(a) == None;
+        bSends = a.Event == ev;
         if (Dispatcher(a) != None)
             for (k = 0; k < 8; k++)
                 bSends = bSends || Dispatcher(a).OutEvents[k] == ev;
+        else if (RoundRobin(a) != None && RoundRobin(a).bLoop)
+            for (k = 0; k < ArrayCount(RoundRobin(a).OutEvents); k++)
+                bSends = bSends || RoundRobin(a).OutEvents[k] == ev;
         if (!bSends)
             continue;
         if (Trigger(a) != None)
         {
-            if (!Trigger(a).bTriggerOnceOnly)
-                return false;
+            if (!Trigger(a).bTriggerOnceOnly && Trigger(a).bInitiallyActive && a.bCollideActors)
+                return true;
         }
-        else if (Dispatcher(a) != None)
+        else if (ElevatorTrigger(a) != None)
         {
-            if (!OnceOnly(a.Tag, depth + 1))
-                return false;
+            if (a.bCollideActors)
+                return true;
         }
-        else if (Counter(a) == None)
-            return false;
-        bAny = true;
+        else if (a.IsA('LumosTrigger'))
+            return true;
+        else if (Mover(a) != None && !SetOff(Mover(a)))
+        {
+            if (!Mover(a).bTriggerOnceOnly)
+                return true;
+        }
+        else if ((Mover(a) != None || Dispatcher(a) != None || RoundRobin(a) != None) && a.Tag != ev && Usable(a.Tag, depth + 1))
+            return true;
     }
-    return bAny;
+    return false;
 }
 
 function Tick(float dt)
 {
-    local int i;
+    local int i, k, first, looked;
     local Mover m;
     local float now;
 
@@ -211,8 +275,10 @@ function Tick(float dt)
     Mine.Walk(Mgr.Player.Location, Theirs, Mgr.RLoc, World.bPartnerHere);
     if (World.bPartnerHere)
         Theirs.Walk(Mgr.RLoc, Mine, Mgr.Player.Location, true);
-    for (i = 0; i < NumGates; i++)
+    first = LookFrom;
+    for (k = 0; k < NumGates; k++)
     {
+        i = (first + k) % NumGates;
         m = Kept.MoverAt(Gate[i]);
         if (m == None || m.bDeleteMe)
             continue;
@@ -226,7 +292,15 @@ function Tick(float dt)
             Stands(i, m);
         if (m.bInterpolating)
             continue;
+        // (ForGood looks through all actors: one door a look, however many move)
+        if (looked > 0)
+            continue;
+        looked++;
+        LookFrom = i + 1;
         KeyWas[i] = m.KeyNum;
+        bTryWait[i] = 1;
+        if (!ForGood(m))
+            continue;
         ShutAt[i] = now;
         ToldAt[i] = now + PARTNER_AFTER - TELL_EVERY;
         Side[i] = 0;
@@ -238,8 +312,22 @@ function Tick(float dt)
         HoldDoors();
     for (i = 0; i < NumHeld; i++)
         HeldTick(i, now);
+    for (i = 0; i < MAX_WAIT; i++)
+        if (WaitGate[i] >= 0)
+            WaitTick(i, now);
     if (!World.bPartnerHere)
         return;
+    // one door at each look, in turn
+    for (i = 0; i < NumGates && now >= TryAt; i++)
+    {
+        TryNext = (TryNext + 1) % NumGates;
+        if (bTryWait[TryNext] != 0)
+        {
+            bTryWait[TryNext] = 0;
+            TryWait(TryNext);
+            break;
+        }
+    }
     for (i = 0; i < NumGates; i++)
     {
         if (ShutAt[i] == 0)
@@ -305,8 +393,10 @@ function bool ShutsDoorway(Trigger t, out vector c, out vector d)
     c = vect(0,0,0);
     foreach Mgr.AllActors(class'Actor', a, t.Event)
     {
+        if (a.IsA('Sound_FX'))
+            continue;
         m = Mover(a);
-        if (m == None || !MovesOnce(m) || m.KeyNum != 0 || m.bInterpolating || m.NumKeys < 2)
+        if (m == None || !SetOff(m) || m.KeyNum != 0 || m.bInterpolating || !Stays(m))
             return false;
         c += ShutPlace(m);
         by = m.KeyPos[World.LastKey(m)] - m.KeyPos[0];
@@ -362,6 +452,11 @@ function bool ShutsDoorway(Trigger t, out vector c, out vector d)
 // one comes through (the engine names the level, too, where it hits a door).
 function bool Open(name door, vector c, vector d)
 {
+    return FreeOfWalls(c, d) && !InTheWay(door, c, d);
+}
+
+function bool FreeOfWalls(vector c, vector d)
+{
     local Actor o;
     local Mover m;
     local vector hit, n, a, b, wall;
@@ -379,12 +474,7 @@ function bool Open(name door, vector c, vector d)
         foreach Mgr.TraceActors(class'Mover', m, hit, n, b, a)
             if (VSize(hit - wall) < 8)
                 bWall = false;
-    if (bWall)
-        return false;
-    foreach Mgr.TraceActors(class'Mover', m, hit, n, b, a, HalfSize())
-        if (m.Tag == door)
-            return false;
-    return true;
+    return !bWall;
 }
 
 function HeldTick(int i, float now)
@@ -405,9 +495,9 @@ function HeldTick(int i, float now)
         return;
     }
     bComing = now - HereAt < GONE_AFTER;
-    bMeIn[i] = IsThrough(i, t, Mgr.Player.Location, bMeIn[i]);
+    bMeIn[i] = IsThrough(t, HeldAt[i], HeldDir[i], Mgr.Player.Location, bMeIn[i]);
     if (World.bPartnerHere)
-        bThemIn[i] = IsThrough(i, t, Mgr.RLoc, bThemIn[i]);
+        bThemIn[i] = IsThrough(t, HeldAt[i], HeldDir[i], Mgr.RLoc, bThemIn[i]);
     else if (!bComing)
         bThemIn[i] = 0;
     // a door may have several triggers, and each of us goes through another
@@ -452,13 +542,13 @@ function Release(Trigger t)
 }
 
 // Through: in the trigger and behind the doorway; not any more: back in it.
-function byte IsThrough(int i, Trigger t, vector v, byte bWas)
+function byte IsThrough(Trigger t, vector c, vector d, vector v, byte bWas)
 {
     local vector p;
     local float along;
 
-    p = v - HeldAt[i];
-    along = p dot HeldDir[i];
+    p = v - c;
+    along = p dot d;
     if (along >= THROUGH)
     {
         if (bWas != 0 || World.Inside(t, v, Mgr.Player.CollisionRadius, Mgr.Player.CollisionHeight))
@@ -469,6 +559,367 @@ function byte IsThrough(int i, Trigger t, vector v, byte bWas)
     if (VSize(p) < DOORWAY)
         return 0;
     return bWas;
+}
+
+// ---------------------------------------------------------------------------
+// Doors that wait themselves: whatever sets them off
+// ---------------------------------------------------------------------------
+
+// It does not come back by itself, and nobody can set it off again.
+function bool Stays(Mover m)
+{
+    if (m.InitialState == 'TriggerOpenTimed')
+        return m.bTriggerOnceOnly;
+    return m.InitialState == 'TriggerToggle' && ForGood(m);
+}
+
+// This door stands open now and its next move shuts a doorway for good: it
+// waits for both.
+function TryWait(int g)
+{
+    local Mover m, o;
+    local CoopDoorWait w;
+    local vector c, d, by;
+    local int k, n, slot;
+
+    m = Kept.MoverAt(Gate[g]);
+    if (m == None || m.bDeleteMe || m.bInterpolating || m.Group == HELD_MARK || !Stays(m))
+    {
+        return;
+    }
+    if (m.KeyNum != 0 && (m.KeyNum != World.LastKey(m) || m.InitialState == 'TriggerOpenTimed'))
+        return;
+    for (k = 0; k < NumHeld; k++)
+        if (Kept.Held[k] != None && Kept.Held[k].Event == m.Tag && Kept.Held[k].Group == HELD_MARK)
+            return;
+    slot = -1;
+    for (k = 0; k < MAX_WAIT; k++)
+        if (WaitGate[k] < 0)
+            slot = k;
+        else if (Kept.MoverAt(Gate[WaitGate[k]]) != None && Kept.MoverAt(Gate[WaitGate[k]]).Tag == m.Tag)
+            return;
+    if (slot < 0)
+        return;
+    foreach Mgr.AllActors(class'Mover', o, m.Tag)
+    {
+        if (o.KeyNum != m.KeyNum || o.bInterpolating || o.InitialState != m.InitialState)
+            return;
+        c += NextPlace(o);
+        n++;
+    }
+    c = c / n;
+    foreach Mgr.AllActors(class'Mover', o, m.Tag)
+        if (VSize(NextPlace(o) - c) > DOORWAY)
+            return;
+    foreach Mgr.AllActors(class'Mover', o, m.Tag)
+        if (!NobodyNear(o, o.Location, NextPlace(o)))
+        {
+            bTryWait[g] = 1;   // later
+            TryAt = Mgr.Level.TimeSeconds + 1;
+            return;
+        }
+    by = m.KeyPos[NextKey(m)] - m.KeyPos[m.KeyNum];
+    if (!WillShut(m, by, c, d))
+        return;
+    w = Mgr.Spawn(class'CoopDoorWait', , m.Tag);
+    if (w == None)
+        return;
+    foreach Mgr.AllActors(class'Mover', o, m.Tag)
+    {
+        o.Group = HELD_MARK;
+        o.GotoState('');
+    }
+    w.bToggle = m.InitialState == 'TriggerToggle';
+    Kept.Waits[slot] = w;
+    WaitGate[slot] = g;
+    WaitKey[slot] = m.KeyNum;
+    WaitAt[slot] = c;
+    WaitDir[slot] = d;
+    bWaitMe[slot] = 0;
+    bWaitThem[slot] = 0;
+    WaitSince[slot] = 0;
+    WaitLook[slot] = 0;
+    LateUntil[slot] = 0;
+    Mgr.LogMsg("gates: door "$m.Tag$" ("$m.Name$") waits for both");
+}
+
+function int NextKey(Mover m)
+{
+    if (m.KeyNum == 0)
+        return World.LastKey(m);
+    return 0;
+}
+
+// Where its next move takes it.
+function vector NextPlace(Mover m)
+{
+    return m.BasePos + m.KeyPos[NextKey(m)];
+}
+
+// Nobody is near these places (candles and chests are pawns, too) and
+// nothing stands on the door: it may be moved there and back in this frame.
+function bool NobodyNear(Mover m, vector here, vector there)
+{
+    local Pawn p;
+    local Actor a;
+
+    foreach Mgr.AllActors(class'Pawn', p)
+        if ((p.bIsPlayer || HChar(p) != None) && (VSize(p.Location - here) < CLEAR || VSize(p.Location - there) < CLEAR))
+            return false;
+    foreach Mgr.AllActors(class'Actor', a)
+        if (a.Base == m)
+            return false;
+    return true;
+}
+
+// Does the next move of this door shut a doorway? Measured: the ways that
+// are free now, then the door is put to its next place for this moment, and
+// one of them is blocked. (Not: what opens, a switch, a plate in the floor.)
+function bool WillShut(Mover m, vector by, out vector c, out vector d)
+{
+    local Mover o;
+    local int i;
+    local bool bShuts;
+
+    FindSpots(m.Tag, by, c);
+    if (NumSpots == 0)
+        return false;
+    foreach Mgr.AllActors(class'Mover', o, m.Tag)
+        PutAtKey(o, NextKey(o));
+    for (i = 0; i < NumSpots && !bShuts; i++)
+        if (InTheWay(m.Tag, Spot[i], SpotDir[i]))
+        {
+            bShuts = true;
+            c = Spot[i];
+            d = SpotDir[i];
+        }
+    foreach Mgr.AllActors(class'Mover', o, m.Tag)
+        PutAtKey(o, o.KeyNum);
+    return bShuts;
+}
+
+function PutAtKey(Mover m, int key)
+{
+    m.SetLocation(m.BasePos + m.KeyPos[key]);
+    m.SetRotation(m.BaseRot + m.KeyRot[key]);
+}
+
+// The doorways around c that are free now: walls on both sides, a floor.
+// (Lines meet movers, too, so this door must stand elsewhere.)
+function FindSpots(name door, vector by, vector c)
+{
+    local int a, i, z;
+    local vector side, p, d, feet, n;
+
+    NumSpots = 0;
+    for (a = 0; a < 2; a++)
+    {
+        side = vect(0,0,0);
+        if (Abs(by.Z) <= Abs(by.X) + Abs(by.Y))
+        {
+            // slides: along the doorway
+            if (a > 0)
+                return;
+            side.X = by.X;
+            side.Y = by.Y;
+            side = Normal(side);
+        }
+        else if (a == 0)
+            side.X = 1;
+        else
+            side.Y = 1;
+        d.X = -side.Y;
+        d.Y = side.X;
+        d.Z = 0;
+        for (i = 0; i < 3; i++)
+            for (z = 0; z < 3; z++)
+            {
+                p = c + side * (ASIDE * (i * (3 * i - 5) / 2));   // 0, -1, 1
+                p.Z += 48 * (z * (3 * z - 5) / 2);
+                if (InWall(p) || Mgr.Trace(feet, n, p - vect(0,0,1) * DOOR_FLOOR, p, false) == None)
+                    continue;
+                p.Z = feet.Z + HalfSize().Z + STEP_UP;
+                if (InWall(p) || Mgr.FastTrace(p + side * SIDE_WALL, p) || Mgr.FastTrace(p - side * SIDE_WALL, p)
+                    || InWall(p + d * LOOK_ACROSS) || InWall(p - d * LOOK_ACROSS) || !Open(door, p, d))
+                    continue;
+                Spot[NumSpots] = p;
+                SpotDir[NumSpots++] = d;
+            }
+    }
+}
+
+// (a line that starts in something solid is blocked at once)
+function bool InWall(vector v)
+{
+    return !Mgr.FastTrace(v + vect(0,0,4), v);
+}
+
+// The door is met by who walks through at c.
+function bool InTheWay(name door, vector c, vector d)
+{
+    local Mover m;
+    local vector hit, n;
+
+    foreach Mgr.TraceActors(class'Mover', m, hit, n, c - d * LOOK_ACROSS, c + d * LOOK_ACROSS, HalfSize())
+        if (m.Tag == door)
+            return true;
+    return false;
+}
+
+function WaitTick(int k, float now)
+{
+    local CoopDoorWait w;
+    local Mover m;
+    local Trigger t;
+    local bool bWait, bAny;
+
+    w = Kept.Waits[k];
+    m = Kept.MoverAt(Gate[WaitGate[k]]);
+    if (m == None || w == None)
+    {
+        WaitGate[k] = -1;
+        return;
+    }
+    if (LateUntil[k] != 0)
+    {
+        if (w.bFired || now > LateUntil[k])
+            EndWait(k, false);
+        return;
+    }
+    if (m.KeyNum != WaitKey[k] || m.bInterpolating)
+    {
+        // the partner's game shut it: our own event for that is done with
+        if (w.bFired)
+            EndWait(k, false);
+        else
+            LateUntil[k] = now + LATE_EVENT;
+        return;
+    }
+    if (!w.bFired)
+    {
+        WaitSince[k] = 0;
+        return;
+    }
+    if (now < WaitLook[k])
+        return;
+    WaitLook[k] = now + 0.3;
+    if (now - HereAt < GONE_AFTER)
+    {
+        t = SetOffBy(m.Tag, WaitAt[k], WaitDir[k]);
+        if (t != None)
+        {
+            // a trigger behind the doorway: both through, as above
+            if ((t.Location - WaitAt[k]) dot WaitDir[k] < 0)
+                WaitDir[k] = -WaitDir[k];
+            bWaitMe[k] = IsThrough(t, WaitAt[k], WaitDir[k], Mgr.Player.Location, WalkedIn(k, Mine, Mgr.Player.Location, bWaitMe[k]));
+            bWaitThem[k] = IsThrough(t, WaitAt[k], WaitDir[k], Mgr.RLoc, WalkedIn(k, Theirs, Mgr.RLoc, bWaitThem[k]));
+            bWait = bWaitMe[k] == 0 || bWaitThem[k] == 0;
+            bAny = bWaitMe[k] != 0 || bWaitThem[k] != 0;
+        }
+        else
+        {
+            bAny = true;
+            bWait = InDoorway(k, Mgr.Player.Location) || InDoorway(k, Mgr.RLoc)
+                || (Passes(k, Mine, Mgr.Player.Location) & 1) != (Passes(k, Theirs, Mgr.RLoc) & 1);
+        }
+        if (bWait)
+        {
+            if (WaitSince[k] == 0 || !bAny)
+                WaitSince[k] = now;
+            if (now - WaitSince[k] < HOLD_TIME)
+                return;
+        }
+    }
+    Mgr.LogMsg("gates: door "$m.Tag$" shuts, together="$(!bWait));
+    EndWait(k, true);
+}
+
+function EndWait(int k, bool bShut)
+{
+    local name ev;
+
+    ev = Kept.Waits[k].Tag;
+    Kept.Waits[k].Destroy();
+    Kept.Waits[k] = None;
+    WaitGate[k] = -1;
+    WakeDoor(ev, bShut);
+}
+
+// A door that waited takes events again; bShut: the one it got meanwhile.
+function WakeDoor(name ev, bool bShut)
+{
+    local Mover m;
+
+    foreach Mgr.AllActors(class'Mover', m, ev)
+        if (m.Group == HELD_MARK)
+        {
+            m.Group = '';
+            // (one that moves only once and has done so is finished)
+            if (m.bTriggerOnceOnly && m.InitialState == 'TriggerOpenTimed' && (m.KeyNum != 0 || m.bInterpolating))
+                continue;
+            m.GotoState(m.InitialState);
+            if (bShut)
+                m.Trigger(Mgr.Player, Mgr.Player);
+        }
+}
+
+// The trigger one walks into that sets off this door, behind or before it.
+function Trigger SetOffBy(name ev, vector c, vector d)
+{
+    local Trigger t;
+
+    foreach Mgr.AllActors(class'Trigger', t)
+        if (t.TriggerType <= TT_PawnProximity && VSize(t.Location - c) < NEAR_GATE
+            && Abs((t.Location - c) dot d) >= THROUGH && SetsOff(t, ev))
+            return t;
+    return None;
+}
+
+// Already through, or their way led through (they may have run past the
+// trigger between two looks).
+function byte WalkedIn(int k, CoopExtTrail t, vector v, byte bWas)
+{
+    if (bWas != 0 || (Passes(k, t, v) & 1) != 0)
+        return 1;
+    return 0;
+}
+
+function bool InDoorway(int k, vector v)
+{
+    local vector p;
+
+    p = v - WaitAt[k];
+    return Abs(p.Z) < DOOR_HALF && VSize(p) < DOOR_HALF && Abs(p dot WaitDir[k]) < THROUGH;
+}
+
+// How often a way (up to last) leads through this open doorway.
+function int Passes(int k, CoopExtTrail t, vector last)
+{
+    local int i, n;
+    local vector from, p, x;
+    local float a, b;
+
+    if (t.N == 0)
+        return 0;
+    from = t.At(0);
+    a = (from - WaitAt[k]) dot WaitDir[k];
+    for (i = 1; i <= t.N; i++)
+    {
+        if (i < t.N)
+            p = t.At(i);
+        else
+            p = last;
+        b = (p - WaitAt[k]) dot WaitDir[k];
+        if ((a < 0) != (b < 0))
+        {
+            x = from + (p - from) * (a / (a - b)) - WaitAt[k];
+            if (Abs(x.Z) < DOOR_HALF && VSize(x) < DOOR_HALF * 1.4)
+                n++;
+        }
+        from = p;
+        a = b;
+    }
+    return n;
 }
 
 // ---------------------------------------------------------------------------
@@ -510,6 +961,15 @@ function bool Look(int i, float now)
     m = Kept.MoverAt(Gate[i]);
     if (m == None || m.bDeleteMe || m.bInterpolating)
         return false;
+    if (IsLift(m) && bMoved[i] == 0 && Free() && now - ShutAt[i] > PARTNER_AFTER && now - MovedAt > MOVE_EVERY
+        && LeftWithout(m) && ToPartner(m))
+    {
+        Moved(i, now);
+        Mgr.LogMsg("gates: "$m.Name$" left without us, brought to "$Mgr.RemoteName);
+        Mgr.ShowMsg(MsgLocked, Mgr.RemoteName);
+        Mgr.SendPeer("UNSTUCK|1|"$Mgr.MapName());
+        return true;
+    }
     if (bTrigDone[i] == 0)
     {
         if (now - ShutAt[i] < TRIGGER_AFTER || !Free())
@@ -542,6 +1002,20 @@ function bool Look(int i, float now)
     Mgr.ShowMsg(MsgLocked, Mgr.RemoteName);
     Mgr.SendPeer("UNSTUCK|1|"$Mgr.MapName());
     return true;
+}
+
+// The partner stands on this lift, and it is far from us.
+function bool LeftWithout(Mover m)
+{
+    local Mover o;
+    local vector hit, n;
+
+    if (Mgr.Player.Base == m || Abs(Mgr.Player.Location.Z - Mgr.RLoc.Z) < LIFT_AWAY)
+        return false;
+    foreach Mgr.TraceActors(class'Mover', o, hit, n, Mgr.RLoc - vect(0,0,1) * FLOOR, Mgr.RLoc)
+        if (o == m)
+            return true;
+    return false;
 }
 
 function Moved(int i, float now)
@@ -601,14 +1075,19 @@ function bool BehindTrigger(int i, Mover m)
 function bool ToPartner(Mover m)
 {
     local vector spot, hit;
+    local CoopExtCutscene Cut;
 
     if (Mgr.bRemoteDowned && Mgr.bDowned)
         return false;
-    if (Mgr.FastTrace(Mgr.RLoc - vect(0,0,1) * FLOOR, Mgr.RLoc))
+    Cut = CoopExtMain(Mgr.Ext).Cut;
+    if (!Cut.Ground(Mgr.RLoc, FLOOR))
         return false;
+    MovedAt = Mgr.Level.TimeSeconds;   // (not tried every frame)
     spot = Mgr.SpotBeside(Mgr.RLoc, Mgr.RRot);
-    if ((Hits(m, Mgr.RLoc, spot, hit) || !Unstuck.PlaceAt(spot, Mgr.RRot, true)) && !Unstuck.PlaceAt(Mgr.RLoc, Mgr.RRot, true))
+    if ((Hits(m, Mgr.RLoc, spot, hit) || !Cut.MayPut(spot, None) || !Unstuck.PlaceAt(spot, Mgr.RRot, true))
+        && (!Cut.MayPut(Mgr.RLoc, None) || !Unstuck.PlaceAt(Mgr.RLoc, Mgr.RRot, true)))
         return false;
+    Cut.PutByPeer();
     if (VSize(Unstuck.PartnerSafeLoc - Mgr.RLoc) < 1500)
         Unstuck.ApplyHideState(Unstuck.PartnerSafeHide);
     return true;

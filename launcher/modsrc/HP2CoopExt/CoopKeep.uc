@@ -11,20 +11,36 @@
 class CoopKeep extends Info;
 
 // CoopExtCutscene
-var CutScene CutSeen[64];
+var Mover TestDoor;             // CoopExtPlayTest
+var CutScene CutSeen[160];
+var CutScene MoreDeferred[4];  // those after DeferredCut
 var CutScene DeferredCut;     // our held cutscene, plays after the partner's
 var CutScene PendingCut;      // held here, we wait (frozen)
 var CutScene BarrierCut;
 var CutScene AloneCut;        // playing without the partner: skipping needs no vote
-var CutScene SoftSeen[64];    // SoftCut's answers so far
+var CutScene OwnTalk;         // CoopExtTalk: the small talk we walked into
+var CutScene NextTalk;        // ... ours, waiting until SideTalk has ended
+var CutScene SideTalk;        // ... the partner's, playing here beside us
+var CoopStandIn Mate, Lens;
+var CutScene CutKnown[160];   // the cutscenes whose script was read (CutFacts)
 
 // CoopExtFoes
 var HChar Foes[128];
+var byte FoeAsleep[128];      // a copy: its state and movement before, to wake it after a load
+var name FoeState[128];
+var byte FoePhys[128];
+
+// CoopExtCrowd
+var CoopCrowdMaker Maker;
+var HChar Walkers[256];
+var CreatureGenerator Gens[64];
 
 // CoopExtGoodies
 var HProp Placed[1000];       // here when the map started, or kept for this game alone
 var int NumPlaced, PlacedHint; // entries used; where the search starts
 var HProp Item[256];          // thrown out with the partner here: the same in both games
+
+var ChocolateFrog Frogs[32];
 
 // CoopExtShots
 var Actor Seen[256];          // shots already sent or not ours
@@ -34,6 +50,7 @@ var Actor Mirror[32];         // shots from the partner
 var Duellist DuelOp;     // the opponent, kept from the start
 var ParticleFX HChargeFX;      // the glow on the partner's wand
 var CoopExtWatchCam WatchCam;
+var HProp Bottle;              // watching: what the partner's figure drinks from
 var baseWand WatchWand;        // an unseen wand at the partner's figure: its spells' size and position
 
 // CoopExtQuidWatch
@@ -43,8 +60,21 @@ var Pawn AI[32];
 var Mover Movers[512];
 var Triggers Trigs[256];
 
+// CoopExtCounts
+var CoopCountEar Ears[40];
+var CountdownTimerManager Clocks[8]; // (CoopExtTimers)
+var ChallengeScoreManager Score;    // (CoopExtTimers)
+
+// CoopExtSpawns
+var CoopSpawnEar SpawnEars[64];
+
+// CoopExtObstacles
+var Actor Obst[256];
+var BoulderChase Roller;
+
 // CoopExtGates
 var Trigger Held[32];         // triggers of doors that wait for both players
+var CoopDoorWait Waits[32];   // doors that wait themselves
 
 // CoopExtCheck
 var Actor Obj[1200];
@@ -68,6 +98,12 @@ function Mover MoverAt(int i)
 function SetMover(int i, Mover m)
 {
     Movers[i] = m;
+}
+
+// No spell does anything to it any more.
+function NoSpell(Actor a)
+{
+    a.eVulnerableToSpell = SPELL_None;
 }
 
 // The level is always read in the same order, so the next one asked for is

@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"time"
 )
 
@@ -73,6 +74,15 @@ func (a *App) routes(quit func()) http.Handler {
 			writeJSON(w, map[string]bool{"ok": true})
 		})
 	}
+	// nothing new begins while the launcher replaces itself
+	postIdle := func(path string, fn func(map[string]string) error) {
+		post(path, func(b map[string]string) error {
+			if updates.State().Installing {
+				return E("update.busy")
+			}
+			return fn(b)
+		})
+	}
 	post("/api/settings", func(b map[string]string) error {
 		return a.settings.Update(func(s *Settings) {
 			if v, ok := b["playerName"]; ok {
@@ -93,16 +103,16 @@ func (a *App) routes(quit func()) http.Handler {
 	post("/api/lobbyCharacter", func(b map[string]string) error { return a.SetLobbyCharacter(b["character"]) })
 	post("/api/ready", func(b map[string]string) error { return a.SetReady(b["ready"] == "true") })
 	post("/api/refresh", func(b map[string]string) error { a.Refresh(); return nil })
-	post("/api/host", func(b map[string]string) error { return a.Host(b["name"], b["password"]) })
-	post("/api/join", func(b map[string]string) error { return a.Join(b["id"], b["password"]) })
+	postIdle("/api/host", func(b map[string]string) error { return a.Host(b["name"], b["password"]) })
+	postIdle("/api/join", func(b map[string]string) error { return a.Join(b["id"], b["password"]) })
 	post("/api/leave", func(b map[string]string) error { a.Leave(); return nil })
 	post("/api/start", func(b map[string]string) error { return a.Start() })
 	post("/api/chat", func(b map[string]string) error { return a.Chat(b["text"]) })
 	post("/api/kick", func(b map[string]string) error { return a.Kick() })
 	post("/api/startPoint", func(b map[string]string) error { return a.SetStartPoint(b["start"]) })
 	post("/api/revive", func(b map[string]string) error { return a.SetRevive(b["allow"] == "true") })
-	post("/api/solo", func(b map[string]string) error { return a.StartSolo(b["start"]) })
-	post("/api/rejoin", func(b map[string]string) error { return a.Rejoin() })
+	postIdle("/api/solo", func(b map[string]string) error { return a.StartSolo(b["start"]) })
+	postIdle("/api/rejoin", func(b map[string]string) error { return a.Rejoin() })
 	post("/api/relaunch", func(b map[string]string) error { return a.RelaunchGame() })
 	post("/api/playAlone", func(b map[string]string) error { return a.PlayAlone() })
 	post("/api/checkUpdate", func(b map[string]string) error { go updates.Check(context.Background()); return nil })
@@ -111,7 +121,7 @@ func (a *App) routes(quit func()) http.Handler {
 			return err
 		}
 		go func() {
-			if updates.Install(context.Background(), restartArgs(os.Args[1:], version)) == nil {
+			if updates.Install(context.Background(), restartArgs(os.Args[1:], version), a.CanUpdate) == nil {
 				time.Sleep(300 * time.Millisecond)
 				quit()
 			}
@@ -146,6 +156,13 @@ func (a *App) routes(quit func()) http.Handler {
 			return
 		}
 		writeJSON(w, map[string]any{"path": root, "valid": ok && root != ""})
+	})
+	// (always this one folder: nothing of it comes from the page)
+	post("/api/openLogs", func(b map[string]string) error {
+		if err := exec.Command("explorer.exe", settingsDir()).Start(); err != nil {
+			return E("err.generic", "detail", err.Error())
+		}
+		return nil
 	})
 	post("/api/detectGame", func(b map[string]string) error {
 		if p := detectGamePath(); p != "" {

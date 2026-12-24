@@ -20,6 +20,7 @@ var coopIcons = map[string]func(x, y float64) (rgba [4]float64, ok bool){
 	"CoopIconFriend.png":  iconFriend,
 	"CoopIconAlone.png":   iconAlone,
 	"CoopIconLoad.png":    iconLoad,
+	"CoopIconPause.png":   iconPause,
 }
 
 // Each icon also as <name>Off.png: grey, for a button on cooldown, and as
@@ -239,6 +240,20 @@ func iconLoad(x, y float64) ([4]float64, bool) {
 		return [4]float64{c[0] * 0.85, c[1] * 0.85, c[2] * 0.85, 1}, true
 	}
 	if page(1, 1.6) || page(-1, 1.6) {
+		return iconOutline, true
+	}
+	return [4]float64{}, false
+}
+
+// Two bars (pause for both).
+func iconPause(x, y float64) ([4]float64, bool) {
+	bars := func(g float64) bool {
+		return math.Abs(math.Abs(x)-6.5) < 3.6+g && math.Abs(y) < 12+g
+	}
+	if bars(0) {
+		return gold(y), true
+	}
+	if bars(1.6) {
 		return iconOutline, true
 	}
 	return [4]float64{}, false

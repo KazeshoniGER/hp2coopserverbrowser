@@ -6,7 +6,7 @@
 
 class CoopInGamePage injects FEInGamePage;
 
-var HGameButton CoopButton[6];   // created and used by HP2CoopExt
+var HGameButton CoopButton[7];   // created and used by HP2CoopExt
 
 function CoopExt CoopExtension()
 {
@@ -41,7 +41,7 @@ function BeforePaint(Canvas C, float X, float Y)
     if (cx != None)
         cx.MenuBeforePaint(self);
     else
-        for (i = 0; i < 6; i++)
+        for (i = 0; i < 7; i++)
             if (CoopButton[i] != None)
                 CoopButton[i].HideWindow();
     Super.BeforePaint(C, X, Y);

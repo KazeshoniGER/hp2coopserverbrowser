@@ -14,6 +14,7 @@ const SAFE_NO_HURT = 3.0;     // no spot this long after taking damage
 const UNSTUCK_MIN_DIST = 120.0;
 const UNSTUCK_COOLDOWN = 10.0;
 const FALLEN_DROP = 400.0;    // unconscious this far below the partner: fallen
+const GROUND_NEAR = 250.0;
 const FALLEN_WAIT = 4.0;      // ... this long, then we are put beside them
 var vector SafeLoc[30];
 var rotator SafeRot[30];
@@ -26,7 +27,8 @@ var rotator PartnerSafeRot;
 var string PartnerSafeHide;
 var string PartnerSafeMap;
 var byte PendingUnstuck;      // 1 = unstuck, 2 = to the partner
-var string UnstuckButtonText, ToFriendButtonText, UnstuckTipText, ToFriendTipText;
+var string UnstuckButtonText, UnstuckTipText, ToFriendTipText;
+var string MsgUnstuckScene, MsgUnstuckDown, MsgUnstuckBoss;
 var string MsgUnstuckNone, MsgUnstuckBlocked, MsgPartnerUnstuck, MsgPartnerToYou, MsgUnstuckWait, CooldownInfoText;
 var string MsgFallenToPartner;
 var float FallenSince;
@@ -35,11 +37,13 @@ function Init(CoopManager m)
 {
     Mgr = m;
     UnstuckButtonText = Mgr.Text("UnstuckButtonText");
-    ToFriendButtonText = Mgr.Text("ToFriendButtonText");
     UnstuckTipText = Mgr.Text("UnstuckTipText");
     ToFriendTipText = Mgr.Text("ToFriendTipText");
     MsgUnstuckNone = Mgr.Text("MsgUnstuckNone");
     MsgUnstuckBlocked = Mgr.Text("MsgUnstuckBlocked");
+    MsgUnstuckScene = Mgr.Text("MsgUnstuckScene");
+    MsgUnstuckDown = Mgr.Text("MsgUnstuckDown");
+    MsgUnstuckBoss = Mgr.Text("MsgUnstuckBoss");
     MsgPartnerUnstuck = Mgr.Text("MsgPartnerUnstuck");
     MsgPartnerToYou = Mgr.Text("MsgPartnerToYou");
     MsgUnstuckWait = Mgr.Text("MsgUnstuckWait");
@@ -288,7 +292,14 @@ function UnstuckTick()
     if (why != "")
     {
         Mgr.LogMsg("unstuck not possible: "$why);
-        Mgr.ShowMsg(MsgUnstuckBlocked);
+        if (why == "cutscene")
+            Mgr.ShowMsg(MsgUnstuckScene);
+        else if (why == "unconscious" && MenuShowToFriend())
+            Mgr.ShowMsg(Mgr.StrReplace(MsgUnstuckDown, "{name}", Mgr.RemoteName));
+        else if (why == "boss fight")
+            Mgr.ShowMsg(MsgUnstuckBoss);
+        else
+            Mgr.ShowMsg(MsgUnstuckBlocked);
         return;
     }
     // asked for the last save by mistake: this takes it back
@@ -331,15 +342,19 @@ function FallenTick()
     if (Mgr.Level.TimeSeconds - FallenSince < FALLEN_WAIT)
         return;
     FallenSince = -1;
-    Mgr.LogMsg("fallen while unconscious: brought to "$Mgr.RemoteName);
-    Mgr.ShowMsg(MsgFallenToPartner, Mgr.RemoteName);
-    ToPartnerSpot();
+    if (ToPartnerSpot(true))
+    {
+        Mgr.LogMsg("fallen while unconscious: brought to "$Mgr.RemoteName);
+        Mgr.ShowMsg(MsgFallenToPartner, Mgr.RemoteName);
+    }
+    else
+        ToOwnSafeSpot();
 }
 
 // (bBrought: not asked for, the buttons stay free)
 function bool PlaceAt(vector L, rotator R, optional bool bBrought)
 {
-    if (!Mgr.Player.SetLocation(L))
+    if (!CoopExtMain(Mgr.Ext).Cut.PutThere(L))
         return false;
     R.Pitch = 0;
     R.Roll = 0;
@@ -373,20 +388,35 @@ function ToOwnSafeSpot()
     Mgr.ShowMsg(MsgUnstuckNone);
 }
 
-function ToPartnerSpot()
+// Their place is their word: there has to be ground near below. (bBrought: we
+// did not ask for it, so no exit may be there either.)
+function bool Fits(vector L, bool bBrought)
 {
+    if (bBrought)
+        return CoopExtMain(Mgr.Ext).Cut.MayPut(L, None);
+    return CoopExtMain(Mgr.Ext).Cut.Ground(L, GROUND_NEAR);
+}
+
+function bool ToPartnerSpot(optional bool bBrought)
+{
+    local vector spot;
+
     // their safe spot must be near their figure, else straight to the figure
     if (VSize(PartnerSafeLoc - Mgr.RLoc) > 1500)
     {
         PartnerSafeLoc = Mgr.RLoc;
         PartnerSafeRot = Mgr.RRot;
     }
-    if (PlaceAt(Mgr.SpotBeside(PartnerSafeLoc, PartnerSafeRot), PartnerSafeRot) || PlaceAt(PartnerSafeLoc, PartnerSafeRot))
+    spot = Mgr.SpotBeside(PartnerSafeLoc, PartnerSafeRot);
+    if ((Fits(spot, bBrought) && PlaceAt(spot, PartnerSafeRot, bBrought)) || (Fits(PartnerSafeLoc, bBrought) && PlaceAt(PartnerSafeLoc, PartnerSafeRot, bBrought)))
     {
         ApplyHideState(PartnerSafeHide);
+        CoopExtMain(Mgr.Ext).Cut.PutByPeer();
         Mgr.LogMsg("unstuck: to "$Mgr.RemoteName);
         Mgr.SendPeer("UNSTUCK|1|"$Mgr.MapName());
-        return;
+        return true;
     }
-    Mgr.ShowMsg(MsgUnstuckNone);
+    if (!bBrought)
+        Mgr.ShowMsg(MsgUnstuckNone);
+    return false;
 }

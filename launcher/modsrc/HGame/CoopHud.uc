@@ -11,8 +11,11 @@ simulated function PostRender(Canvas Canvas)
 
     Super.PostRender(Canvas);
 
-    foreach AllActors(class'CoopManager', mgr)
-        break;
+    if (harry(Owner) != None)
+        mgr = harry(Owner).coop;
+    if (mgr == None)
+        foreach AllActors(class'CoopManager', mgr)
+            break;
     // HP2 Coop: our HUD parts are drawn by HP2CoopExt.u.
     if (mgr != None && mgr.GetExt() != None)
         mgr.GetExt().DrawHud(Canvas, self);

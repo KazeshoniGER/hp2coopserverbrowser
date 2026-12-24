@@ -23,13 +23,20 @@
 
 class CoopExtWorld extends Object;
 
+const TWICE = 2.5;            // the same event in both games comes this far apart at most
+const FAR_BURST = 40.0;       // host: so many movers the guest may move from afar without a reason we see ...
+const FAR_RATE = 0.2;         // ... and so many more a second
+const SET_OFF_REACH = 4096.0; // the guest sets off only what is this near to them
 const MAX_MOVERS = 512;
 const MAX_TRIGS = 256;
 const SCAN_EVERY = 0.1;
-const SEND_BATCH = 24;        // movers one scan sends at most
+const SEND_BATCH = 10;        // movers one scan sends at most (below MV_RATE)
 const SETTLE_TIME = 0.25;     // a mover at rest glides this long to the partner's place
 const PATH_MARGIN = 96.0;     // a mover's place from the partner: this near its own path
 const CRATE_REACH = 4096.0;   // ... a crate: this near where it started
+const CRATE_GLIDE = 24.0;     // a crate further off (or 8 higher or lower) is put there: what lies between would stop it
+const CRATE_STEPS = 6;        // host: so often a second the guest's word moves one crate
+const RETRY_EVERY = 0.5;      // a place somebody stands in is tried again this often
 const MV_RATE = 120.0;        // movers a second we take from the partner
 const MV_BURST = 240.0;
 
@@ -37,20 +44,47 @@ var CoopManager Mgr;
 var CoopKeep Kept;
 var CoopExtMatch Match;
 var LevelInfo ForLevel;
+var LevelInfo SafeLevel;
+var name SafeName[256];       // events already followed (SafeEvent)
+var byte bSafe[256];
+var int NumSafe;
 
 var string MName[512];
 var int Gen[512];             // number of the newest change we know of
+var bool bMet;                // the partner was here on this level already
 var int SentGen[512];         // ... and that the partner has or was sent
-var string Sig[512];          // its state at our last look (see SigOf)
+var int SigKey[512];          // its state at our last look (see Changed)
+var vector SigLoc[512];
+var rotator SigRot[512];
 var byte bSettle[512];        // gliding to the partner's place at rest
+var vector RestAt[512];       // a crate: where it stands in the partner's game
+var byte bRestDue[512];       // ... and must still get here
+var float RetryAt[512];
+var float StepAt[512];        // host: the second in which the guest moved it ...
+var byte Steps[512];          // ... and how often
 var byte SettleKey[512], SettlePrev[512];
+var byte Last[512];           // see LastKey
+var byte bFollows[512];       // makes a movement the partner's game runs
+var byte FollowKey[512], FollowPrev[512];
+var float AdoptAt[512];       // when we took over the partner's state
 var int NumMovers;
 var float ScanAt;
 var bool bPartnerHere;
 var float Tokens, TokensAt;
+var float FarTokens, FarAt;
+var name NearTag[16];         // PeerCanSetOff: what we found a moment ago
+var float NearAt[16];
+var byte NearIs[16];          // bits: 1 the guest is near, 2 the map has something at all
+var byte NearDoubt[16];        // ... and whether only its jumping about spoke against it
+var int NearNo;
 var bool bBadLogged;
+var bool bDoubted;            // it was near, but its place does not count now
+var bool bPlaceSure;          // we look at a word we have waited for
+var string LateWord[16];      // the guest's words that wait for that
+var int LateJumps[16];
 
 var byte bTrigIn[256];        // the partner's figure is in it
+var byte bVisit[256];         // ... or was, while our cutscene ran
 var int NumTrigs;
 
 function Init(CoopManager m, CoopExtMatch ma)
@@ -65,8 +99,16 @@ function LevelReset()
     ForLevel = None;
     NumMovers = 0;
     NumTrigs = 0;
+    for (NearNo = 0; NearNo < ArrayCount(NearTag); NearNo++)
+        NearTag[NearNo] = '';
+    for (NearNo = 0; NearNo < ArrayCount(LateWord); NearNo++)
+        LateWord[NearNo] = "";
+    NearNo = 0;
     bPartnerHere = false;
+    bMet = false;
     ScanAt = 0;
+    FarTokens = FAR_BURST;
+    FarAt = 0;
 }
 
 // The movers and triggers of this level, once (both games load the same
@@ -90,25 +132,34 @@ function Build()
         Kept.SetMover(NumMovers, m);
         MName[NumMovers] = string(m.Name);
         Gen[NumMovers] = 0;
-        Sig[NumMovers] = SigOf(m);
+        Last[NumMovers] = LastKey(m);
+        Changed(NumMovers, m);
         SentGen[NumMovers] = 0;
         bSettle[NumMovers] = 0;
+        bRestDue[NumMovers] = 0;
+        RetryAt[NumMovers] = 0;
+        StepAt[NumMovers] = 0;
+        Steps[NumMovers] = 0;
+        bFollows[NumMovers] = 0;
+        AdoptAt[NumMovers] = -100;
         NumMovers++;
     }
     foreach Mgr.AllActors(class'Triggers', t)
     {
         if (NumTrigs >= MAX_TRIGS)
             break;
-        if (!ProxyClass(t) || !SafeEvent(t.Event, 0))
+        if (!ProxyClass(t) || !SafeEvent(t.Event))
             continue;
         Kept.Trigs[NumTrigs] = t;
         bTrigIn[NumTrigs] = 0;
+        bVisit[NumTrigs] = 0;
         NumTrigs++;
     }
     Mgr.LogMsg("world sync: "$NumMovers$" movers, "$NumTrigs$" triggers the partner can use");
 }
 
-// The partner gets every changed mover again.
+// The partner gets every changed mover again (a gap in the connection: the
+// newer change counts).
 function LinkReset()
 {
     local int i;
@@ -117,11 +168,31 @@ function LinkReset()
         SentGen[i] = 0;
 }
 
-function bool PartnerHere()
+// The partner has come to this map (joined, loaded, followed): the host's
+// world counts. The host tells every mover once, the guest keeps nothing
+// of its own against it.
+function Meet()
+{
+    local int i;
+
+    for (i = 0; i < NumMovers; i++)
+    {
+        if (Mgr.bIsHost)
+            Gen[i] = Max(1, Gen[i]);
+        else if (!bMet)
+            Gen[i] = 0;
+        SentGen[i] = 0;
+    }
+    bMet = true;
+}
+
+// bHear: what they say counts (one who has just played a match may be done
+// before we know it).
+function bool PartnerHere(optional bool bHear)
 {
     return Mgr.bConnected && Mgr.RemoteMap == Mgr.MapName()
         && Mgr.Level.TimeSeconds - Mgr.LastRecvTime < 2.0
-        && !Match.Playing() && !Match.Watching();
+        && !Match.Playing() && (bHear || (!Match.Watching() && CoopExtMain(Mgr.Ext).Session.SameWorld()));
 }
 
 function Tick(float dt)
@@ -136,10 +207,11 @@ function Tick(float dt)
     ScanAt = Mgr.Level.TimeSeconds + SCAN_EVERY;
     here = PartnerHere();
     if (here && !bPartnerHere)
-        LinkReset();
+        Meet();
     bPartnerHere = here;
+    LateTick();
     ScanMovers(here);
-    if (here)
+    if (here && CoopExtMain(Mgr.Ext).Session.PlaceCounts())
         TriggerTick();
 }
 
@@ -149,22 +221,28 @@ function Tick(float dt)
 
 // What a change is: another keyframe, moving or not, and at rest the place
 // (a crate stops anywhere).
-function string SigOf(Mover m)
+function bool Changed(int i, Mover m)
 {
-    local string s;
+    local int k;
+    local vector L;
+    local rotator R;
 
-    s = m.KeyNum$"/"$m.PrevKeyNum;
-    if (m.bInterpolating)
-        return s$"/m";
-    return s$"/"$int(m.Location.X)$","$int(m.Location.Y)$","$int(m.Location.Z)
-        $"/"$(m.Rotation.Pitch & 65535)$","$(m.Rotation.Yaw & 65535)$","$(m.Rotation.Roll & 65535);
+    k = m.KeyNum + 256 * m.PrevKeyNum + 65536 * int(m.bInterpolating);
+    L = m.Location;
+    R = m.Rotation;
+    if (k == SigKey[i] && (m.bInterpolating || (int(L.X) == int(SigLoc[i].X) && int(L.Y) == int(SigLoc[i].Y) && int(L.Z) == int(SigLoc[i].Z)
+        && ((R.Pitch - SigRot[i].Pitch) & 65535) == 0 && ((R.Yaw - SigRot[i].Yaw) & 65535) == 0 && ((R.Roll - SigRot[i].Roll) & 65535) == 0)))
+        return false;
+    SigKey[i] = k;
+    SigLoc[i] = L;
+    SigRot[i] = R;
+    return true;
 }
 
 function ScanMovers(bool here)
 {
     local int i, sent;
     local Mover m;
-    local string s;
 
     for (i = 0; i < NumMovers; i++)
     {
@@ -174,19 +252,30 @@ function ScanMovers(bool here)
         if (bSettle[i] != 0)
         {
             // our glide to the partner's place: not a change of ours
-            if (m.bInterpolating)
+            if (m.bInterpolating && m.KeyNum == SettleKey[i] && m.PrevKeyNum == SettleKey[i])
                 continue;
             bSettle[i] = 0;
-            m.KeyNum = SettleKey[i];
-            m.PrevKeyNum = SettlePrev[i];
-            Sig[i] = SigOf(m);
-            continue;
+            // (another keyframe: something moved it on within our glide, and
+            // one that takes no time is there already)
+            if (!m.bInterpolating && (m.KeyNum == SettleKey[i] || m.IsA('GridMover')))
+            {
+                m.KeyNum = SettleKey[i];
+                m.PrevKeyNum = SettlePrev[i];
+                if (VSize(RestAt[i] - m.Location) < 2.0)
+                    bRestDue[i] = 0;
+                Changed(i, m);
+                continue;
+            }
+            // (it is on its way again already: a change)
         }
-        s = SigOf(m);
-        if (s != Sig[i])
+        if (bRestDue[i] != 0 && StillDue(i, m))
+            continue;
+        if (Changed(i, m) && (bFollows[i] == 0 || !Runs(i, m)))
         {
-            Sig[i] = s;
-            Gen[i]++;
+            if (TurnedBack(i, m))
+                KeepGoing(i, m);
+            else
+                Gen[i]++;
         }
         if (here && Gen[i] != SentGen[i] && sent < SEND_BATCH && Mgr.LinkHasRoom())
         {
@@ -196,19 +285,172 @@ function ScanMovers(bool here)
     }
 }
 
+// A crate that could not be put where the partner has it, because our player
+// stands there. True: it is not looked at any further now.
+function bool StillDue(int i, Mover m)
+{
+    if (VSize(RestAt[i] - m.Location) < 2.0 || (m.bInterpolating && Mgr.bIsHost))
+    {
+        bRestDue[i] = 0;
+        return false;
+    }
+    // the guest cannot push it from where it only stands in their own game
+    // (GridMover.Tick ends the push)
+    m.bInterpolating = false;
+    if (Mgr.Level.TimeSeconds > RetryAt[i])
+    {
+        RetryAt[i] = Mgr.Level.TimeSeconds + RETRY_EVERY;
+        if (PutCrate(m, RestAt[i]))
+        {
+            bRestDue[i] = 0;
+            // (the partner may have been told the old place meanwhile)
+            if (Mgr.bIsHost)
+                Gen[i]++;
+        }
+    }
+    Changed(i, m);
+    return true;
+}
+
+// False: somebody is in the way.
+function bool PutCrate(Mover m, vector at)
+{
+    local Mover lead, next;
+    local bool bCollided, bPut;
+    local vector D;
+    local float width;
+
+    // (a plank is longer than it is wide)
+    width = m.CollisionWidth;
+    if (width <= 0)
+        width = m.CollisionRadius;
+    D = (Mgr.Player.Location - at) << m.Rotation;
+    if (Abs(D.Z) < m.CollisionHeight + Mgr.Player.CollisionHeight
+        && Abs(D.X) < m.CollisionRadius + Mgr.Player.CollisionRadius && Abs(D.Y) < width + Mgr.Player.CollisionRadius)
+        return false;
+    // refused by the engine all the same, it stops alone and not its whole
+    // group; and where the host has it, it fits (places come in whole units)
+    lead = m.Leader;
+    next = m.Follower;
+    bCollided = m.bCollideWorld;
+    m.Leader = m;
+    m.Follower = None;
+    if (!Mgr.bIsHost)
+        m.bCollideWorld = false;
+    bPut = m.SetLocation(at);
+    if (!Mgr.bIsHost)
+        m.bCollideWorld = bCollided;
+    m.Leader = lead;
+    m.Follower = next;
+    return bPut;
+}
+
+// Host: a crate goes one push at a time (or falls, or is back at its start).
+function bool OneStep(int i, GridMover g, bool bMoving, vector op, vector loc, vector tgt)
+{
+    local vector at;
+
+    at = g.Location;
+    if (bRestDue[i] != 0)
+        at = RestAt[i];
+    if (!bMoving)
+    {
+        // (what else a crate at rest says is from an earlier push)
+        if (VSize(loc - at) < 2.0)
+            return true;
+        op = loc;
+        tgt = loc;
+    }
+    if ((bMoving || VSize(loc - g.BasePos) > CRATE_GLIDE)
+        && !(StepFrom(g, at, op) && StepFrom(g, at, loc) && StepFrom(g, at, tgt)))
+        return false;
+    if (Mgr.Level.TimeSeconds - StepAt[i] > 1.0)
+    {
+        StepAt[i] = Mgr.Level.TimeSeconds;
+        Steps[i] = 0;
+    }
+    if (Steps[i] >= CRATE_STEPS)
+        return false;
+    Steps[i]++;
+    return true;
+}
+
+static function bool StepFrom(GridMover g, vector at, vector v)
+{
+    return v.Z - at.Z < 64.0 && VSize((v - at) * vect(1,1,0)) < 2.0 * Abs(g.MoveIncrement) + 64.0;
+}
+
+// It only follows a movement of the partner's game, and this is that movement
+// coming to its end or on to the next keyframe: they say so themselves. (Said
+// by us, it could reach them a moment too early and stop it there.)
+function bool Runs(int i, Mover m)
+{
+    if (!m.bInterpolating)
+    {
+        bFollows[i] = 0;
+        return m.KeyNum == FollowKey[i];
+    }
+    if (m.PrevKeyNum == FollowKey[i] && int(m.KeyNum) - int(m.PrevKeyNum) == int(FollowKey[i]) - int(FollowPrev[i]))
+    {
+        FollowPrev[i] = m.PrevKeyNum;
+        FollowKey[i] = m.KeyNum;
+        return true;
+    }
+    bFollows[i] = 0;
+    return false;
+}
+
+// A door that opens and shuts in turn: what moved it in the partner's game
+// (a scene both see, a puzzle both solve) happens here a moment later too,
+// and would shut it again.
+function bool TurnedBack(int i, Mover m)
+{
+    return Mgr.Level.TimeSeconds - AdoptAt[i] < TWICE && m.KeyNum != FollowKey[i]
+        && m.IsInState('TriggerToggle');
+}
+
+function KeepGoing(int i, Mover m)
+{
+    Mgr.DebugLog("world sync: "$MName[i]$" moves on as in the partner's game");
+    m.OldPos = m.Location;
+    m.OldRot = m.Rotation;
+    m.PrevKeyNum = FollowPrev[i];
+    m.KeyNum = FollowKey[i];
+    m.PhysAlpha = 0;
+    if (!m.bInterpolating)
+    {
+        // it has turned back already
+        m.PhysRate = 1.0 / SETTLE_TIME;
+        m.SetPhysics(PHYS_MovingBrush);
+        m.bInterpolating = true;
+    }
+    bFollows[i] = 1;
+    AdoptAt[i] = -100;
+    Changed(i, m);
+}
+
 function SendMover(int i)
 {
     local Mover m;
     local string moving;
+    local vector from;
+    local rotator fromRot;
 
     m = Kept.MoverAt(i);
     SentGen[i] = Gen[i];
     moving = "0";
+    // where its movement began: at rest that is old, or was never set
+    from = m.Location;
+    fromRot = m.Rotation;
     if (m.bInterpolating)
+    {
         moving = "1";
+        from = m.OldPos;
+        fromRot = m.OldRot;
+    }
     Mgr.SendPeer("MV|"$MName[i]$"|"$Gen[i]$"|"$m.KeyNum$"|"$m.PrevKeyNum$"|"$moving
         $"|"$int(m.PhysAlpha * 1000)$"|"$int(m.PhysRate * 1000)
-        $"|"$VecText(m.OldPos)$"|"$RotText(m.OldRot)
+        $"|"$VecText(from)$"|"$RotText(fromRot)
         $"|"$VecText(m.Location)$"|"$RotText(m.Rotation)
         $"|"$VecText(m.BasePos + m.KeyPos[m.KeyNum]));
 }
@@ -257,14 +499,24 @@ function int FindMover(string s)
     return -1;
 }
 
+// Many lifts have more places than their NumKeys says: their triggers name
+// them.
 function int LastKey(Mover m)
 {
-    return Clamp(int(m.NumKeys) - 1, 0, 7);
+    local ElevatorTrigger t;
+    local int last;
+
+    last = int(m.NumKeys) - 1;
+    if (ElevatorMover(m) != None && m.Tag != '')
+        foreach Mgr.AllActors(class'ElevatorTrigger', t)
+            if (t.Event == m.Tag)
+                last = Max(last, t.GotoKeyframe);
+    return Clamp(last, 0, 7);
 }
 
 // A place the partner names for a mover must lie on that mover's own path
 // (the box around its keyframes); a crate anywhere near where it started.
-function bool OnPath(Mover m, vector v)
+function bool OnPath(Mover m, vector v, int last)
 {
     local vector lo, hi, p;
     local int k;
@@ -274,7 +526,7 @@ function bool OnPath(Mover m, vector v)
         return VSize(v - m.BasePos) <= CRATE_REACH;
     lo = m.BasePos + m.KeyPos[0];
     hi = lo;
-    for (k = 1; k <= LastKey(m); k++)
+    for (k = 1; k <= last; k++)
     {
         p = m.BasePos + m.KeyPos[k];
         lo.X = FMin(lo.X, p.X);
@@ -296,6 +548,12 @@ static function bool SameRot(rotator a, rotator b)
         && (a.Roll & 65535) == (b.Roll & 65535);
 }
 
+// What the partner says of this world counts (what we say: PartnerHere).
+function bool Hears()
+{
+    return PartnerHere(true) && !Match.Watching();
+}
+
 // MV from the partner. True if it was one of ours.
 function bool PeerMessage(out string parts[24], int n)
 {
@@ -310,8 +568,11 @@ function bool PeerMessage(out string parts[24], int n)
     if (n < 15 || Mgr.Player == None)
         return true;
     Build();
-    if (!PartnerHere())
+    if (!PartnerHere(true))
         return true;
+    // (before the first of theirs: Meet forgets what we had)
+    if (!Mgr.bIsHost && !bMet)
+        Meet();
     Tokens = FMin(MV_BURST, Tokens + (Mgr.Level.TimeSeconds - TokensAt) * MV_RATE);
     TokensAt = Mgr.Level.TimeSeconds;
     if (Tokens < 1)
@@ -326,26 +587,135 @@ function bool PeerMessage(out string parts[24], int n)
     g = int(parts[4]);
     if (g <= 0 || g > Gen[i] + 100000 || g < Gen[i] || (g == Gen[i] && Mgr.bIsHost))
         return true;
-    key = Clamp(int(parts[5]), 0, LastKey(m));
-    prev = Clamp(int(parts[6]), 0, LastKey(m));
+    key = Clamp(int(parts[5]), 0, Last[i]);
+    prev = Clamp(int(parts[6]), 0, Last[i]);
     alpha = FClamp(class'CoopManager'.static.PeerFloat(parts[8], 1000) / 1000.0, 0.0, 1.0);
     rate = FClamp(class'CoopManager'.static.PeerFloat(parts[9], 200000) / 1000.0, 0.005, 200.0);
     if (!ParseVec(parts[10], op) || !ParseRot(parts[11], orot) || !ParseVec(parts[12], loc)
         || !ParseRot(parts[13], lrot) || !ParseVec(parts[14], tgt))
         return true;
-    if (!OnPath(m, op) || !OnPath(m, loc) || !OnPath(m, tgt))
+    if (!OnPath(m, op, Last[i]) || !OnPath(m, loc, Last[i]) || !OnPath(m, tgt, Last[i]))
     {
         if (!bBadLogged)
         {
             bBadLogged = true;
-            Mgr.LogMsg("world sync: ignored a mover place off its path ("$MName[i]$")");
+            Mgr.LogMsg("world sync: ignored a mover place off its path ("$MName[i]$": "$VecText(op)$" / "$VecText(loc)$" / "$VecText(tgt)$")");
         }
+        return true;
+    }
+    if (Mgr.bIsHost && (!MayMove(m) || (GridMover(m) != None && !OneStep(i, GridMover(m), parts[7] == "1", op, loc, tgt))))
+    {
+        Gen[i] = g + 1;   // ours counts
+        bFollows[i] = 0;  // ... and we say where it ends
         return true;
     }
     Gen[i] = g;
     SentGen[i] = g;
     Adopt(i, m, key, prev, parts[7] == "1", alpha, rate, op, orot, loc, lrot, tgt);
-    Sig[i] = SigOf(m);
+    Changed(i, m);
+    return true;
+}
+
+// The partner's figure is within reach of that place (for the host: and does
+// not jump about the map to be near everything).
+function bool GuestNear(vector at, float reach)
+{
+    if (bPlaceSure)
+        return true;
+    if (VSize(at - Mgr.RLoc) >= reach)
+        return false;
+    if (CoopExtMain(Mgr.Ext).Session.PlaceCounts())
+        return true;
+    bDoubted = true;
+    return false;
+}
+
+// What stands on the map changed (OB, CT). Said while the guest jumps about
+// too much, it counts when they have stayed on their feet long enough since:
+// refused for good, the two games would stay different.
+function bool ThingMessage(out string parts[24], int n)
+{
+    local int i, j;
+    local string s;
+
+    if (parts[2] != "OB" && parts[2] != "CT")
+        return false;
+    bDoubted = false;
+    CoopExtMain(Mgr.Ext).ThingSaid(parts, n);
+    if (!bDoubted || bPlaceSure)
+        return true;
+    s = parts[2];
+    for (i = 3; i < n; i++)
+        s = s$"|"$parts[i];
+    j = -1;
+    for (i = 0; i < ArrayCount(LateWord); i++)
+    {
+        if (LateWord[i] == s)
+            j = i;
+        else if (LateWord[i] == "" && j < 0)
+            j = i;
+    }
+    if (j >= 0)
+    {
+        LateWord[j] = s;
+        LateJumps[j] = Mgr.Ext.PeerJumps();
+    }
+    else
+        Refuse(s);
+    return true;
+}
+
+function Refuse(string word)
+{
+    CoopExtMain(Mgr.Ext).Obstacles.Refuse(word);
+    CoopExtMain(Mgr.Ext).Counts.Refuse(word);
+}
+
+function LateTick()
+{
+    local int i, n;
+    local string f[24];
+
+    for (i = 0; i < ArrayCount(LateWord); i++)
+    {
+        if (LateWord[i] == "")
+            continue;
+        if (LateJumps[i] == Mgr.Ext.PeerJumps())
+        {
+            if (!CoopExtMain(Mgr.Ext).Session.PlaceCounts())
+                continue;
+            n = class'CoopManager'.static.StrSplit("||"$LateWord[i]$"|", "|", f);
+            bDoubted = false;
+            bPlaceSure = true;
+            CoopExtMain(Mgr.Ext).ThingSaid(f, n);
+            bPlaceSure = false;
+        }
+        else
+            Refuse(LateWord[i]);
+        LateWord[i] = "";
+    }
+}
+
+// Host: the guest moves m. Near to it: always. From afar something must lead
+// to it (a switch, a scene); what we cannot explain is limited, not refused:
+// a chain of events may end long after the guest has walked on.
+function bool MayMove(Mover m)
+{
+    local float now;
+
+    if (GuestNear(m.Location, SET_OFF_REACH) || GuestNear(m.BasePos, SET_OFF_REACH))
+        return true;
+    now = Mgr.Level.TimeSeconds;
+    if (FarAt > now)
+        FarAt = 0;
+    FarTokens = FMin(FAR_BURST, FarTokens + (now - FarAt) * FAR_RATE);
+    FarAt = now;
+    if (FarTokens < 1)
+        return false;
+    if (m.Tag != '' && m.Tag != m.Class.Name && PeerCanSetOff(m.Tag))
+        FarTokens -= 0.1;
+    else
+        FarTokens -= 1;
     return true;
 }
 
@@ -355,10 +725,26 @@ function bool PeerMessage(out string parts[24], int n)
 function Adopt(int i, Mover m, int key, int prev, bool bMoving, float alpha, float rate,
     vector op, rotator orot, vector loc, rotator lrot, vector tgt)
 {
-    // a crate's target is where the push sends it, not a fixed keyframe
+    local bool bFar;
+
+    // a crate's target is where the push sends it, not a fixed keyframe; at
+    // rest it stands where it stands (its keyframe 0 stays where it began)
     if (m.IsA('GridMover'))
+    {
+        bFar = VSize(loc - m.Location) > CRATE_GLIDE || Abs(loc.Z - m.Location.Z) > 8.0;
+        bRestDue[i] = byte(!bMoving);
+        RestAt[i] = loc;
+        if (!bMoving)
+            tgt = loc;
+        else if (bFar)
+            PutCrate(m, loc);
         m.KeyPos[key] = tgt - m.BasePos;
+    }
     bSettle[i] = 0;
+    bFollows[i] = byte(bMoving);
+    FollowKey[i] = key;
+    FollowPrev[i] = prev;
+    AdoptAt[i] = Mgr.Level.TimeSeconds;
     if (bMoving)
     {
         m.OldPos = op;
@@ -373,11 +759,12 @@ function Adopt(int i, Mover m, int key, int prev, bool bMoving, float alpha, flo
     }
     if (!m.bInterpolating && VSize(loc - m.Location) < 2.0 && SameRot(lrot, m.Rotation))
     {
+        bRestDue[i] = 0;
         m.KeyNum = key;
         m.PrevKeyNum = prev;
         return;
     }
-    if (m.IsA('GridMover') || VSize(m.BasePos + m.KeyPos[key] - loc) < 4.0)
+    if (!bFar && VSize(m.BasePos + m.KeyPos[key] - loc) < 4.0)
     {
         m.OldPos = m.Location;
         m.OldRot = m.Rotation;
@@ -392,8 +779,14 @@ function Adopt(int i, Mover m, int key, int prev, bool bMoving, float alpha, flo
         SettlePrev[i] = prev;
         return;
     }
-    // stopped between keyframes
-    m.SetLocation(loc);
+    // stopped between keyframes, or a crate that is far off
+    if (bFar)
+    {
+        m.bInterpolating = false;
+        PutCrate(m, loc);
+    }
+    else
+        m.SetLocation(loc);
     m.SetRotation(lrot);
     m.KeyNum = key;
     m.PrevKeyNum = prev;
@@ -424,40 +817,376 @@ static function bool LocalOnly(Actor a)
         || a.IsA('FadeViewTrigger') || a.IsA('TriggerShakeCamera') || a.IsA('TriggeredViewFlash') || a.IsA('CameraTrigger')
         || a.IsA('SpellLessonTrigger') || a.IsA('DuelTrigger') || a.IsA('BossEncounterTrigger') || a.IsA('SpellChallengeTrigger')
         || a.IsA('hideTrigger') || a.IsA('M212HideTrigger') || a.IsA('TriggerEndDemo') || a.IsA('HarryToGoyleTrigger')
-        || a.IsA('giveTrigger') || a.IsA('SpecialEvent') || a.IsA('TriggerTurnOnAllSpells') || a.IsA('CardLockTrigger')
+        || a.IsA('giveTrigger') || (a.IsA('SpecialEvent') && !a.IsA('Sound_FX')) || a.IsA('TriggerTurnOnAllSpells') || a.IsA('CardLockTrigger')
         || a.IsA('StarsTrigger') || a.IsA('GiveHousePoints') || a.IsA('PlayerPawn');
 }
 
 // Everything the event reaches (through dispatchers, counters and what the
 // targets fire in turn, a few steps deep) acts on the world.
-function bool SafeEvent(name ev, int depth)
+function bool SafeEvent(name ev)
 {
-    local Actor a;
-    local int k;
+    local int i;
 
     if (ev == '')
-        return depth > 0;
-    if (depth > 4)
-        return true;
-    foreach Mgr.AllActors(class'Actor', a, ev)
+        return false;
+    if (SafeLevel != Mgr.Level)
     {
-        if (LocalOnly(a))
-            return false;
-        if (Dispatcher(a) != None)
-        {
-            for (k = 0; k < 8; k++)
-                if (Dispatcher(a).OutEvents[k] != '' && !SafeEvent(Dispatcher(a).OutEvents[k], depth + 1))
-                    return false;
-        }
-        else if (RoundRobin(a) != None)
-        {
-            for (k = 0; k < 16; k++)
-                if (RoundRobin(a).OutEvents[k] != '' && !SafeEvent(RoundRobin(a).OutEvents[k], depth + 1))
-                    return false;
-        }
-        if (a.Event != '' && a.Event != ev && !SafeEvent(a.Event, depth + 1))
-            return false;
+        SafeLevel = Mgr.Level;
+        NumSafe = 0;
     }
+    for (i = 0; i < NumSafe; i++)
+        if (SafeName[i] == ev)
+            return bSafe[i] != 0;
+    i = int(FollowEvent(ev));
+    if (NumSafe < ArrayCount(SafeName))
+    {
+        SafeName[NumSafe] = ev;
+        bSafe[NumSafe++] = byte(i);
+    }
+    return i != 0;
+}
+
+// Everything that follows from ev. Each event is looked at once: on a map
+// with long chains the ways through them are countless.
+function bool FollowEvent(name ev)
+{
+    local Actor a;
+    local name Todo[64];
+    local int i, k, n;
+
+    Todo[n++] = ev;
+    for (i = 0; i < n; i++)
+        foreach Mgr.AllActors(class'Actor', a, Todo[i])
+        {
+            if (OnlySwitched(a))
+                continue;
+            if (LocalOnly(a) || !AddTodo(Todo, n, a.Event))
+                return false;
+            if (Dispatcher(a) != None)
+            {
+                for (k = 0; k < ArrayCount(Dispatcher(a).OutEvents); k++)
+                    if (!AddTodo(Todo, n, Dispatcher(a).OutEvents[k]))
+                        return false;
+            }
+            else if (RoundRobin(a) != None)
+                for (k = 0; k < ArrayCount(RoundRobin(a).OutEvents); k++)
+                    if (!AddTodo(Todo, n, RoundRobin(a).OutEvents[k]))
+                        return false;
+        }
+    return true;
+}
+
+// A spell's target that is switched on or off: what it leads to waits for the
+// spell (the Whomping Willow's knot, the spider pit).
+static function bool OnlySwitched(Actor a)
+{
+    return a.IsA('spellTrigger') && (a.InitialState == 'OtherTriggerTurnsOn' || a.InitialState == 'OtherTriggerTurnsOff')
+        && !Trigger(a).bDoActionWhenTriggered && !Trigger(a).bSendEventOnEvent;
+}
+
+// The guest is near something that leads to ev, or nothing the map places
+// anywhere does (a cutscene's script). bOnMap: only what the map places counts.
+function bool PeerCanSetOff(name ev, optional bool bOnMap)
+{
+    local int i, r;
+    local bool bBefore;
+
+    // (each look goes through the whole map: a flood of messages costs one)
+    for (i = 0; i < ArrayCount(NearTag); i++)
+        if (!bPlaceSure && NearTag[i] == ev && Abs(Mgr.Level.TimeSeconds - NearAt[i]) < 0.25)
+            break;
+    if (bPlaceSure)
+        r = LookNear(ev);
+    else if (i == ArrayCount(NearTag))
+    {
+        bBefore = bDoubted;
+        bDoubted = false;
+        r = LookNear(ev);
+        i = NearNo;
+        NearNo = (NearNo + 1) % ArrayCount(NearTag);
+        NearTag[i] = ev;
+        NearAt[i] = Mgr.Level.TimeSeconds;
+        NearIs[i] = r;
+        NearDoubt[i] = byte(bDoubted && r != 3);
+        bDoubted = bBefore;
+    }
+    if (!bPlaceSure)
+    {
+        r = NearIs[i];
+        if (NearDoubt[i] != 0)
+            bDoubted = true;
+    }
+    return (r & 1) != 0 || (r == 0 && !bOnMap);
+}
+
+function int LookNear(name ev)
+{
+    local Actor a;
+    local name Todo[64];
+    local int i, n;
+    local bool bFar;
+
+    Todo[n++] = ev;
+    for (i = 0; i < n && i < 6; i++)
+        foreach Mgr.AllActors(class'Actor', a)
+        {
+            if (!class'CoopExtCounts'.static.SetsOff(a, Todo[i]))
+                continue;
+            if (Dispatcher(a) != None || Counter(a) != None || RoundRobin(a) != None)
+                AddTodo(Todo, n, a.Tag);
+            else if (GuestNear(a.Location, SET_OFF_REACH))
+                return 3;
+            else
+                bFar = true;
+        }
+    if (bFar)
+        return 2;
+    return 0;
+}
+
+// Something in what follows from ev is for both, something for the one who
+// set it off (the rest: SafeEvent). Not where a fight, a lesson or another
+// map begins: whoever comes sets that off themselves.
+function bool MixedEvent(name ev)
+{
+    local Actor a;
+    local name Todo[64];
+    local int i, k, n;
+    local bool bWorld;
+
+    if (ev == '' || SafeEvent(ev))
+        return false;
+    Todo[n++] = ev;
+    for (i = 0; i < n; i++)
+        foreach Mgr.AllActors(class'Actor', a, Todo[i])
+        {
+            if (a.IsA('BossEncounterTrigger') || a.IsA('DuelTrigger') || a.IsA('SpellLessonTrigger') || a.IsA('SpellChallengeTrigger')
+                || a.IsA('HarryToGoyleTrigger') || a.IsA('TriggerChangeLevel') || a.IsA('M212ChangeLevel') || a.IsA('TriggerEndDemo'))
+                return false;
+            if (Dispatcher(a) != None)
+            {
+                for (k = 0; k < ArrayCount(Dispatcher(a).OutEvents); k++)
+                    if (!AddTodo(Todo, n, Dispatcher(a).OutEvents[k]))
+                        return false;
+            }
+            else if (!LocalOnly(a))
+                bWorld = true;
+        }
+    return bWorld;
+}
+
+// Our player comes to what the partner has set off: their own part of it.
+function OwnPart(name ev)
+{
+    local Actor a;
+    local name Todo[64];
+    local int i, k, n;
+
+    AddTodo(Todo, n, ev);
+    for (i = 0; i < n; i++)
+        foreach Mgr.AllActors(class'Actor', a, Todo[i])
+        {
+            if (Dispatcher(a) != None)
+            {
+                for (k = 0; k < ArrayCount(Dispatcher(a).OutEvents); k++)
+                    AddTodo(Todo, n, Dispatcher(a).OutEvents[k]);
+            }
+            else if (LocalOnly(a) && (CutScene(a) == None || (!CutScene(a).bPlaying && CutScene(a).nPlayedCount == 0)))
+                a.Trigger(Mgr.Player, Mgr.Player);
+        }
+}
+
+// A cutscene that plays every time follows from ev.
+function bool ShowsAgain(name ev)
+{
+    local Actor a;
+    local name Todo[64];
+    local int i, k, n;
+
+    AddTodo(Todo, n, ev);
+    for (i = 0; i < n; i++)
+        foreach Mgr.AllActors(class'Actor', a, Todo[i])
+        {
+            if (CutScene(a) != None && !CutScene(a).bPlayOnce)
+                return true;
+            if (Dispatcher(a) != None)
+                for (k = 0; k < ArrayCount(Dispatcher(a).OutEvents); k++)
+                    AddTodo(Todo, n, Dispatcher(a).OutEvents[k]);
+        }
+    return false;
+}
+
+// The dispatchers among these events send this one twice: over and back.
+function bool SentTwice(out name Todo[64], int n, name ev)
+{
+    local Dispatcher d;
+    local int i, k, times;
+
+    for (i = 0; i < n; i++)
+        foreach Mgr.AllActors(class'Dispatcher', d, Todo[i])
+            for (k = 0; k < ArrayCount(d.OutEvents); k++)
+                if (d.OutEvents[k] == ev)
+                    times++;
+    return times > 0 && (times & 1) == 0;
+}
+
+// ev has happened in the partner's game, as it says. What has not come here
+// from there happens now. bWorldOnly: without what only the one who set it
+// off gets, and without movers and lifts: their places come by themselves
+// (MV), and a second event would shut an open door.
+function MakeUp(name ev, optional bool bWorldOnly)
+{
+    local Actor a;
+    local name Todo[64];
+    local int i, k, n;
+
+    AddTodo(Todo, n, ev);
+    for (i = 0; i < n; i++)
+        foreach Mgr.AllActors(class'Actor', a, Todo[i])
+        {
+            if (Dispatcher(a) != None)
+            {
+                for (k = 0; k < ArrayCount(Dispatcher(a).OutEvents); k++)
+                    AddTodo(Todo, n, Dispatcher(a).OutEvents[k]);
+                continue;
+            }
+            if (bWorldOnly)
+            {
+                if (LocalOnly(a) || ElevatorTrigger(a) != None)
+                    continue;
+                if (Mover(a) != None && !a.IsA('RotatingMover'))
+                {
+                    BehindMover(Mover(a));
+                    continue;
+                }
+                if (a.Class.Name == 'Trigger')
+                {
+                    if (PassesOn(Trigger(a)))
+                        AddTodo(Todo, n, a.Event);
+                    continue;
+                }
+            }
+            if (a.InitialState == 'OtherTriggerToggles' && SentTwice(Todo, n, Todo[i]))
+                continue;
+            if (Mover(a) != None && (Mover(a).KeyNum != 0 || a.bInterpolating))
+            {
+                BehindMover(Mover(a));
+                continue;
+            }
+            if (ElevatorTrigger(a) != None && LiftIsThere(ElevatorTrigger(a)))
+                continue;
+            if (CutScene(a) != None && (CutScene(a).bPlaying || CutScene(a).nPlayedCount > 0))
+                continue;
+            if (a.IsA('SecretAreaMarker') && SecretAreaMarker(a).bFound)
+                continue;
+            Mgr.DebugLog("world: "$a.Name$" had not followed from "$Mgr.RemoteName$"'s game");
+            a.Trigger(Mgr.Player, Mgr.Player);
+        }
+}
+
+// A trigger gets an event: switched as it does itself. True: it sends its
+// own on (which the caller follows).
+function bool PassesOn(Trigger t)
+{
+    local Trigger u;
+    local bool bSends;
+
+    if (t.InitialState == 'OtherTriggerTurnsOn')
+        t.bInitiallyActive = true;
+    else if (t.InitialState == 'OtherTriggerTurnsOff')
+        t.bInitiallyActive = false;
+    bSends = t.Event != '' && t.bInitiallyActive && (t.bDoActionWhenTriggered || t.bSendEventOnEvent);
+    if (bSends)
+        foreach Mgr.AllActors(class'Trigger', u, t.Event)
+            if (u.InitialState == 'OtherTriggerDetermines')
+                u.bInitiallyActive = int(t.TellOtherTrigger) == 0;   // TOT_TurnOn
+    return bSends;
+}
+
+// A spell's target gets an event that switches it.
+function SwitchSpell(Trigger t)
+{
+    if (t.InitialState == 'OtherTriggerTurnsOn')
+        t.bInitiallyActive = true;
+    else if (t.InitialState == 'OtherTriggerTurnsOff')
+        t.bInitiallyActive = false;
+    else if (t.InitialState == 'OtherTriggerToggles' && !SafeEvent(t.Event))
+        t.bInitiallyActive = !t.bInitiallyActive;   // (the others: CoopExtObstacles, OA)
+    else
+        return;
+    t.bProjTarget = t.bInitiallyActive;
+}
+
+// A mover whose place comes from the partner's game (MV) never tells here
+// that it has arrived. What waits for that and has no sync of its own; doing
+// it twice changes nothing.
+function BehindMover(Mover m)
+{
+    local Actor a;
+
+    if (m.Event == '')
+        return;
+    foreach Mgr.AllActors(class'Actor', a, m.Event)
+        if ((a.IsA('SpongifyPad') && a.IsInState('stateWaitForEvent')) || a.IsA('DD39Adv6PigDirector'))
+            a.Trigger(m, Mgr.Player);
+        else if (a.IsA('spellTrigger') && a.InitialState != 'OtherTriggerToggles')
+            SwitchSpell(Trigger(a));
+}
+
+// ev has happened in the host's game and all it does to the world comes from
+// there: the switches it turns here.
+function SwitchAsAfter(name ev)
+{
+    local Actor a;
+    local name Todo[64];
+    local int i, k, n;
+
+    AddTodo(Todo, n, ev);
+    for (i = 0; i < n; i++)
+        foreach Mgr.AllActors(class'Actor', a, Todo[i])
+        {
+            if (Dispatcher(a) != None)
+            {
+                for (k = 0; k < ArrayCount(Dispatcher(a).OutEvents); k++)
+                    AddTodo(Todo, n, Dispatcher(a).OutEvents[k]);
+            }
+            else if (Mover(a) != None)
+                BehindMover(Mover(a));
+            else if (a.IsA('spellTrigger'))
+            {
+                // (off for a scene and on again)
+                if (a.InitialState != 'OtherTriggerToggles' || !SentTwice(Todo, n, Todo[i]))
+                    SwitchSpell(Trigger(a));
+            }
+            else if (a.Class.Name == 'Trigger' && PassesOn(Trigger(a)))
+                AddTodo(Todo, n, a.Event);
+        }
+}
+
+function bool LiftIsThere(ElevatorTrigger t)
+{
+    local ElevatorMover m;
+
+    if (t.Event != '')
+        foreach Mgr.AllActors(class'ElevatorMover', m, t.Event)
+            if (int(m.KeyNum) != t.GotoKeyframe && !m.bInterpolating)
+                return false;
+    return true;
+}
+
+// False: too many to follow.
+static function bool AddTodo(out name Todo[64], out int n, name ev)
+{
+    local int i;
+
+    if (ev == '')
+        return true;
+    for (i = 0; i < n; i++)
+        if (Todo[i] == ev)
+            return true;
+    if (n >= ArrayCount(Todo))
+        return false;
+    Todo[n++] = ev;
     return true;
 }
 
@@ -490,16 +1219,35 @@ function TriggerTick()
             continue;
         bIn = Inside(t, Mgr.RLoc, r, h);
         if (bIn == (bTrigIn[i] != 0))
+        {
+            // in and out again while our cutscene ran
+            if (bVisit[i] != 0 && !Mgr.InCutscene() && !Mgr.CutsceneHeld())
+            {
+                bVisit[i] = 0;
+                if (!bIn && t.bCollideActors && !Inside(t, Mgr.Player.Location, r, h))
+                {
+                    t.Touch(Mgr.Player);
+                    t.UnTouch(Mgr.Player);
+                }
+            }
             continue;
+        }
+        if (Mgr.InCutscene() || Mgr.CutsceneHeld())
+        {
+            if (bIn)
+                bVisit[i] = 1;   // (after our cutscene)
+            continue;
+        }
         bTrigIn[i] = byte(bIn);
-        // spent (once only) or switched off; in a cutscene of ours
-        if (!t.bCollideActors || Mgr.InCutscene() || Mgr.CutsceneHeld())
-            continue;
+        bVisit[i] = 0;
+        if (!t.bCollideActors)
+            continue;   // spent (once only, see CoopExtObstacles) or switched off
         if (Inside(t, Mgr.Player.Location, r, h))
             continue;
         if (bIn)
         {
-            Mgr.DebugLog("world sync: "$Mgr.RemoteName$" entered "$t.Name);
+            if (Mgr.MayPeerSay())
+                Mgr.DebugLog("world sync: "$Mgr.RemoteName$" entered "$t.Name);
             t.Touch(Mgr.Player);
         }
         else

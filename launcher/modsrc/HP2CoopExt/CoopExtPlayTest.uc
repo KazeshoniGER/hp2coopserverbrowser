@@ -4,7 +4,10 @@
 // games, both collect, the guest defeats what it runs, the host collects the
 // drops. The counters of both games are logged after each step and have to
 // be the same. On two maps it plays something else: bars that shut and the
-// last save (Adv1Willow), a crash of the flying car (FlyingFordCutScene).
+// last save, then the guest's own save, load, pause and exit (Adv1Willow),
+// a crash of the flying car (FlyingFordCutScene). Where doors wait
+// (CoopExtGates), each of them: the host walks through, it is set off and
+// has to stay open; the guest walks through and it has to shut.
 //================================================================================
 
 class CoopExtPlayTest extends Object
@@ -20,9 +23,15 @@ var CoopExtCheck Check;
 var CoopExtMatch Match;
 var float Clock;
 var int Step;
-var int Round;                // these go on after a loaded save (the default is kept)
+var config int Round;         // these go on after a loaded save
 var vector WalkTo;
 var bool bWalk;
+var int PauseAt;              // wall clock, the pause of the test
+var bool bPauseEnded;
+var bool bTold;
+var int DoorNo, DoorStep;     // the door in turn: number of its mover
+var float DoorClock;
+var vector DoorAt, DoorDir;
 
 // When step n starts, in seconds with both players here (-1: no more).
 static function float StepAt(int n)
@@ -46,22 +55,55 @@ static function float StepAt(int n)
 
 function Tick(float dt)
 {
+    // what we have at the start of each level
+    if (bOn && !bTold && Mgr.Player != None && Mgr.bConnected && !Mgr.bChapterReload && !CoopExtMain(Mgr.Ext).Progress.Pending())
+    {
+        bTold = true;
+        Mgr.LogMsg("PLAY level "$Mgr.MapName()$": "$Check.Globals());
+    }
     if (bOn && Mgr.Player != None && (Mgr.MapName() == "ADV1WILLOW" || Mgr.MapName() == "FLYINGFORDCUTSCENE"))
     {
         if (Mgr.PartnerOnMap() && !Mgr.InCutscene() && !Mgr.CutsceneHeld())
             RoundTick(dt);
         return;
     }
-    if (!bOn || Mgr.Player == None || !Mgr.PartnerOnMap() || Mgr.InCutscene() || StepAt(Step) < 0)
+    if (!bOn || Mgr.Player == None || !Mgr.PartnerOnMap() || Mgr.InCutscene())
         return;
+    if (StepAt(Step) < 0)
+    {
+        DoorTick(dt);
+        return;
+    }
     Clock += dt;
     if (Clock >= StepAt(Step))
         Play(Step++);
 }
 
+// The game stands still, only this runs on.
+function PausedTick()
+{
+    local CoopExtSession s;
+
+    s = CoopExtMain(Mgr.Ext).Session;
+    if (!bOn || !s.Paused())
+        return;
+    if (PauseAt == 0)
+    {
+        PauseAt = Mgr.WallSeconds();
+        Mgr.LogMsg("PLAY: paused="$(Mgr.Level.Pauser != "")$", "$s.PauseHint());
+    }
+    else if (!Mgr.bIsHost && !bPauseEnded && Mgr.WallPassed(PauseAt, 5))
+    {
+        bPauseEnded = true;
+        s.MenuPause();
+    }
+}
+
 function NextRound()
 {
-    default.Round++;
+    Round++;
+    default.Round = Round;
+    SaveConfig();
     Clock = 0;
 }
 
@@ -72,24 +114,95 @@ function PutAt(float x, float y, float z)
     v.X = x;
     v.Y = y;
     v.Z = z;
-    Mgr.LogMsg("PLAY round "$default.Round$": put there="$Mgr.Player.SetLocation(v)$" at "$Mgr.Player.Location);
+    Mgr.LogMsg("PLAY round "$Round$": put there="$Mgr.Player.SetLocation(v)$" at "$Mgr.Player.Location);
+}
+
+function Walk(float dt)
+{
+    local vector d;
+
+    if (!bWalk)
+        return;
+    d = WalkTo - Mgr.Player.Location;
+    d.Z = 0;
+    if (VSize(d) < 20)
+        bWalk = false;
+    else
+        Mgr.Player.SetLocation(Mgr.Player.Location + Normal(d) * FMin(VSize(d), 300 * dt));
+}
+
+function DoorTick(float dt)
+{
+    local CoopExtGates g;
+    local vector v;
+    local int k, best;
+
+    g = CoopExtMain(Mgr.Ext).Gates;
+    if (DoorNo >= 10000)
+        return;
+    DoorClock += dt;
+    Walk(dt);
+    switch (DoorStep)
+    {
+        case 0:   // both before it
+            if (DoorClock < 2)
+                return;
+            best = -1;
+            for (k = 0; k < ArrayCount(g.WaitGate); k++)
+                if (g.WaitGate[k] >= 0 && g.Gate[g.WaitGate[k]] >= DoorNo
+                    && (best < 0 || g.WaitGate[k] < g.WaitGate[best]))
+                    best = k;
+            if (best < 0)
+            {
+                DoorNo = 10000;
+                Mgr.LogMsg("PLAY door: no more");
+                return;
+            }
+            DoorNo = g.Gate[g.WaitGate[best]];
+            Kept.TestDoor = Kept.MoverAt(DoorNo);
+            DoorAt = g.WaitAt[best];
+            DoorDir = g.WaitDir[best];
+            if (DoorDir.X + DoorDir.Y < 0)
+                DoorDir = -DoorDir;
+            v = DoorAt - DoorDir * (100 + 50 * int(Mgr.bIsHost));
+            PutAt(v.X, v.Y, v.Z);
+            break;
+        case 1:   // the host goes through
+            if (DoorClock < 2)
+                return;
+            WalkTo = DoorAt + DoorDir * 140;
+            bWalk = Mgr.bIsHost;
+            break;
+        case 2:
+            if (DoorClock < 3)
+                return;
+            Mgr.Player.TriggerEvent(Kept.TestDoor.Tag, None, None);
+            break;
+        case 3:   // still open? the guest comes after
+            if (DoorClock < 3)
+                return;
+            Mgr.LogMsg("PLAY door "$Kept.TestDoor.Tag$": one through, key="$Kept.TestDoor.KeyNum$" at "$Mgr.Player.Location);
+            WalkTo = DoorAt + DoorDir * 90;
+            bWalk = !Mgr.bIsHost;
+            break;
+        case 4:
+            if (DoorClock < 5)
+                return;
+            Mgr.LogMsg("PLAY door "$Kept.TestDoor.Tag$": both through, key="$Kept.TestDoor.KeyNum$" at "$Mgr.Player.Location);
+            DoorNo++;
+            break;
+    }
+    DoorClock = 0;
+    DoorStep = (DoorStep + 1) % 5;
 }
 
 function RoundTick(float dt)
 {
     local Mover m;
-    local vector d;
+    local TriggerChangeLevel t;
 
     Clock += dt;
-    if (bWalk)
-    {
-        d = WalkTo - Mgr.Player.Location;
-        d.Z = 0;
-        if (VSize(d) < 20)
-            bWalk = false;
-        else
-            Mgr.Player.SetLocation(Mgr.Player.Location + Normal(d) * FMin(VSize(d), 300 * dt));
-    }
+    Walk(dt);
     if (Mgr.MapName() == "FLYINGFORDCUTSCENE")
     {
         if (Match.Choosing())
@@ -100,18 +213,18 @@ function RoundTick(float dt)
         }
         if (!Match.Playing() && !Match.Watching())
             return;
-        if (default.Round < 2 && Clock > 12)
+        if (Round < 2 && Clock > 12)
         {
             NextRound();
             if (Match.Playing())
             {
-                Mgr.LogMsg("PLAY round "$default.Round$": our car crashes");
+                Mgr.LogMsg("PLAY round "$Round$": our car crashes");
                 Mgr.Player.TriggerEvent('PlaneCrashCS', None, None);
             }
         }
         return;
     }
-    switch (default.Round)
+    switch (Round)
     {
         case 0:   // the host walks through the bars, the guest stays outside
             if (Clock < 8)
@@ -167,7 +280,59 @@ function RoundTick(float dt)
             NextRound();
             Mgr.LogMsg("PLAY: after the load map="$Mgr.MapName()$" partner map="$Mgr.RemoteMap$" figure hidden="$(Mgr.Puppet == None || Mgr.Puppet.bHidden));
             break;
+        case 8:   // the guest saves: both do
+            if (Clock < 8)
+                return;
+            NextRound();
+            Mgr.LogMsg("PLAY: difficulty "$Mgr.Player.Difficulty$", world "$CoopExtMain(Mgr.Ext).Session.WorldNo);
+            if (!Mgr.bIsHost)
+                Mgr.Player.SaveGame();
+            break;
+        case 9:   // it loads for no reason: the host says no
+            if (Clock < 8)
+                return;
+            NextRound();
+            if (!Mgr.bIsHost)
+                Mgr.Player.ConsoleCommand("LoadGame 0");
+            break;
+        case 10:  // a pause for both, ended by the guest (PausedTick)
+            if (Clock < 5)
+                return;
+            NextRound();
+            if (!Mgr.bIsHost)
+                CoopExtMain(Mgr.Ext).Session.MenuPause();
+            break;
+        case 11:
+            if (PauseAt != 0)
+                NextRound();
+            break;
+        case 12:  // the guest takes an exit: both change the map
+            if (Clock < 6)
+                return;
+            NextRound();
+            Mgr.LogMsg("PLAY: the pause is over");
+            if (Mgr.bIsHost)
+                break;
+            foreach Mgr.AllActors(class'TriggerChangeLevel', t)
+                if (Mgr.KnownMap(Mgr.StrReplace(Caps(t.NewMapName), ".UNR", "")))
+                {
+                    Mgr.LogMsg("PLAY: exit "$t$" to "$t.NewMapName);
+                    t.ProcessTrigger();
+                    break;
+                }
+            break;
     }
+}
+
+// (EntryHall_Hub has one without a place, outside of everything)
+function chestbronze Chest()
+{
+    local chestbronze c;
+
+    foreach Mgr.AllActors(class'chestbronze', c)
+        if (c.Location != vect(0,0,0))
+            return c;
+    return None;
 }
 
 function Play(int n)
@@ -179,13 +344,11 @@ function Play(int n)
     switch (n)
     {
         case 0:
-            foreach Mgr.AllActors(class'chestbronze', c)
-                break;
+            c = Chest();
             Say("chest "$c$", moved="$MoveNear(c));
             break;
         case 1:
-            foreach Mgr.AllActors(class'chestbronze', c)
-                break;
+            c = Chest();
             if (c != None)
                 c.HandleSpellAlohomora();
             break;

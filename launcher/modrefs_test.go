@@ -88,3 +88,41 @@ func TestLongListsStayInside(t *testing.T) {
 		}
 	}
 }
+
+// A class of ours that takes the place of one of the game's ("injects") moves
+// the game's states to another class. A save of a version before that names
+// the old ones: loading it crashes the game. So none is added to those that
+// 0.1.10 had, except classes without states of their own; people, enemies and
+// items are led from outside instead.
+func TestNoNewClassesWithStatesReplaced(t *testing.T) {
+	ok := map[string]bool{
+		"hprop": true, "lumostrigger": true, // (ModFolder without the Extended Mod)
+		"harry": true, "cutscene": true, "hphud": true, "feingamepage": true, "savepoint": true,
+		"basespell": true, "whompwrcontroller": true,
+		"quidditchcommentator": true, "quidditchcrowddialogmgr": true,
+		"quidditchplayerdialogmgr": true, "quidditchtauntmgr": true, // no states
+	}
+	inj := regexp.MustCompile(`(?mi)^class\s+\w+\s+injects\s+(\w+)`)
+	n := 0
+	for _, dir := range []string{"modsrc/HGame", "modsrc/HP2CoopExt"} {
+		files, err := modFS.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range files {
+			b, err := modFS.ReadFile(path.Join(dir, f.Name()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if m := inj.FindSubmatch(b); m != nil {
+				n++
+				if !ok[strings.ToLower(string(m[1]))] {
+					t.Errorf("%s replaces %s: saves of older versions would not load", f.Name(), m[1])
+				}
+			}
+		}
+	}
+	if n < 7 {
+		t.Errorf("only %d replaced classes found", n)
+	}
+}

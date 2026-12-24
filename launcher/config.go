@@ -60,6 +60,9 @@ func loadSettings() (*settingsStore, error) {
 	}
 	if st.s.Language == "" {
 		st.s.Language = "en"
+		if l := windowsLanguage(); languages[l] {
+			st.s.Language = l
+		}
 		changed = true
 	}
 	if st.s.Character == "" || !validCharacter(st.s.Character) {

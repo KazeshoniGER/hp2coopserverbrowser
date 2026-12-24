@@ -22,20 +22,25 @@ const CAR_EVERY = 0.05;    // player: the car and the view, 20 a second
 const HUD_EVERY = 0.2;     // player: the display
 const AHEAD = 0.3;         // watcher: at most this long carried on from the last pose
 const SNAP = 600;          // watcher: further away than this jumps there
+const LIGHTS_EVERY = 1.0;  // both: the searchlights' swing
 const FLASH_NEAR = 4000;   // watcher: the lightning flash comes from one this near
 
 // player side
 var float CarAt, HudAt;
+var float LightsAt;        // both sides
 var float HeldSince;       // our car stands still outside a cutscene since
 
 // watcher side
 var bool bFrozen;
 var bool bCarSeen, bNewAnim, bBoost, bHudSeen;
+var bool bShock;           // the partner's car was just hit
+var float ShownAt[4];      // see MayShow
 var vector CLoc, CVel;
 var rotator CRot;
 var float CAt, CFov;
 var name CAnim;
 var float LastHealth, LastSight;
+var bool bHints;           // the hints speak although our car is held
 
 function Init(CoopManager m, string map)
 {
@@ -99,7 +104,42 @@ function SendHud(FlyingCarHarry c, float now)
 {
     HudAt = now;
     Mgr.SendPeer("MFS|"$MatchMap$"|"$int(c.GetCarHealth() * 10)$"|"$int(c.GetCurBoostCharge() * 1000)
-        $"|"$int(c.GetSightLevel() * 10)$"|"$B(c.bBoostExpired || c.IsInState('stateShock')));
+        $"|"$int(c.GetSightLevel() * 10)$"|"$B(c.bBoostExpired || c.IsInState('stateShock'))
+        $"|"$B(c.IsInState('stateShock'))$"|"$Swing(now));
+}
+
+// How long the searchlights have been swinging (all those that swing from
+// the level's start do so together), now and then; else "-".
+function string Swing(float now)
+{
+    local DD39Searchlight l;
+
+    if (now - LightsAt < LIGHTS_EVERY)
+        return "-";
+    LightsAt = now;
+    foreach Mgr.AllActors(class'DD39Searchlight', l)
+        if (l.bStartedOnLoad && l.IsInState('Swinging'))
+            return string(l.ElapsedTime);
+    return "-";
+}
+
+// Our searchlights turn to where they are in the player's game.
+function PeerSwing(string s)
+{
+    local DD39Searchlight l;
+    local float t, off;
+
+    if (s == "-" || (LightsAt > 0 && Mgr.Level.TimeSeconds - LightsAt < LIGHTS_EVERY * 0.5))
+        return;
+    LightsAt = Mgr.Level.TimeSeconds;
+    t = FClamp(Mgr.PeerFloat(s, 100000), 0, 100000);
+    foreach Mgr.AllActors(class'DD39Searchlight', l)
+        if (l.bStartedOnLoad && l.IsInState('Swinging'))
+        {
+            off = t - l.ElapsedTime;
+            if (Abs(off) > 0.05)
+                l.SwingTick(off);
+        }
 }
 
 function string V3(vector v)
@@ -125,6 +165,8 @@ function string B(bool b)
 // watched was loaded and we play now).
 function CarReset(FlyingCarHarry c)
 {
+    Hints(false);
+    class'CoopSubtitles'.static.Hide(HPHud(c.myHUD));
     c.bIsCaptured = false;
     c.SetCollision(c.default.bCollideActors, c.default.bBlockActors, c.default.bBlockPlayers);
     c.bCollideWorld = c.default.bCollideWorld;
@@ -158,6 +200,19 @@ function Hold(FlyingCarHarry c)
     c.Acceleration = vect(0,0,0);
 }
 
+// Spoken hints keep quiet while Harry is held (as in a cutscene). Ours is
+// held all the time: they speak as in the player's game, outside cutscenes.
+function Hints(bool on)
+{
+    local PopupTrigger p;
+
+    if (bHints == on)
+        return;
+    bHints = on;
+    foreach Mgr.AllActors(class'PopupTrigger', p)
+        p.bDoNothingIfHarryCaptured = !on;
+}
+
 function Unfreeze()
 {
     local FlyingCarHarry c;
@@ -166,19 +221,30 @@ function Unfreeze()
         return;
     bFrozen = false;
     c = Car();
-    if (c != None)
-        CarReset(c);
+    if (c == None)
+        return;
+    c.FOVAngle = c.DesiredFOV;
+    CarReset(c);
 }
 
 function WatchTick(float dt, CoopExtWatchCam cam)
 {
     local FlyingCarHarry c;
+    local CoopSubtitles subs;
     local float now;
 
     c = Car();
-    if (c == None)
+    if (c == None || HPHud(c.myHUD) == None || HPHud(c.myHUD).managerCutScene == None)
         return;
     Hold(c);
+    Hints(!Mgr.InCutscene());
+    subs = class'CoopSubtitles'.static.Show(HPHud(c.myHUD));
+    if (subs == None)
+        return;
+    if (Mgr.InCutscene())
+        subs.bHintsOnly = false;
+    else
+        subs.HintsOnly();
     if (!bCarSeen)
         return;
     now = Mgr.Level.TimeSeconds;
@@ -196,7 +262,6 @@ function WatchTick(float dt, CoopExtWatchCam cam)
     if (CFov > 0)
     {
         c.FOVAngle = CFov;
-        c.DesiredFOV = CFov;
     }
     cam.FixVel = CVel;
 }
@@ -251,6 +316,8 @@ function PeerCar(out string parts[24], CoopExtWatchCam cam)
     }
     b = parts[14] == "1";
     c = Car();
+    if (b != bBoost && !MayShow(0, 0.5))
+        b = bBoost;
     if (c != None && c.Trail != None && b != bBoost)
     {
         c.Trail.bEmit = b;
@@ -274,6 +341,17 @@ function PeerCar(out string parts[24], CoopExtWatchCam cam)
         CFov = 0;
 }
 
+// Watching: another flash or sound of kind i, as the partner's game says.
+// Not faster than a flight has them, and not while the game stands still
+// (actors destroyed in a pause pile up).
+function bool MayShow(int i, float gap)
+{
+    if (Mgr.Level.Pauser != "" || (Mgr.Level.TimeSeconds < ShownAt[i] && ShownAt[i] - Mgr.Level.TimeSeconds <= gap))
+        return false;
+    ShownAt[i] = Mgr.Level.TimeSeconds + gap;
+    return true;
+}
+
 // MFS: the display as on the partner's screen; a hit or a sighting there
 // flashes and sounds here too.
 function PeerHud(out string parts[24])
@@ -286,12 +364,22 @@ function PeerHud(out string parts[24])
         return;
     health = FClamp(Mgr.PeerFloat(parts[4], 10000) / 10.0, 0, 100);
     sight = FClamp(Mgr.PeerFloat(parts[6], 10000) / 10.0, 0, 100);
-    if (bHudSeen && health < LastHealth - 0.5)
-    {
+    if (bHudSeen && health < LastHealth - 0.5 && MayShow(1, 1.5))
         Flash(c);
-        c.PlayShockedSound();
+    // the engine stalls until the shock is over (not on the last hit)
+    if ((parts[8] == "1") != bShock && MayShow(2, 0.5))
+    {
+        bShock = !bShock;
+        if (bShock)
+        {
+            c.AmbientSound = None;
+            c.PlayShockedSound();
+        }
+        else
+            c.AmbientSound = c.CarSound;
     }
-    if (bHudSeen && sight > LastSight + 0.5 && c.MuggleMeter != None)
+    PeerSwing(parts[9]);
+    if (bHudSeen && sight > LastSight + 0.5 && c.MuggleMeter != None && MayShow(3, 0.5))
         c.MuggleMeter.PlayMeterSound();
     LastHealth = health;
     LastSight = sight;

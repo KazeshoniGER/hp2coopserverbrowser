@@ -9,6 +9,7 @@ class CoopPuppet extends Pawn;
 
 const SIDE_OFFSET = 80.0;
 const Z_CORRECT = 42.0;
+const OUCH_GAP = 0.5;      // seconds between two cries
 
 var CoopPuppetWand PuppetWand;   // drawn by the engine on models with a wand bone
 var ParticleFX WandFX;           // sparks at the wand tip while the partner aims
@@ -24,6 +25,7 @@ var bool bTargetChanLoop;
 var string PlayerName;
 var float LastPacketAge;
 var AnimChannel SpineChan;
+var float SpineFreeAt;     // see FreeSpine
 var bool bDidFirstPlace;
 // Partner is unconscious: lie down and be a spell target (revive).
 var bool bDowned;
@@ -31,6 +33,7 @@ var vector DownShift;  // collision moved onto the lying body (model kept in pla
 var vector DownPivot;  // the matching PrePivot change (PrePivot turns with the figure)
 var float DownAt;      // when the figure fell
 var CoopManager Mgr;
+var float OuchAt;
 
 // Cutscene: copy the local player's pose every frame (see MirrorPose).
 var Pawn MirrorOf;
@@ -178,6 +181,17 @@ function PlaceFirstTime(vector remoteLoc, rotator remoteRot, vector localLoc, ro
     bHidden = false;
 }
 
+// The upper body does nothing of its own any more. A new channel takes the
+// old one's place: at most four a second, and none while the game stands still
+// (the partner says what the figure does, and actors destroyed in a pause pile up).
+function FreeSpine()
+{
+    if (Level.Pauser != "" || (Level.TimeSeconds < SpineFreeAt && SpineFreeAt - Level.TimeSeconds <= 0.25))
+        return;
+    SpineFreeAt = Level.TimeSeconds + 0.25;
+    ClearSpineChan();
+}
+
 function ClearSpineChan()
 {
     if (SpineChan != None)
@@ -241,7 +255,7 @@ function MirrorTick(float dt)
         if (src == None || src.AnimSequence == '' || src.AnimSequence == 'None' || !SpineChan.HasAnim(src.AnimSequence))
         {
             if (SpineChan.AnimSequence != '' && SpineChan.AnimSequence != 'None')
-                ClearSpineChan();
+                FreeSpine();
         }
         else
         {
@@ -322,7 +336,11 @@ simulated event Tick(float dt)
         {
             // Peer released cast / left channel idle - drop upper-body blend
             if (SpineChan.AnimSequence != '' && SpineChan.AnimSequence != 'None')
-                ClearSpineChan();
+                FreeSpine();
+        }
+        else if (!HasAnim(TargetChanAnim))
+        {
+            // unknown sequence from the peer: ignore
         }
         else if (SpineChan.AnimSequence != TargetChanAnim)
         {
@@ -342,7 +360,7 @@ simulated event Tick(float dt)
                  && SpineChan.AnimSequence == TargetChanAnim)
         {
             // one-shot cast finished on peer side
-            ClearSpineChan();
+            FreeSpine();
         }
     }
 }
@@ -408,8 +426,133 @@ function UpdatePuppetWand()
         PuppetWand.ThirdPersonScale = PuppetWand.Default.ThirdPersonScale * Mgr.WandScale(CharId);
 }
 
-// Like the player's wand (baseWand.StartChargingSpell without a spell):
-// the wand's charge sparks at 20 units past the wand bone.
+// The partner's voice and wand, as the game plays them for Harry - from the
+// partner's figure, with the partner's voice.
+function Say(string snd)
+{
+    local Sound s;
+    local float pitch;
+
+    s = Sound(DynamicLoadObject("AllDialog."$snd, class'Sound'));
+    pitch = 1.0;
+    if (Mgr != None && Mgr.GetExt() != None && !Mgr.Player.bIsGoyle)
+        pitch = Mgr.Ext.VoicePitch(Mgr.RemoteChar);
+    if (s != None && !bHidden)
+        PlaySound(s, SLOT_Talk, 0.75, True, , pitch);
+}
+
+function string OneOf(string a, string b, string c)
+{
+    local int i;
+
+    i = Rand(3);
+    if (i == 0)
+        return a;
+    if (i == 1)
+        return b;
+    return c;
+}
+
+function SayHarry(int k)
+{
+    Say("PC_Hry_SpellCast_0"$k$OneOf("a", "b", "c"));
+}
+
+function SayGoyle(string scene, string emote)
+{
+    Say("PC_AsG_"$OneOf("Adv7aSlyth_"$scene, "Emote_"$emote, "Emote_"$emote$"a"));
+}
+
+// A spell was cast: the words and the wand's sound.
+function CastSounds(ESpellType t)
+{
+    local Sound s;
+    local bool bGoyle;
+
+    if (bHidden || Mgr == None || Mgr.Player == None)
+        return;
+    bGoyle = Mgr.Player.bIsGoyle;
+    switch (t)
+    {
+      case SPELL_Alohomora:
+        s = Sound'cast_Alohomora';
+        if (bGoyle)
+            SayGoyle("20", "12");
+        else
+            SayHarry(1);
+        break;
+      case SPELL_Flipendo:
+        s = Sound'cast_Flipendo';
+        if (bGoyle)
+            SayGoyle("19", "08");
+        else
+            SayHarry(2);
+        break;
+      case SPELL_Lumos:
+        s = Sound'cast_Lumos';
+        if (bGoyle)
+            SayGoyle("21", "09");
+        else
+            SayHarry(3);
+        break;
+      case SPELL_Skurge:
+        s = Sound'cast_Skurge';
+        if (bGoyle)
+            SayGoyle("23", "10");
+        else
+            SayHarry(4);
+        break;
+      case SPELL_Diffindo:
+        s = Sound'cast_Diffindo';
+        if (bGoyle)
+            SayGoyle("22", "11");
+        else
+            SayHarry(5);
+        break;
+      case SPELL_Rictusempra:
+      case SPELL_DuelRictusempra:
+        s = Sound'cast_Rictusempra';
+        if (bGoyle)
+            SayGoyle("18", "07");
+        else
+            SayHarry(6);
+        break;
+      case SPELL_Spongify:
+        s = Sound'cast_Spongify';
+        if (!bGoyle)
+            SayHarry(7);
+        break;
+      case SPELL_DuelMimblewimble:
+        s = Sound'cast_Mimblewimble';
+        SayHarry(8);
+        break;
+      case SPELL_DuelExpelliarmus:
+        SayHarry(9);
+        break;
+    }
+    if (s != None)
+        PlaySound(s, SLOT_None);
+}
+
+// The partner got hurt.
+function Ouch()
+{
+    local float pitch;
+
+    if (bHidden || Mgr == None || Mgr.Player == None || Level.TimeSeconds - OuchAt < OUCH_GAP)
+        return;
+    OuchAt = Level.TimeSeconds;
+    if (Mgr.Player.bIsGoyle)
+    {
+        SayGoyle("26", "13");
+        return;
+    }
+    pitch = 1.0;
+    if (Mgr.GetExt() != None)
+        pitch = Mgr.Ext.VoicePitch(Mgr.RemoteChar);
+    PlaySound(Mgr.Player.HurtSound[Rand(15)], SLOT_Talk, , , , pitch);
+}
+
 function SetWandFX(bool bOn)
 {
     if (bOn && WandFX == None && PuppetWand != None)
@@ -420,11 +563,14 @@ function SetWandFX(bool bOn)
         WandFX.SizeWidth.Base = 8.0;
         WandFX.SizeLength.Base = 8.0;
         WandFX.EnableEmission(True);
+        PlaySound(Sound'Spell_aim', SLOT_Misc);
+        PlaySound(Sound'spell_loop_nl', SLOT_Interact);
     }
     else if (!bOn && WandFX != None)
     {
         WandFX.Shutdown();   // the sparks die out, as on the player's wand
         WandFX = None;
+        StopSound(Sound'spell_loop_nl', SLOT_Interact);
     }
 }
 

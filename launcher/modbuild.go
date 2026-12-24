@@ -994,6 +994,16 @@ func modUpToDate(gameRoot string) bool {
 	return err == nil && string(b) != "" && string(b) == builtStamp(gameRoot)
 }
 
+// buildErr: err as the page shows it; the log keeps the whole of it. A folder
+// we may not write into has its own text (asMsg).
+func buildErr(key string, err error) error {
+	if errors.Is(err, fs.ErrPermission) {
+		return err
+	}
+	log.Printf("mod build: %v", err)
+	return E(key, "detail", err.Error())
+}
+
 // BuildMod builds HGame.u, HP2CoopDraconia.u and HP2CoopExt.u in the build
 // instance and puts them into HP2CoopLauncher\Mod, from where the game
 // instances load them. The game's own folders are not written. The game
@@ -1018,15 +1028,15 @@ func BuildMod(ctx context.Context, gameRoot string, progress func(step string, d
 	progress("sources", 0, 0)
 	classes, err := exportGameClasses(gameRoot, sys)
 	if err != nil {
-		return fmt.Errorf("Extended Mod classes: %w", err)
+		return buildErr("err.buildCompile", fmt.Errorf("Extended Mod classes: %w", err))
 	}
 	src := filepath.Join(settingsDir(), "hgame-src", decompileCommit)
 	if err := fetchSources(ctx, gameSources, src, func(d, t int) { progress("sources", d, t) }); err != nil {
-		return fmt.Errorf("game sources: %w", err)
+		return buildErr("err.buildNet", fmt.Errorf("game sources: %w", err))
 	}
 	coopSrc := filepath.Join(settingsDir(), "coop-src")
 	if err := fetchSources(ctx, coopSources, coopSrc, nil); err != nil {
-		return fmt.Errorf("co-op mod sources: %w", err)
+		return buildErr("err.buildNet", fmt.Errorf("co-op mod sources: %w", err))
 	}
 	// Models first: the character list names the retargeted ones.
 	progress("draconia", 0, 0)
@@ -1068,7 +1078,7 @@ func BuildMod(ctx context.Context, gameRoot string, progress func(step string, d
 	// instance HGame.u is only a link to the game's file.
 	for _, n := range ourPackages {
 		if err := os.Remove(filepath.Join(sys, n)); err != nil && !os.IsNotExist(err) {
-			return fmt.Errorf("%s is in use: %w", n, err)
+			return buildErr("err.buildInUse", fmt.Errorf("%s is in use: %w", n, err))
 		}
 	}
 	uccErr := runUCC(sys, filepath.Join(sys, "UCC.exe"), "make", "-h", "-NoBind", "-Silent")
@@ -1078,7 +1088,7 @@ func BuildMod(ctx context.Context, gameRoot string, progress func(step string, d
 		}
 	}
 	if uccErr != nil {
-		return fmt.Errorf("compile failed: %w (see UCC.log in Documents\\HP2Coop-Build)", uccErr)
+		return buildErr("err.buildCompile", fmt.Errorf("compile failed: %w (see UCC.log in Documents\\HP2Coop-Build)", uccErr))
 	}
 	// The animation files (~27 MB each) are only needed to compile.
 	if old, _ := filepath.Glob(filepath.Join(root, draconiaPkg, "Models", "*.psa")); len(old) > 0 {
@@ -1096,7 +1106,7 @@ func BuildMod(ctx context.Context, gameRoot string, progress func(step string, d
 	for _, n := range ourPackages {
 		dst := filepath.Join(out, n)
 		if err := os.Remove(dst); err != nil && !os.IsNotExist(err) {
-			return fmt.Errorf("%s is in use (close the game): %w", dst, err)
+			return buildErr("err.buildInUse", fmt.Errorf("%s is in use: %w", dst, err))
 		}
 		if err := ensureLinked(filepath.Join(sys, n), dst, linksWork(out)); err != nil {
 			return err

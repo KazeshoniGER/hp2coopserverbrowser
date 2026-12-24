@@ -17,6 +17,9 @@ import (
 
 const defaultMap = "PrivetDr.unr"
 
+// emptyMap: the game's own start-up map, nothing but a floor.
+const emptyMap = "startup.unr"
+
 // The games run from the launcher's own instances (instance.go): the host
 // uses P1, the joining player P2.
 func sandboxExe(gameRoot, player string) string {
@@ -52,6 +55,18 @@ func detectGamePath() string {
 		`C:\Program Files (x86)\Harry Potter\Chamber of Secrets`,
 		`C:\Program Files (x86)\EA GAMES\Harry Potter and the Chamber of Secrets`,
 	)
+	// (its folder is named in the language of the game)
+	for _, pf := range []string{os.Getenv("ProgramFiles(x86)"), os.Getenv("ProgramFiles")} {
+		for _, ea := range []string{"EA GAMES", "Electronic Arts"} {
+			if pf == "" {
+				continue
+			}
+			dirs, _ := os.ReadDir(filepath.Join(pf, ea))
+			for _, d := range dirs {
+				candidates = append(candidates, filepath.Join(pf, ea, d.Name()))
+			}
+		}
+	}
 	for _, c := range candidates {
 		if isGameRoot(c) {
 			return c
@@ -89,13 +104,12 @@ type coopIni struct {
 	PeerCharacter string
 	PeerName      string // shown while the game waits for the partner's first join
 	Solo          bool   // no co-op session: normal single-player game
-	Map           string // map file to start on (default: Privet Drive)
-	// Chapter start: the mod sets this game state and these spells once,
-	// then reloads the map so the level matches the chapter.
-	StartGState string
-	StartSpells string
-	Lang        string // launcher language; decides the game and mod text language
-	NoRevive    bool   // host switched reviving with a spell off
+	Rejoin        bool   // back into a running game: the mod gets the progress from the host
+	// The mod sets state and progress once, then reloads the map so that the
+	// level matches the chapter.
+	gameStart
+	Lang     string // launcher language; decides the game and mod text language
+	NoRevive bool   // host switched reviving with a spell off
 	// FollowMaps: the maps of our own Maps folder the partner may take us
 	// to (comma list, caps); the mod follows no other map.
 	FollowMaps string
@@ -110,8 +124,8 @@ func followMaps(gamePath string) string {
 	}
 	var names []string
 	for _, e := range entries {
-		n, ok := strings.CutSuffix(e.Name(), ".unr")
-		if !ok || e.IsDir() || !mapNameRe.MatchString(n) {
+		n := strings.TrimSuffix(e.Name(), filepath.Ext(e.Name()))
+		if !strings.EqualFold(filepath.Ext(e.Name()), ".unr") || e.IsDir() || !mapNameRe.MatchString(n) {
 			continue
 		}
 		switch strings.ToUpper(n) {
@@ -121,6 +135,14 @@ func followMaps(gamePath string) string {
 		names = append(names, strings.ToUpper(n))
 	}
 	return strings.Join(names, ",")
+}
+
+func cardList(ids []int) string {
+	var s []string
+	for _, id := range ids {
+		s = append(s, itoa(id))
+	}
+	return strings.Join(s, ",")
 }
 
 func boolStr(b bool) string {
@@ -134,8 +156,15 @@ func writeCoopIni(path string, c coopIni) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	content := fmt.Sprintf("[HGame.CoopManager]\r\nLastHost=%s\r\nLastPort=%d\r\nPlayerName=%s\r\nbSessionActive=%s\r\nbWasHost=%s\r\nbShowDebug=False\r\nCharacter=%s\r\nRemoteCharacter=%s\r\nStartGState=%s\r\nStartSpells=%s\r\nbLoopbackOnly=True\r\nbAllowRevive=%s\r\nFollowMaps=%s\r\n[HP2CoopExt.CoopExtRejoin]\r\nStartPartner=%s\r\n[HP2CoopExt.CoopExtHud]\r\nNativeFont=%s\r\n[HP2CoopExt.CoopExtCheck]\r\nbOn=%s\r\nSlowFps=%d\r\nbBreakLink=%s\r\n[HP2CoopExt.CoopExtPlayTest]\r\nbOn=%s\r\n",
-		c.Host, c.Port, c.PlayerName, boolStr(!c.Solo), boolStr(c.WasHost), c.Character, c.PeerCharacter, c.StartGState, c.StartSpells, boolStr(!c.NoRevive), c.FollowMaps, cleanName(c.PeerName, 20), nativeFont[c.Lang], boolStr(syncCheck), slowFPS, boolStr(breakLink), boolStr(playTest))
+	// both games count loads and saves from here (CoopExtSession); one
+	// started again does not know where the other one is
+	world, ownSave := 1, 0
+	if c.Rejoin {
+		world, ownSave = 0, -1
+	}
+	content := fmt.Sprintf("[HGame.CoopManager]\r\nLastHost=%s\r\nLastPort=%d\r\nPlayerName=%s\r\nbSessionActive=%s\r\nbWasHost=%s\r\nbShowDebug=False\r\nCharacter=%s\r\nRemoteCharacter=%s\r\nStartGState=%s\r\nStartSpells=%s\r\nbLoopbackOnly=True\r\nbAllowRevive=%s\r\nFollowMaps=%s\r\n[HP2CoopExt.CoopExtProgress]\r\nStartCards=%s\r\nStartBeans=%d\r\nStartPoints=%d\r\nbStartBicorn=%s\r\nbFetch=%s\r\n[HP2CoopExt.CoopExtSession]\r\nWorldNo=%d\r\nOwnSave=%d\r\nbHasSave=%s\r\n[HP2CoopExt.CoopExtRejoin]\r\nbNoSave=%s\r\nStartPartner=%s\r\n[HP2CoopExt.CoopExtHud]\r\nNativeFont=%s\r\n[HP2CoopExt.CoopExtCheck]\r\nbOn=%s\r\nSlowFps=%d\r\nbBreakLink=%s\r\n[HP2CoopExt.CoopExtPlayTest]\r\nbOn=%s\r\n",
+		c.Host, c.Port, c.PlayerName, boolStr(!c.Solo), boolStr(c.WasHost), c.Character, c.PeerCharacter, c.GState, strings.Join(c.Spells, ","), boolStr(!c.NoRevive), c.FollowMaps,
+		cardList(c.Cards), c.Beans, c.Points, boolStr(c.Bicorn), boolStr(c.Rejoin), world, ownSave, boolStr(c.GState == "LOADSAVE"), boolStr(c.Rejoin && c.GState == ""), cleanName(c.PeerName, 20), nativeFont[c.Lang], boolStr(syncCheck), slowFPS, boolStr(breakLink), boolStr(playTest))
 	return writeGameFile(path, content)
 }
 
@@ -345,25 +374,33 @@ func configuredLanguage(sysDir string) string {
 }
 
 type gameRunner struct {
-	mu   sync.Mutex
-	cmd  *exec.Cmd
-	done chan struct{}
+	mu       sync.Mutex // (never held for long: the page asks Running all the time)
+	starting bool
+	cmd      *exec.Cmd
+	done     chan struct{}
 }
 
 func (g *gameRunner) Running() bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	return g.cmd != nil
+	return g.cmd != nil || g.starting
 }
 
 // Start writes the co-op session INI for the given sandbox and launches it.
 // onExit is called when the game process ends.
 func (g *gameRunner) Start(gameRoot, player string, ini coopIni, onExit func()) error {
 	g.mu.Lock()
-	defer g.mu.Unlock()
-	if g.cmd != nil {
+	if g.cmd != nil || g.starting {
+		g.mu.Unlock()
 		return E("err.gameAlreadyRunning")
 	}
+	g.starting = true
+	g.mu.Unlock()
+	defer func() {
+		g.mu.Lock()
+		g.starting = false
+		g.mu.Unlock()
+	}()
 	sysDir, err := ensureInstance(gameRoot, player, true)
 	if err != nil {
 		log.Printf("instance %s: %v", player, err)
@@ -395,6 +432,11 @@ func (g *gameRunner) Start(gameRoot, player string, ini coopIni, onExit func()) 
 		_ = writeCoopIni(filepath.Join(dir, "HP2Coop.ini"), ini)
 		_ = os.Remove(filepath.Join(dir, "Running.ini"))
 	}
+	settleMapStates(player)
+	// only one from a save goes on with what was left behind
+	if ini.GState != "LOADSAVE" {
+		forgetMapStates(player)
+	}
 	// The map must be the first argument, otherwise the engine ignores it
 	// and loads the empty Startup map.
 	mapFile := ini.Map
@@ -411,11 +453,13 @@ func (g *gameRunner) Start(gameRoot, player string, ini coopIni, onExit func()) 
 	if err := cmd.Start(); err != nil {
 		return err
 	}
-	g.cmd = cmd
 	done := make(chan struct{})
-	g.done = done
+	g.mu.Lock()
+	g.cmd, g.done = cmd, done
+	g.mu.Unlock()
 	go func() {
 		_ = cmd.Wait()
+		settleMapStates(player)
 		g.mu.Lock()
 		g.cmd = nil
 		g.mu.Unlock()

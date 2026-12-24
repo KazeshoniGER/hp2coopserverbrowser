@@ -17,17 +17,24 @@
 
 class CoopExtShots extends Object;
 
-const NUM_KINDS = 7;
+const NUM_KINDS = 10;
 const SCAN_EVERY = 0.05;
 const NEAR_FOE = 450.0;       // a shot belongs to the enemy this near
+const BASIL_REACH = 1000.0;   // ... the Basilisk spits from its head, far from its place
 const NEAR_CRAB = 150.0;      // small fire starts at the crab itself (farther: a large one burst)
 const MAX_FROM_FOE = 650.0;   // a shot from the partner this far from it is not taken
 const SHOT_RATE = 20.0;
 const SHOT_BURST = 40.0;
+const FOE_RATE = 5.0;          // ... of one enemy
+const FOE_BURST = 10.0;
 const SHOT_LIFE = 20.0;       // a shot from the partner is gone after this at the latest
 const HOLD_TICKS = 3;         // the shot's own start would set its path again
 
+const VOLLEY = 0.15;          // spikes of one shot come within this
+
 var CoopManager Mgr;
+var string Shooter;           // the spiky plant whose shot was heard last, ...
+var float VolleyAt;           // ... and when
 var CoopKeep Kept;
 var CoopExtFoes Foes;
 var LevelInfo ForLevel;
@@ -38,6 +45,7 @@ var byte MirrorHold[32];
 var int MirrorNext;
 var byte Left[128];           // bits: the head and the stem this Horklump has left here
 var float ScanAt, Tokens, TokensAt;
+var float FoeTokens[128], FoeAt[128];
 
 function Init(CoopManager m, CoopExtFoes f)
 {
@@ -56,6 +64,9 @@ static function class<Actor> Kind(int k)
         case 4: return class'PoisonCloud';
         case 5: return class'HorklumpsHead';
         case 6: return class'HorklumpsStem';
+        case 7: return class'spellEcto';
+        case 8: return class'AragogSpellAttack';
+        case 9: return class'spellAcidSpit';
     }
     return None;
 }
@@ -80,6 +91,12 @@ static function int KindOf(Actor a)
         return 5;
     if (c == class'HorklumpsStem')
         return 6;
+    if (c == class'spellEcto')
+        return 7;
+    if (c == class'AragogSpellAttack')
+        return 8;
+    if (c == class'spellAcidSpit')
+        return 9;
     return -1;
 }
 
@@ -105,7 +122,7 @@ function Remember(Actor a)
 // on its way: fire has its speed after its first moment, a twig once thrown
 static function bool Ready(Actor a, int k)
 {
-    if (k <= 1)
+    if (k <= 1 || k == 8)
         return VSize(a.Velocity) > 0;
     if (k == 3)
         return a.Physics == PHYS_Falling && a.bCollideActors;
@@ -128,6 +145,8 @@ function Tick(float dt)
             Kept.Mirror[i] = None;
         for (i = 0; i < ArrayCount(Left); i++)
             Left[i] = 0;
+        for (i = 0; i < ArrayCount(FoeAt); i++)
+            FoeAt[i] = 0;
         ScanAt = 0;
     }
     // a partner's shot keeps the partner's path over its own start
@@ -138,10 +157,11 @@ function Tick(float dt)
             if (Kept.Mirror[i] != None && !Kept.Mirror[i].bDeleteMe)
                 Kept.Mirror[i].Velocity = MirrorVel[i];
         }
+    EctoHits();
     if (Mgr.Level.TimeSeconds < ScanAt)
         return;
     ScanAt = Mgr.Level.TimeSeconds + SCAN_EVERY;
-    if (!Foes.bPartnerHere || !Foes.bShooters || Mgr.InCutscene())
+    if (!Foes.bPartnerHere || !Foes.bShooters || Foes.InBigScene())
         return;
     foreach Mgr.DynamicActors(class'Actor', a)
     {
@@ -154,6 +174,8 @@ function Tick(float dt)
             continue;
         if (k == 0)
             i = Foes.ShooterOf(a, NEAR_CRAB, k);
+        else if (k == 9)
+            i = Foes.ShooterOf(a, BASIL_REACH, k);
         else
             i = Foes.ShooterOf(a, NEAR_FOE, k);
         if (i < 0 || Foes.bMine[i] == 0)
@@ -162,6 +184,28 @@ function Tick(float dt)
             $"|"$int(a.Velocity.X)$"|"$int(a.Velocity.Y)$"|"$int(a.Velocity.Z)
             $"|"$(a.Rotation.Pitch & 65535)$"|"$(a.Rotation.Yaw & 65535)$"|"$(a.Rotation.Roll & 65535)
             $"|"$int(a.Owner != None)$"|"$a.DrawScale);
+    }
+}
+
+// Ecto thrown at the partner ends at the partner's figure, as it does at the
+// partner in the partner's game (else it would circle around the figure).
+function EctoHits()
+{
+    local int i;
+    local spellEcto e;
+    local CoopPuppet p;
+
+    p = Mgr.Puppet;
+    if (p == None)
+        return;
+    for (i = 0; i < ArrayCount(Kept.Mirror); i++)
+    {
+        e = spellEcto(Kept.Mirror[i]);
+        if (e == None || e.bDeleteMe || VSize(e.Location - p.Location) > p.CollisionRadius + 25.0)
+            continue;
+        Mgr.Spawn(e.fxHitHarryParticleEffectClass,,, e.Location);
+        e.Destroy();
+        Kept.Mirror[i] = None;
     }
 }
 
@@ -175,7 +219,7 @@ function bool PeerMessage(out string parts[24], int n)
 
     if (parts[2] != "EP")
         return false;
-    if (n < 15 || Mgr.Player == None || ForLevel != Mgr.Level || !Foes.PartnerHere() || Mgr.InCutscene())
+    if (n < 15 || Mgr.Player == None || ForLevel != Mgr.Level || !Foes.PartnerHere() || Foes.InBigScene())
         return true;
     Tokens = FMin(SHOT_BURST, Tokens + (Mgr.Level.TimeSeconds - TokensAt) * SHOT_RATE);
     TokensAt = Mgr.Level.TimeSeconds;
@@ -189,12 +233,19 @@ function bool PeerMessage(out string parts[24], int n)
     // only from an enemy the host gave the partner
     if (i < 0 || Foes.bMine[i] != 0 || (Foes.FShots[i] & (1 << k)) == 0)
         return true;
-    if (k >= 5 && (Left[i] & (1 << (k - 5))) != 0)
+    if (FoeAt[i] == 0)
+        FoeTokens[i] = FOE_BURST;
+    FoeTokens[i] = FMin(FOE_BURST, FoeTokens[i] + (Mgr.Level.TimeSeconds - FoeAt[i]) * FOE_RATE);
+    FoeAt[i] = Mgr.Level.TimeSeconds;
+    if (FoeTokens[i] < 1)
+        return true;
+    FoeTokens[i] -= 1;
+    if ((k == 5 || k == 6) && (Left[i] & (1 << (k - 5))) != 0)
         return true;
     L.X = class'CoopManager'.static.PeerFloat(parts[5], 1000000);
     L.Y = class'CoopManager'.static.PeerFloat(parts[6], 1000000);
     L.Z = class'CoopManager'.static.PeerFloat(parts[7], 1000000);
-    if (VSize(L - Foes.FoePlace(i)) > MAX_FROM_FOE)
+    if (VSize(L - Foes.FoePlace(i)) > MAX_FROM_FOE && (k != 9 || VSize(L - Foes.FoePlace(i)) > BASIL_REACH))
         return true;
     V.X = class'CoopManager'.static.PeerFloat(parts[8], 3000);
     V.Y = class'CoopManager'.static.PeerFloat(parts[9], 3000);
@@ -204,6 +255,10 @@ function bool PeerMessage(out string parts[24], int n)
     R.Roll = int(parts[13]) & 65535;
     if (Foes.Alive(i))
         f = Kept.Foes[i];
+    if (k == 8 && (Aragog(f) == None || parts[14] != "1"))
+        return true;        // (its web is Aragog's to make)
+    if (k == 9 && Basilisk(f) == None)
+        return true;
     if (parts[14] == "1" && f != None)
         a = Mgr.Spawn(Kind(k), f,, L, R);
     else
@@ -211,16 +266,20 @@ function bool PeerMessage(out string parts[24], int n)
     if (a == None)
         return true;
     Setup(a, k, f, V);
+    if (k == 2 && f != None)
+        PlayVolley(parts[4], f);
+    else if (k == 2)
+        PlayVolley(parts[4], a);
     if (n >= 16)
         a.DrawScale = FClamp(class'CoopManager'.static.PeerFloat(parts[15], 10), 0.05, 5.0);
-    if (k >= 5)
+    if (k == 5 || k == 6)
         Left[i] = Left[i] | (1 << (k - 5));
     else if (a.LifeSpan <= 0 || a.LifeSpan > SHOT_LIFE)
         a.LifeSpan = SHOT_LIFE;
     old = Kept.Mirror[MirrorNext];
     if (old != None && !old.bDeleteMe)
     {
-        if (KindOf(old) >= 5)
+        if (KindOf(old) == 5 || KindOf(old) == 6)
             Remember(old);
         else
             old.Destroy();
@@ -230,6 +289,20 @@ function bool PeerMessage(out string parts[24], int n)
     MirrorHold[MirrorNext] = HOLD_TICKS;
     MirrorNext = (MirrorNext + 1) % ArrayCount(Kept.Mirror);
     return true;
+}
+
+// A spiky plant shoots eight spikes at once with one sound (ShootSpikes). It
+// may be gone already: a is one of the spikes.
+function PlayVolley(string plant, Actor a)
+{
+    if (plant == Shooter && Mgr.Level.TimeSeconds >= VolleyAt && Mgr.Level.TimeSeconds < VolleyAt + VOLLEY)
+        return;
+    Shooter = plant;
+    VolleyAt = Mgr.Level.TimeSeconds;
+    if (Rand(2) == 0)
+        a.PlaySound(Sound'spiky_bush_shoot1');
+    else
+        a.PlaySound(Sound'spiky_bush_shoot2');
 }
 
 // What the enemy's own code sets on it, from our copy of that enemy.
@@ -299,5 +372,43 @@ function Setup(Actor a, int k, HChar f, vector V)
             pc.collideRadius = hk.cloudRadius;
             pc.DamageInterval = hk.cloudDamageInterval;
         }
+    }
+    else if (k == 8)
+    {
+        AragogSpellAttack(a).iDamage = Aragog(f).SpellDamage;
+        AragogSpellAttack(a).hitTarget = a.Location + V * 0.75;
+    }
+    else if (k == 9)
+    {
+        // (Basilisk.CastSpitSpell)
+        spellAcidSpit(a).FloorZ = Basilisk(f).FloorZ;
+        if (!Basilisk(f).bDidFirstBattle)
+            spellAcidSpit(a).fPoolShrinkTimeMult = 0.2;
+        a.PlaySound(Sound'Basilisk_spit_acid2',, Basilisk(f).BasilSoundVolume,, Basilisk(f).BasilSoundRadius, RandRange(0.8, 1.2));
+    }
+    else if (k == 7)
+        ThrowEcto(spellEcto(a), BossRailMove(f), V);
+}
+
+// BossRailMove.ShootSpell, at the partner's figure.
+function ThrowEcto(spellEcto e, BossRailMove b, vector V)
+{
+    local Sound s;
+
+    e.InitSpell(b, Mgr.Puppet);
+    e.SeekSpeed = 0.5;      // (as at a player: spellEcto.OnSpellInit)
+    e.Velocity = V;
+    if (e.fxFlyParticleEffect != None)
+        e.fxFlyParticleEffect.ParticlesPerSec.Base *= 4;
+    if (b == None)
+        return;
+    s = Sound'peeves_throw';
+    if (FRand() < 0.5)
+        s = Sound'peeves_throw2';
+    b.PlaySound(s, SLOT_None, RandRange(0.6, 1.0),, 95000, RandRange(0.8, 1.2));
+    if (!b.bHaveThrownYet)
+    {
+        b.bHaveThrownYet = true;
+        b.TriggerEvent(b.TriggerToSendOnFirstThrow, b, b);
     }
 }

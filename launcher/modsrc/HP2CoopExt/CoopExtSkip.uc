@@ -8,6 +8,8 @@ class CoopExtSkip extends Object;
 
 var CoopManager Mgr;
 var bool bSkipLocal, bSkipRemote;
+var string SkipLocalCut;    // the cutscene we voted for
+var float SkipLocalAt;
 var float SkipRemoteAt;
 var string SkipRemoteCut;   // the cutscene the partner voted for
 var string SkipCut;         // to skip here, as soon as the game can
@@ -16,6 +18,7 @@ var bool bWasInCutscene;
 var string SkipVoteText, SkipHintText;
 
 const SKIP_TRY = 4.0;       // seconds a skip waits for its cutscene
+const VOTE_EVERY = 1.0;     // pressed again: the vote is sent again this often
 
 function Init(CoopManager m)
 {
@@ -28,23 +31,31 @@ function LevelReset()
 {
     bSkipLocal = false;
     bSkipRemote = false;
+    SkipLocalCut = "";
     SkipRemoteCut = "";
 }
 
 function VoteSkip()
 {
+    local string cur;
+
+    cur = CurCut();
+    if (cur == "")
+        return;   // between two
     // without the partner (not connected, or a cutscene only we watch):
     // skip at once
     if (!Mgr.bConnected || Mgr.RemoteMap != Mgr.MapName()
         || (CoopExtMain(Mgr.Ext) != None && CoopExtMain(Mgr.Ext).Cut.PlayingAlone()))
     {
-        DoSkip(CurCut());
+        DoSkip(cur);
         return;
     }
-    if (bSkipLocal)
+    if (bSkipLocal && SkipLocalCut ~= cur && Mgr.Level.TimeSeconds - SkipLocalAt < VOTE_EVERY)
         return;
     bSkipLocal = true;
-    Mgr.SendPeer("SKIP|"$CurCut());
+    SkipLocalCut = cur;
+    SkipLocalAt = Mgr.Level.TimeSeconds;
+    Mgr.SendPeer("SKIP|"$cur);
     CheckSkip();
 }
 
@@ -52,23 +63,34 @@ function VoteSkip()
 function LinkReset()
 {
     if (bSkipLocal)
-        Mgr.SendPeer("SKIP|"$CurCut());
+        Mgr.SendPeer("SKIP|"$SkipLocalCut);
 }
 
 // The cutscene being watched here: playing and not being skipped already
 // (while one is skipped the next of its chain may start). "" between two.
+// Of several (those a level starts with) the one that holds our figure.
 function string CurCut()
 {
-    local CutScene c;
-    local string ff;
+    local CutScene c, aside;
+    local CutScript t;
+    local string ff, any;
 
+    // (not the partner's small talk beside us)
+    aside = CoopExtMain(Mgr.Ext).Cut.Kept.SideTalk;
+    if (Mgr.Player != None)
+        t = CutScript(Mgr.Player.CutNotifyActor);
     foreach Mgr.AllActors(class'CutScene', c)
-        if (c.bPlaying)
+        if (c.bPlaying && c != aside && !CoopExtMain(Mgr.Ext).Cut.LeftAlone(c))
         {
-            if (!c.bFastForwarding)
+            if (c.bFastForwarding)
+                ff = string(c.Name);
+            else if (t != None && t.parentCutScene == c)
                 return string(c.Name);
-            ff = string(c.Name);
+            else if (any == "")
+                any = string(c.Name);
         }
+    if (any != "")
+        return any;
     return ff;
 }
 
@@ -82,6 +104,22 @@ function CutScene FindCut(string cutName)
     return None;
 }
 
+// c has played and is over. (bPlaying comes a frame after its start.)
+static function bool Over(CutScene c)
+{
+    return c != None && c.nPlayedCount > 0 && !class'CoopExtCutscene'.static.Runs(c);
+}
+
+// Of several that play each game may name another one: they are skipped
+// together.
+function bool PlaysToo(string cutName)
+{
+    local CutScene c;
+
+    c = FindCut(cutName);
+    return c != None && c.bPlaying && c != CoopExtMain(Mgr.Ext).Cut.Kept.SideTalk && !CoopExtMain(Mgr.Ext).Cut.LeftAlone(c);
+}
+
 // The host decides, so both games skip at the same moment.
 function CheckSkip()
 {
@@ -90,8 +128,11 @@ function CheckSkip()
     cur = CurCut();
     // both votes for the same cutscene (a vote for an earlier one is old)
     if (Mgr.bIsHost && bSkipLocal && bSkipRemote && cur != ""
-        && (SkipRemoteCut == "" || SkipRemoteCut ~= cur))
+        && (SkipRemoteCut == "" || SkipRemoteCut ~= cur || PlaysToo(SkipRemoteCut)))
     {
+        // (theirs: ours may be over there already)
+        if (SkipRemoteCut != "")
+            cur = SkipRemoteCut;
         Mgr.SendPeer("SKIPGO|"$cur);
         DoSkip(cur);
     }
@@ -102,9 +143,7 @@ function CheckSkip()
 // other game: so the skip is kept and tried until it works (SKIP_TRY).
 function DoSkip(string cutName)
 {
-    bSkipLocal = false;
-    bSkipRemote = false;
-    SkipRemoteCut = "";
+    LevelReset();
     SkipCut = cutName;
     SkipCutAt = Mgr.Level.TimeSeconds;
     TrySkip();
@@ -114,7 +153,7 @@ function TrySkip()
 {
     local PlayerPawn p;
     local HPConsole con;
-    local CutScene c;
+    local CutScene c, aside;
 
     if (SkipCut == "")
         return;
@@ -124,7 +163,7 @@ function TrySkip()
         return;
     }
     c = FindCut(SkipCut);
-    if (c == None || c.bFastForwarding || (!c.bPlaying && c.nPlayedCount > 0))
+    if (c == None || c.bFastForwarding || Over(c))
     {
         SkipCut = "";   // gone, being skipped, or over
         return;
@@ -136,7 +175,15 @@ function TrySkip()
     if (con == None || con.bFastForwarding)
         return;         // the previous one is still being skipped
     SkipCut = "";
+    // (the game skips all that play: not the partner's talk beside us)
+    aside = CoopExtMain(Mgr.Ext).Cut.Kept.SideTalk;
+    if (aside != None && aside != c && aside.bSkipAllowed)
+        aside.bSkipAllowed = false;
+    else
+        aside = None;
     con.StartFastForward();
+    if (aside != None)
+        aside.bSkipAllowed = true;
 }
 
 function int SkipVotes()
@@ -154,6 +201,16 @@ function int SkipVotes()
 function Tick(float dt)
 {
     TrySkip();
+    // they voted for one that has ended here: they need not wait for us
+    if (bSkipRemote && SkipRemoteCut != "" && Over(FindCut(SkipRemoteCut)))
+    {
+        Mgr.SendPeer("SKIPALONE|"$SkipRemoteCut);
+        bSkipRemote = false;
+        SkipRemoteCut = "";
+    }
+    // our vote for one that has ended is no vote for the next
+    if (bSkipLocal && SkipLocalCut != "" && Over(FindCut(SkipLocalCut)))
+        bSkipLocal = false;
     if (Mgr.InCutscene())
         bWasInCutscene = true;
     else
@@ -179,7 +236,7 @@ function bool PeerMessage(out string parts[24], int n)
         // a cutscene we are past already (or do not have): the partner
         // watches it alone and skips it without our vote
         c = FindCut(cutName);
-        if (cutName != "" && (c == None || (!c.bPlaying && c.nPlayedCount > 0)))
+        if (cutName != "" && (c == None || Over(c)))
         {
             Mgr.SendPeer("SKIPALONE|"$cutName);
             return true;
@@ -196,7 +253,7 @@ function bool PeerMessage(out string parts[24], int n)
     }
     else if (parts[2] == "SKIPALONE")
     {
-        if (bSkipLocal && cutName != "")
+        if (bSkipLocal && cutName != "" && SkipLocalCut ~= cutName)
             DoSkip(cutName);
     }
     else

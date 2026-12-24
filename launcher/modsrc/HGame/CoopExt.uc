@@ -65,6 +65,11 @@ function float VoicePitch(string id)
     return 1.0;
 }
 
+// ---- chapter start (launcher) ----------------------------------------------
+
+// State and spells are set, the map loads anew right after this.
+function ChapterStart();
+
 // ---- game loop and network -------------------------------------------------
 
 // Every frame of the CoopManager (also while paused).
@@ -140,9 +145,35 @@ function bool CutsceneHeld()
 // A cutscene is about to take our figure while we are unconscious.
 function WakeForCapture();
 
-function OnSoloDeath();
+// What our own game wants to do. True: not now, the host is asked.
+function bool CatchLoad()
+{
+    return false;
+}
+
+function bool CatchTravel(string map)
+{
+    return false;
+}
+
+function bool CatchSave()
+{
+    return false;
+}
 
 // ---- duels watched by the partner (HP2CoopExt) -------------------------------
+
+// Guest: false = the host has led us from map to map too often.
+function bool MayFollow()
+{
+    return true;
+}
+
+// Our duel, a jinx twists our words: true = said here, and the watcher told.
+function bool Babble()
+{
+    return false;
+}
 
 // No spells of our own (we watch the partner's duel).
 function bool BlockSpells()
@@ -189,6 +220,42 @@ function bool OwnPickup(HProp p)
     return false;
 }
 
+// Host: a pickup from afar, told late after a break in the connection. True: it
+// counts all the same.
+function bool LateFind(HProp p)
+{
+    return false;
+}
+
+// A number for what p is (both games have the same list), -1: not in it.
+function int PickKind(HProp p)
+{
+    return -1;
+}
+
+// True: p was in the level from the start (the same name in both games).
+function bool LevelsOwn(HProp p)
+{
+    return false;
+}
+
+// Host: the guest has been walking for a while (no jump across the map).
+function bool PeerSettled()
+{
+    return true;
+}
+
+// ... and how often they have jumped.
+function int PeerJumps()
+{
+    return 0;
+}
+
+// The partner's next place has arrived (several can in one frame).
+function PeerMoved()
+{
+}
+
 // True: p is such a shared item; a pickup by name never stands for it.
 function bool SharedPickup(HProp p)
 {
@@ -206,6 +273,14 @@ function baseWand RemoteSpellWand()
 {
     return None;
 }
+// We picked something up and told the partner so.
+function TookItem(string body);
+
+// This word is of a world the partner has left: not sent.
+function bool KeepBack(string kind)
+{
+    return false;
+}
+
 function OnSaveBookTaken(SavePoint b);
-function OnLocalSave();
 

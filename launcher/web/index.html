@@ -147,6 +147,8 @@
       <button class="secondary" data-action="detectGame" data-i18n="btn.detect"></button>
       <button data-action="saveOptions" data-i18n="btn.save"></button>
     </div>
+    <p class="hint"><span data-i18n="options.logsHint"></span>
+      <button class="link" data-action="openLogs" data-i18n="btn.openLogs"></button></p>
     <p id="versionInfo" class="hint"></p>
   </section>
 
@@ -252,7 +254,7 @@
     <h3 id="pwTitle"></h3>
     <input id="pwInput" type="password" maxlength="64" autocomplete="off">
     <div class="row">
-      <button value="cancel" class="secondary" data-i18n="btn.cancel"></button>
+      <button type="button" class="secondary" data-action="closePassword" data-i18n="btn.cancel"></button>
       <button value="ok" data-i18n="btn.join"></button>
     </div>
   </form>
@@ -265,6 +267,17 @@
     <div class="row">
       <button value="cancel" class="secondary" data-i18n="ip.openBack"></button>
       <button value="ok" class="danger" data-i18n="ip.openConfirm"></button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="askDialog">
+  <form method="dialog">
+    <h3 id="askTitle"></h3>
+    <p id="askText"></p>
+    <div class="row">
+      <button value="cancel" class="secondary" id="askNo"></button>
+      <button value="ok" class="danger" id="askYes"></button>
     </div>
   </form>
 </dialog>

@@ -21,12 +21,19 @@ var CoopExtLoadVote LoadVote;
 var CoopExtGates Gates;
 var CoopExtMatch Match;
 var CoopExtWorld World;
+var CoopExtObstacles Obstacles;
+var CoopExtCounts Counts;
+var CoopExtTimers Timers;
+var CoopExtSpawns Spawns;
 var CoopExtFoes Foes;
 var CoopExtHazards Hazards;
 var CoopExtShots Shots;
 var CoopExtGoodies Goodies;
+var CoopExtCrowd Crowd;
 var CoopExtCheck Check;
 var CoopExtPlayTest PlayTest;
+var CoopExtSession Session;
+var CoopExtProgress Progress;
 
 function string Describe()
 {
@@ -103,12 +110,16 @@ function float VoicePitch(string id)
 function Init(CoopManager m)
 {
     Super.Init(m);
-    // one from a loaded save
+    // one from a loaded save: it knows which enemies were copies then
     foreach m.DynamicActors(class'CoopKeep', Keep)
+    {
+        class'CoopExtFoes'.static.Wake(Keep);
         Keep.Destroy();
+    }
     Keep = m.Spawn(class'CoopKeep');
     if (Keep == None)
         m.LogMsg("ERROR: CoopKeep could not be made, this level is not synced");
+    class'CoopExtLooks'.static.Settle(m);
     Unstuck = new class'CoopExtUnstuck';
     Unstuck.Init(m);
     Menu = new class'CoopExtMenu';
@@ -136,20 +147,50 @@ function Init(CoopManager m)
     World = new class'CoopExtWorld';
     World.Kept = Keep;
     World.Init(m, Match);
+    Obstacles = new class'CoopExtObstacles';
+    Obstacles.Kept = Keep;
+    Obstacles.Init(m, World);
+    Counts = new class'CoopExtCounts';
+    Counts.Kept = Keep;
+    Counts.Init(m, World);
+    Timers = new class'CoopExtTimers';
+    Timers.Kept = Keep;
+    Timers.Init(m, World);
     Gates = new class'CoopExtGates';
     Gates.Kept = Keep;
     Gates.Init(m, World, Unstuck);
     Foes = new class'CoopExtFoes';
     Foes.Kept = Keep;
     Foes.Init(m, Match);
+    Counts.Foes = Foes;
+    Spawns = new class'CoopExtSpawns';
+    Spawns.Kept = Keep;
+    Spawns.Init(m, World, Foes, Cut);
+    Foes.Spawns = Spawns;
     Hazards = new class'CoopExtHazards';
     Hazards.Init(m);
     Shots = new class'CoopExtShots';
     Shots.Kept = Keep;
     Shots.Init(m, Foes);
+    Crowd = new class'CoopExtCrowd';
+    Crowd.Kept = Keep;
+    Crowd.Init(m);
     Goodies = new class'CoopExtGoodies';
     Goodies.Kept = Keep;
     Goodies.Init(m, Foes);
+    Goodies.Match = Match;
+    Progress = new class'CoopExtProgress';
+    Progress.Init(m);
+    Session = new class'CoopExtSession';
+    Session.Cut = Cut;
+    Session.Save = Save;
+    Session.Match = Match;
+    Session.Init(m);
+    Save.Session = Session;
+    LoadVote.Session = Session;
+    Rejoin.Session = Session;
+    Rejoin.Progress = Progress;
+    Menu.Session = Session;
     Check = new class'CoopExtCheck';
     Check.Kept = Keep;
     Check.Init(m);
@@ -164,6 +205,8 @@ function Init(CoopManager m)
 
 function Tick(float dt)
 {
+    Session.Tick(dt);
+    Progress.Tick(dt);
     Save.Tick(dt);
     Unstuck.Tick(dt);
     Skip.Tick(dt);
@@ -172,18 +215,26 @@ function Tick(float dt)
     LoadVote.Tick(dt);
     Match.Tick(dt);
     World.Tick(dt);
+    Obstacles.Tick(dt);
+    Counts.Tick(dt);
+    Timers.Tick(dt);
+    Spawns.Tick(dt);
     Gates.Tick(dt);
     Foes.Tick(dt);
     Shots.Tick(dt);
     Goodies.Tick(dt);
+    Crowd.Tick(dt);
     Check.Tick(dt);
     PlayTest.Tick(dt);
 }
 
 function PausedTick(float dt)
 {
+    Session.Tick(dt);
+    Progress.AskTick();
     Match.Tick(dt);   // choosing and watching happen while paused
     Rejoin.Tick(dt);
+    PlayTest.PausedTick();
 }
 
 function LevelReset()
@@ -197,9 +248,15 @@ function LevelReset()
     LoadVote.LevelReset();
     Match.LevelReset();
     World.LevelReset();
+    Obstacles.LevelReset();
+    Counts.LevelReset();
+    Timers.LevelReset();
+    Spawns.LevelReset();
     Gates.LevelReset();
     Foes.LevelReset();
+    Crowd.LevelReset();
     Check.LevelReset();
+    Session.LevelReset();
 }
 
 function LinkReset()
@@ -207,17 +264,47 @@ function LinkReset()
     Skip.LinkReset();
     Revive.LinkReset();
     Match.LinkReset();
+    Cut.LinkReset();
     World.LinkReset();
+    Obstacles.LinkReset();
+    Counts.LinkReset();
+    Timers.LinkReset();
+    Spawns.LinkReset();
     Foes.LinkReset();
+    Goodies.LinkReset();
+    LoadVote.LinkReset();
+    Session.LinkReset();
+    Progress.LinkReset();
 }
 
 function bool PeerMessage(out string parts[24], int n)
 {
-    return Rejoin.PeerMessage(parts, n) || Unstuck.PeerMessage(parts, n) || Skip.PeerMessage(parts, n) || Revive.PeerMessage(parts, n)
+    return Rejoin.PeerMessage(parts, n) || Session.PeerMessage(parts, n) || Progress.PeerMessage(parts, n) || Unstuck.PeerMessage(parts, n) || Skip.PeerMessage(parts, n) || Revive.PeerMessage(parts, n)
         || Cut.PeerMessage(parts, n) || Save.PeerMessage(parts, n) || LoadVote.PeerMessage(parts, n)
-        || Match.PeerMessage(parts, n) || World.PeerMessage(parts, n) || Gates.PeerMessage(parts, n) || Foes.PeerMessage(parts, n)
+        || Match.PeerMessage(parts, n) || World.ThingMessage(parts, n) || World.PeerMessage(parts, n) || Obstacles.PeerMessage(parts, n) || Counts.PeerMessage(parts, n) || Timers.PeerMessage(parts, n) || Spawns.PeerMessage(parts, n) || Gates.PeerMessage(parts, n) || Foes.PeerMessage(parts, n)
         || Hazards.PeerMessage(parts, n) || Shots.PeerMessage(parts, n)
-        || Goodies.PeerMessage(parts, n) || Check.PeerMessage(parts, n);
+        || Goodies.PeerMessage(parts, n) || Crowd.PeerMessage(parts, n) || Check.PeerMessage(parts, n);
+}
+
+function ThingSaid(out string parts[24], int n)
+{
+    if (!Obstacles.PeerMessage(parts, n))
+        Counts.PeerMessage(parts, n);
+}
+
+function TookItem(string body)
+{
+    Goodies.Took(body);
+}
+
+function bool MayFollow()
+{
+    return Session.MayFollow();
+}
+
+function bool Babble()
+{
+    return Match.Babble();
 }
 
 function bool BlockSpells()
@@ -258,6 +345,45 @@ function bool HitShownOnly(Actor a)
 function bool OwnPickup(HProp p)
 {
     return Goodies.OwnPickup(p);
+}
+
+function bool LateFind(HProp p)
+{
+    return Goodies.LateFind(p);
+}
+
+function int PickKind(HProp p)
+{
+    return class'CoopExtGoodies'.static.KindOf(p);
+}
+
+// Guest: the host has loaded a save or started the map again, we do so in a
+// moment. What happens here until then is not of the host's world.
+function bool KeepBack(string kind)
+{
+    return !Mgr.bIsHost && (kind == "PICK" || kind == "GP" || kind == "GX" || kind == "GC" || kind == "LTRIG" || kind == "SAVEBOOK" || kind == "CUTSTART" || kind == "CUTREADY")
+        && Session.OldWorld();
+}
+
+function bool LevelsOwn(HProp p)
+{
+    return Goodies.LevelsOwn(p);
+}
+
+function bool PeerSettled()
+{
+    return Session.PeerSettled();
+}
+
+function int PeerJumps()
+{
+    return Session.PeerJumps;
+}
+
+function PeerMoved()
+{
+    if (Mgr.bIsHost && Mgr.Player != None)
+        Session.WatchPeer();
 }
 
 function bool SharedPickup(HProp p)
@@ -359,21 +485,28 @@ function WakeForCapture()
     Cut.WakeForCapture();
 }
 
-function OnSoloDeath()
+function ChapterStart()
 {
-    // a fall in Quidditch ends only that match (CoopExtMatch)
-    if (Match.Playing())
-        return;
-    Save.OnSoloDeath();
+    Progress.ChapterStart();
+}
+
+function bool CatchLoad()
+{
+    return Session.CatchLoad();
+}
+
+function bool CatchTravel(string map)
+{
+    return Session.CatchTravel(map);
+}
+
+function bool CatchSave()
+{
+    return Session.CatchSave();
 }
 
 function OnSaveBookTaken(SavePoint b)
 {
     Save.OnSaveBookTaken(b);
-}
-
-function OnLocalSave()
-{
-    Save.OnLocalSave();
 }
 

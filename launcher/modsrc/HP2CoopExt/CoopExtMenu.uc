@@ -22,6 +22,8 @@ class CoopExtMenu extends Object;
 #exec Texture Import File=Textures\CoopIconFriendOver.png GROUP=Icons Name=CoopIconFriendOver COMPRESSION=3 UPSCALE=1 Mips=0 Flags=536870914
 #exec Texture Import File=Textures\CoopIconAloneOver.png GROUP=Icons Name=CoopIconAloneOver COMPRESSION=3 UPSCALE=1 Mips=0 Flags=536870914
 #exec Texture Import File=Textures\CoopIconLoadOver.png GROUP=Icons Name=CoopIconLoadOver COMPRESSION=3 UPSCALE=1 Mips=0 Flags=536870914
+#exec Texture Import File=Textures\CoopIconPause.png GROUP=Icons Name=CoopIconPause COMPRESSION=3 UPSCALE=1 Mips=0 Flags=536870914
+#exec Texture Import File=Textures\CoopIconPauseOver.png GROUP=Icons Name=CoopIconPauseOver COMPRESSION=3 UPSCALE=1 Mips=0 Flags=536870914
 
 const BTN_UNSTUCK = 0;
 const BTN_FRIEND = 1;
@@ -29,13 +31,15 @@ const BTN_ALONE = 2;
 const BTN_LOAD = 3;
 const BTN_ME = 4;
 const BTN_PARTNER = 5;
+const BTN_PAUSE = 6;
 
 var CoopManager Mgr;
 var CoopExtUnstuck Unstuck;
 var CoopExtRejoin Rejoin;
 var CoopExtLoadVote LoadVote;
 var CoopExtMatch Match;
-var Texture IconOn[6], IconOff[6], IconOver[6];
+var CoopExtSession Session;
+var Texture IconOn[7], IconOff[7], IconOver[7];
 
 function Init(CoopManager m, CoopExtUnstuck u)
 {
@@ -53,6 +57,9 @@ function Init(CoopManager m, CoopExtUnstuck u)
     IconOver[1] = Texture(DynamicLoadObject("HP2CoopExt.Icons.CoopIconFriendOver", class'Texture'));
     IconOver[2] = Texture(DynamicLoadObject("HP2CoopExt.Icons.CoopIconAloneOver", class'Texture'));
     IconOver[3] = Texture(DynamicLoadObject("HP2CoopExt.Icons.CoopIconLoadOver", class'Texture'));
+    IconOn[6] = Texture(DynamicLoadObject("HP2CoopExt.Icons.CoopIconPause", class'Texture'));
+    IconOff[6] = IconOn[6];
+    IconOver[6] = Texture(DynamicLoadObject("HP2CoopExt.Icons.CoopIconPauseOver", class'Texture'));
     // who plays: one figure (me), the partner's figure
     IconOn[4] = IconOn[2];
     IconOff[4] = IconOn[2];
@@ -84,12 +91,17 @@ function HGameButton Button(FEInGamePage P, int i)
 // are hidden: their places.
 function float Top(int i)
 {
+    // (below both of them)
+    if (i == BTN_ALONE && Match != None && Match.Choosing() && !Rejoin.Waiting())
+        return 120.0 + 78.0 * 2;
     if (i == BTN_ALONE || i == BTN_ME)
         return 120.0;
     if (i == BTN_PARTNER)
         return 120.0 + 78.0;
     if (i == BTN_LOAD)
         return 120.0 + 78.0 * 2;
+    if (i == BTN_PAUSE)
+        return 181.0;
     return 120.0 + 78.0 * i;
 }
 
@@ -108,6 +120,8 @@ function Place(FEInGamePage P, HGameButton b, int i)
     b.WinWidth = P.SecretsButton.WinWidth;
     b.WinHeight = P.SecretsButton.WinHeight;
     b.WinLeft = P.SecretsButton.WinLeft + (552.0 - 532.0) * sx;
+    if (i == BTN_PAUSE)   // left of the column
+        b.WinLeft = P.SecretsButton.WinLeft + (474.0 - 532.0) * sx;
     b.WinTop = P.SecretsButton.WinTop + (Top(i) - 16.0) * sy;
 }
 
@@ -172,9 +186,17 @@ function BeforePaint(FEInGamePage P)
     else if (b != None)
         b.HideWindow();
     b = Button(P, BTN_LOAD);
-    if (b != None && !bAway && LoadVote != None && LoadVote.MenuShow())
+    if (b != None && !bAway && !(bChoose && Rejoin.MenuShowAlone()) && LoadVote != None && LoadVote.MenuShow())
     {
         SetButton(P, b, 3, LoadVote.Greyed(), LoadVote.Tip());
+        b.ShowWindow();
+    }
+    else if (b != None)
+        b.HideWindow();
+    b = Button(P, BTN_PAUSE);
+    if (b != None && !bWait && Session.MenuShowPause())
+    {
+        SetButton(P, b, BTN_PAUSE, false, Session.PauseTip());
         b.ShowWindow();
     }
     else if (b != None)
@@ -182,7 +204,7 @@ function BeforePaint(FEInGamePage P)
     b = Button(P, BTN_ALONE);
     if (b != None && Rejoin != None && Rejoin.MenuShowAlone())
     {
-        SetButton(P, b, 2, false, Rejoin.AloneButtonText$" - "$Rejoin.AloneTip());
+        SetButton(P, b, 2, false, Rejoin.AloneTip());
         b.ShowWindow();
     }
     else if (b != None)
@@ -241,7 +263,7 @@ function PaintCount(FEInGamePage P, Canvas Canvas, float fScaleFactor)
 function bool Notify(FEInGamePage P, UWindowDialogControl C, int Kind)
 {
     if (C == None || (C != P.CoopButton[BTN_UNSTUCK] && C != P.CoopButton[BTN_FRIEND] && C != P.CoopButton[BTN_ALONE] && C != P.CoopButton[BTN_LOAD]
-        && C != P.CoopButton[BTN_ME] && C != P.CoopButton[BTN_PARTNER]))
+        && C != P.CoopButton[BTN_ME] && C != P.CoopButton[BTN_PARTNER] && C != P.CoopButton[BTN_PAUSE]))
         return false;
     if (Kind == 1 && (C == P.CoopButton[BTN_ME] || C == P.CoopButton[BTN_PARTNER]))
     {
@@ -249,6 +271,12 @@ function bool Notify(FEInGamePage P, UWindowDialogControl C, int Kind)
             Match.Pick(1);
         else if (Match != None)
             Match.Pick(2);
+        FEBook(P.book).CloseBook();
+        return true;
+    }
+    if (Kind == 1 && C == P.CoopButton[BTN_PAUSE])
+    {
+        Session.MenuPause();
         FEBook(P.book).CloseBook();
         return true;
     }

@@ -41,7 +41,7 @@ function renderUpdateBar() {
   const up = state.update || {};
   $("updateBar").hidden = !(up.enabled && up.available);
   $("updateBarText").textContent = t("update.banner", { version: up.latest || "?" });
-  $("updateBarSub").textContent = t("update.sub", { version: state.version || "?" });
+  $("updateBarSub").textContent = up.error && !up.installing ? tMsg(up.error) : t("update.sub", { version: state.version || "?" });
   $("updateBarBtn").disabled = !!up.installing;
   $("updateBarBtn").textContent = up.installing ? t("update.installing", { version: up.latest || "?" }) : t("update.now");
   // Once, right after an update: the new launcher says so in green.
@@ -416,6 +416,7 @@ function renderRoom() {
   else if (r.lost) hint = t("room.hint.reconnecting", { name: other });
   else if (r.relaunch) hint = t("room.hint.relaunch", { name: other });
   else if (r.alone) hint = t("room.hint.alone");
+  else if (r.hostEnded) hint = t("room.hint.closeOld");
   else if (state.gameRunning) hint = t("room.hint.running");
   else if (!r.myReady) hint = t("room.hint.pickAndReady");
   else if (!r.allReady) hint = t("room.hint.waitReady");
@@ -431,11 +432,21 @@ function renderRoom() {
     (id) => api("lobbyCharacter", { character: id }).then(poll));
 }
 
+// A map as players know it (places.go), else its own name.
+function placeName(map) {
+  return (state.places || {})[(map || "").toLowerCase()] || map || "";
+}
+
 function startLabel(id) {
   if (!id || id === "new") return t("start.new");
   if (id.startsWith("ch:")) return t("start.chapter", { n: id.slice(3) });
   if (id.startsWith("map:")) return t("start.custom", { name: id.slice(4) });
-  if (id.startsWith("save:")) return t("start.save", { map: id.split(":")[1] || "" });
+  if (id.startsWith("save:")) {
+    // several saves: told apart by their time (and partner, see the list)
+    const [, map, at] = id.split(":");
+    const when = Number(at) > 0 ? " · " + new Date(at * 1000).toLocaleString(document.documentElement.lang, { dateStyle: "short", timeStyle: "short" }) : "";
+    return t("start.save", { map: placeName(map) }) + when;
+  }
   return id;
 }
 
@@ -467,7 +478,7 @@ function fillStartSelect(sel, kindName, options, value, disabled) {
     for (const o of list) {
       const opt = document.createElement("option");
       opt.value = o.id;
-      opt.textContent = startLabel(o.id);
+      opt.textContent = startLabel(o.id) + (o.partner ? " · " + o.partner : "");
       sel.append(opt);
     }
     if (!list.length) {
@@ -564,25 +575,47 @@ function joinLobby(l) {
   const dlg = $("pwDialog");
   $("pwTitle").textContent = t("pw.title", { name: l.name });
   $("pwInput").value = "";
+  dlg.returnValue = "";
   dlg.onclose = () => {
     if (dlg.returnValue === "ok") api("join", { id: l.id, password: $("pwInput").value }).then(poll);
   };
   dlg.showModal();
 }
 
+// A question before something that cannot be taken back; Enter says no.
+function ask(title, text, no, yes, then) {
+  const dlg = $("askDialog");
+  $("askTitle").textContent = title;
+  $("askText").textContent = text;
+  $("askNo").textContent = no;
+  $("askYes").textContent = yes;
+  dlg.returnValue = "";
+  dlg.onclose = () => { if (dlg.returnValue === "ok") then().then(poll); };
+  dlg.showModal();
+}
+
+// Which folder was found; what is typed in the other fields stays.
+async function detectGame() {
+  if (!await api("detectGame")) return;
+  const res = await fetch("/api/state", { cache: "no-store" });
+  const path = (await res.json()).settings.gamePath || "";
+  $("setupPath").value = path;
+  $("optionsPath").value = path;
+}
+
 const actions = {
+  closePassword: () => $("pwDialog").close("cancel"),
+  openLogs: () => api("openLogs"),
   clearError: () => { localError = null; return api("clearError"); },
   retryModBuild: () => api("retryModBuild"),
-  detectGame: async () => {
-    await api("detectGame");
-    setupDirty = false;
-    optionsDirty = false;
-  },
+  detectGame,
   saveSetup: async () => {
     const ok = await api("settings", {
       playerName: $("setupName").value, gamePath: $("setupPath").value, language: $("setupLang").value,
     });
     if (ok) { setupDirty = false; view = "menu"; }
+    // (an empty name keeps this page: show where)
+    if (!$("setupName").value.trim()) $("setupName").focus();
   },
   showMenu: () => { view = "menu"; },
   pickGame: async (btn) => {
@@ -640,11 +673,17 @@ const actions = {
     };
     dlg.showModal();
   },
-  leave: () => { view = "menu"; return api("leave"); },
+  leave: () => {
+    const r = state.room;
+    const leave = () => { view = "menu"; return api("leave"); };
+    if (!r || !(state.gameRunning || r.lost || r.relaunch) || r.alone || r.hostEnded) return leave();
+    ask(t("room.leaveAsk"), t(r.isHost ? "room.leaveHost" : "room.leaveGuest", { name: r.peerName || "?" }),
+      t("room.stay"), t("btn.leaveLobby"), leave);
+  },
   start: () => api("start"),
   rejoin: () => api("rejoin"),
   relaunch: () => api("relaunch"),
-  playAlone: () => api("playAlone"),
+  playAlone: () => ask(t("btn.playAlone"), t("room.hint.alone"), t("btn.cancel"), t("btn.playAlone"), () => api("playAlone")),
   toggleReady: () => api("ready", { ready: String(!(state.room && state.room.myReady)) }),
   checkUpdate: () => api("checkUpdate"),
   installUpdate: async () => {

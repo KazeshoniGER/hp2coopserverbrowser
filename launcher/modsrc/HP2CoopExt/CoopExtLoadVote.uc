@@ -11,6 +11,7 @@
 class CoopExtLoadVote extends Object;
 
 var CoopManager Mgr;
+var CoopExtSession Session;
 
 const VOTE_TIME = 30;         // seconds the other player has to agree (wall clock: runs on in the menu)
 const VOTE_COOLDOWN = 10;     // between two votes of ours
@@ -27,6 +28,8 @@ var int EndedAt;              // wall clock our vote ended without a go, 0 = non
 var int PeerVoteGotAt;
 var bool bRequest;            // clicked in the menu: done when the game runs again
 var bool bForced;             // the host forces it: we load as soon as the limits allow
+var int GoAt;                 // we agreed
+var bool bGoAgain;            // after a break: LOADGO may be lost
 var bool bGo;                 // both agreed: load when the game runs again
 var int ShownLeft;
 var string LoadButtonText, LoadTipText, MsgLoadMine, MsgLoadPartner, MsgLoadEnded, MsgLoadGo, MsgLoadBlocked;
@@ -52,10 +55,28 @@ function LevelReset()
     MyVoteAt = 0;
     PeerVoteAt = 0;
     EndedAt = 0;
+    GoAt = 0;
+    bGoAgain = false;
     bRequest = false;
     bGo = false;
     bForced = false;
     ShownLeft = 0;
+}
+
+// The link broke: what we said last may be lost. (Heard twice, it counts once.)
+function LinkReset()
+{
+    if (VoteOpen(MyVoteAt))
+        Mgr.SendPeer("LOADVOTE|"$Mgr.MapName());
+    // (a break is noticed only after some seconds)
+    else
+        bGoAgain = GoAt != 0;
+}
+
+function Go()
+{
+    GoAt = Mgr.WallSeconds();
+    Mgr.SendPeer("LOADGO|"$Mgr.MapName());
 }
 
 function bool Possible()
@@ -134,6 +155,13 @@ function Tick(float dt)
     // too early only when the connection hung and both came at once: the
     // host's game has loaded, so we wait, but never refuse
     bForced = bForced && Mgr.bConnected;
+    // (not once the host has loaded)
+    if (bGoAgain && Mgr.bConnected && CoopExtMain(Mgr.Ext).Session.SameWorld())
+    {
+        bGoAgain = false;
+        if (!Mgr.WallPassed(GoAt, VOTE_TIME))
+            Mgr.SendPeer("LOADGO|"$Mgr.MapName());
+    }
     if (bForced && Mgr.WallPassed(PeerVoteGotAt, FORCE_AFTER - 2) && Mgr.WallPassed(LastForce, FORCE_EVERY - 2))
     {
         bForced = false;
@@ -198,7 +226,7 @@ function Vote()
     // the partner asked already: this is the second vote
     if (VoteOpen(PeerVoteAt))
     {
-        Mgr.SendPeer("LOADGO|"$Mgr.MapName());
+        Go();
         Load();
         return;
     }
@@ -233,7 +261,7 @@ function bool PeerMessage(out string parts[24], int n)
         // both asked at once: both load
         if (VoteOpen(MyVoteAt))
         {
-            Mgr.SendPeer("LOADGO|"$Mgr.MapName());
+            Go();
             bGo = true;
             return true;
         }
@@ -284,5 +312,7 @@ function Load()
         return;
     Mgr.LogMsg("load vote: both agree, loading the last save");
     Mgr.ShowMsg(MsgLoadGo);
-    Mgr.Player.ConsoleCommand("LoadGame 0");
+    // the guest's game loads with the host's go (CoopExtSession)
+    if (Mgr.bIsHost)
+        Mgr.Player.ConsoleCommand("LoadGame 0");
 }

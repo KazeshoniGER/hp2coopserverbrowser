@@ -49,7 +49,7 @@ type peerLink struct {
 	game *webrtc.DataChannel
 	ctl  *webrtc.DataChannel
 
-	mu     sync.Mutex
+	mu     sync.Mutex  // for the channels, too
 	br     *gameBridge // the local game (set by gameBridge.SetLink)
 	up     bool        // the connection is established
 	closed bool
@@ -126,10 +126,15 @@ func (l *peerLink) wire() {
 }
 
 func (l *peerLink) attachCtl(dc *webrtc.DataChannel) {
-	if dc.Label() != "ctl" || l.ctl != nil {
+	l.mu.Lock()
+	taken := l.ctl != nil
+	if dc.Label() == "ctl" && !taken {
+		l.ctl = dc
+	}
+	l.mu.Unlock()
+	if dc.Label() != "ctl" || taken {
 		return
 	}
-	l.ctl = dc
 	dc.OnMessage(func(m webrtc.DataChannelMessage) {
 		if len(m.Data) > maxCtlMsg || !l.ctlLimit.allow() {
 			return
@@ -156,10 +161,15 @@ func gamePacketOK(p []byte) bool {
 }
 
 func (l *peerLink) attachGame(dc *webrtc.DataChannel) {
-	if dc.Label() != "game" || l.game != nil {
+	l.mu.Lock()
+	taken := l.game != nil
+	if dc.Label() == "game" && !taken {
+		l.game = dc
+	}
+	l.mu.Unlock()
+	if dc.Label() != "game" || taken {
 		return
 	}
-	l.game = dc
 	dc.OnMessage(func(m webrtc.DataChannelMessage) {
 		// Only small binary game packets, at a sane rate, reach the game.
 		if m.IsString || len(m.Data) == 0 || len(m.Data) > maxGamePacket || !l.gameLimit.allow() {
@@ -177,16 +187,29 @@ func (l *peerLink) attachGame(dc *webrtc.DataChannel) {
 	})
 }
 
+func (l *peerLink) channels() (ctl, game *webrtc.DataChannel) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.ctl, l.game
+}
+
+func (l *peerLink) hasCtl() bool {
+	ctl, _ := l.channels()
+	return ctl != nil
+}
+
 func (l *peerLink) ctlOpen() bool {
-	return l.ctl != nil && l.ctl.ReadyState() == webrtc.DataChannelStateOpen
+	ctl, _ := l.channels()
+	return ctl != nil && ctl.ReadyState() == webrtc.DataChannelStateOpen
 }
 
 func (l *peerLink) SendCtl(msg CtlMsg) {
-	if l.ctl == nil || l.ctl.ReadyState() != webrtc.DataChannelStateOpen {
+	if l == nil || !l.ctlOpen() {
 		return
 	}
 	b, _ := json.Marshal(msg)
-	_ = l.ctl.SendText(string(b))
+	ctl, _ := l.channels()
+	_ = ctl.SendText(string(b))
 }
 
 // waitGathering returns the local description once all ICE candidates are
@@ -199,7 +222,7 @@ func waitGathering(pc *webrtc.PeerConnection) (string, error) {
 	}
 	d := pc.LocalDescription()
 	if d == nil {
-		return "", fmt.Errorf("keine lokale Verbindungsbeschreibung")
+		return "", fmt.Errorf("no local connection description")
 	}
 	return d.SDP, nil
 }
@@ -306,8 +329,9 @@ func (l *peerLink) Up() bool {
 }
 
 func (l *peerLink) sendGame(p []byte) {
-	if l.game != nil && l.game.ReadyState() == webrtc.DataChannelStateOpen {
-		testFault.carry(append([]byte(nil), p...), func(b []byte) { _ = l.game.Send(b) })
+	_, game := l.channels()
+	if game != nil && game.ReadyState() == webrtc.DataChannelStateOpen {
+		testFault.carry(append([]byte(nil), p...), func(b []byte) { _ = game.Send(b) })
 	}
 }
 

@@ -22,27 +22,89 @@ import (
 // The guest receives the host's choice as text and checks it the same way;
 // a map name is only ever looked up inside the guest's own Maps folder.
 
-type chapterStart struct {
-	State  string   // GState value
-	Spells []string // spells learned before this chapter (names for AddToSpellBookByString)
+// gameStart is what a game starts with: the map file, and for a start in the
+// middle of the story the game state and what the players must have by then.
+type gameStart struct {
+	Map    string // map file (default: Privet Drive)
+	GState string // game state, or "LOADSAVE"; empty: a new game
+	progress
 }
 
-// The spells of the lessons before the chapter, as the game teaches them
-// (the lesson cutscenes: Rictusempra 02060, Skurge 05040, Diffindo 08040,
-// Spongify 13040). A chapter that holds a lesson starts before it, so its
-// spell is not given: it stays locked until that lesson, as in the game.
-// Flipendo, Lumos and Alohomora every Harry knows from the start.
-var chapters = []chapterStart{
-	{"GState010", nil},
-	{"GState040", []string{"Rictusempra"}},
-	{"GState050", []string{"Rictusempra"}},
-	{"GState070", []string{"Rictusempra", "Skurge"}},
-	{"GState100", []string{"Rictusempra", "Skurge", "Diffindo"}},
-	{"GState120", []string{"Rictusempra", "Skurge", "Diffindo"}},
-	{"GState130", []string{"Rictusempra", "Skurge", "Diffindo"}},
-	{"GState150", []string{"Rictusempra", "Skurge", "Diffindo", "Spongify"}},
-	{"GState160", []string{"Rictusempra", "Skurge", "Diffindo", "Spongify"}},
-	{"GState170", []string{"Rictusempra", "Skurge", "Diffindo", "Spongify"}},
+// progress is what earlier chapters gave and later ones do not offer again.
+type progress struct {
+	Spells []string // names for AddToSpellBookByString
+	Cards  []int    // wizard card numbers
+	Beans  int
+	Points int  // for Gryffindor
+	Bicorn bool // the horn, until it is handed over in the entrance hall
+}
+
+// The game's own chapter states.
+var chapters = []string{"GState010", "GState040", "GState050", "GState070", "GState100",
+	"GState120", "GState130", "GState150", "GState160", "GState170"}
+
+// Maps outside the chapters that belong to one moment of the story.
+var storyMaps = map[string]string{
+	"cr_adv4greenhouseold":   "GState090",
+	"library_night":          "GState150",
+	"adv10hermione_extended": "GState160",
+	"cr_adv10hermione":       "GState160",
+}
+
+// The lessons, and the state from which on their spell is known (the lesson
+// cutscenes: Rictusempra 02060, Skurge 05040, Diffindo 08040, Spongify
+// 13040). A chapter that holds a lesson starts before it: its spell stays
+// locked until then, as in the game. Flipendo, Lumos and Alohomora every
+// Harry knows from the start.
+var lessons = []struct{ From, Spell string }{
+	{"GState040", "Rictusempra"},
+	{"GState070", "Skurge"},
+	{"GState090", "Diffindo"},
+	{"GState140", "Spongify"},
+}
+
+// A lesson gives 5, 10 and 15 house points for its three rounds, and is held
+// only once.
+const lessonPoints = 30
+
+// The levels that can be played only once, the state from which on they are
+// closed, and what lies in them: cards by number, beans with those in chests
+// and cauldrons (read from the maps). The lessons, the castle and the
+// grounds stay open: what is there can still be collected and is not given.
+var closedLevels = []struct {
+	Map, From string
+	Cards     []int
+	Beans     int
+}{
+	{"Adv1Willow", "GState010", []int{7}, 34},
+	{"Adv3DungeonQuest", "GState070", []int{4, 46, 6, 42, 55}, 119},
+	{"Arena", "GState080", nil, 16},
+	{"Adv4Greenhouse", "GState095", []int{28, 90}, 53},
+	{"Adv6Goyle", "GState120", []int{62, 22, 80, 83, 47, 44}, 123},
+	{"Adv7SlythComRoom", "GState130", []int{3, 17, 95, 24, 67}, 35},
+	{"Sepia_Hallway", "GState150", nil, 1},
+	{"Library_Night", "GState160", nil, 8},
+	{"Adv8Forest", "GState160", []int{65, 16, 86, 25, 57, 19}, 52},
+	{"Adv10Hermione_Extended", "GState170", nil, 83},
+}
+
+// startAt: a start on this map in this state, with all that comes before it.
+func startAt(mapFile, state string) gameStart {
+	g := gameStart{Map: mapFile, GState: state}
+	for _, l := range lessons {
+		if state >= l.From {
+			g.Spells = append(g.Spells, l.Spell)
+			g.Points += lessonPoints
+		}
+	}
+	for _, l := range closedLevels {
+		if state >= l.From {
+			g.Cards = append(g.Cards, l.Cards...)
+			g.Beans += l.Beans
+		}
+	}
+	g.Bicorn = state == "GState070" // Hermione gets it in this chapter
+	return g
 }
 
 const chapterMap = "Transition.unr"
@@ -93,6 +155,7 @@ type StartOption struct {
 	ID      string `json:"id"`
 	Chapter int    `json:"chapter,omitempty"`
 	Map     string `json:"map,omitempty"`
+	Partner string `json:"partner,omitempty"` // of a shared save
 }
 
 func startOptions(gameRoot string) []StartOption {
@@ -134,52 +197,66 @@ func chapterIndex(id string) int {
 	return -1
 }
 
-// resolveStart turns a start point into the map to launch and the chapter
-// state/spells for the mod. ok is false when a custom map is missing here.
-func resolveStart(gameRoot, id string) (mapFile, gstate, spells string, ok bool) {
+// resolveStart turns a start point into what to launch. ok is false when a
+// custom map is missing here.
+func resolveStart(gameRoot, id string) (g gameStart, ok bool) {
+	g.Map = defaultMap
 	if i := chapterIndex(id); i >= 0 {
-		return chapterMap, chapters[i].State, strings.Join(chapters[i].Spells, ","), true
+		return startAt(chapterMap, chapters[i]), true
 	}
-	if strings.HasPrefix(id, "map:") {
-		name := id[4:]
+	if name, isMap := strings.CutPrefix(id, "map:"); isMap {
 		if !mapNameRe.MatchString(name) {
-			return defaultMap, "", "", false
+			return g, false
 		}
 		if _, err := os.Stat(filepath.Join(gameRoot, "Maps", name+".unr")); err != nil {
-			return defaultMap, "", "", false
+			return g, false
 		}
-		return name + ".unr", "", "", true
+		g.Map = name + ".unr"
+		if state := storyMaps[strings.ToLower(name)]; state != "" {
+			g = startAt(g.Map, state)
+		}
 	}
-	return defaultMap, "", "", true
+	return g, true
 }
 
 // lobbyStartOptions: the start points of a co-op lobby (with the last
-// shared save, if there is one).
+// shared saves, if there are any).
 func lobbyStartOptions(gameRoot string) []StartOption {
 	opts := startOptions(gameRoot)
-	if id := sharedStartID(); id != "" {
-		opts = append([]StartOption{opts[0], {ID: id}}, opts[1:]...)
+	all := opts[:1:1]
+	all = append(all, sharedStarts()...)
+	return append(all, opts[1:]...)
+}
+
+// loadingMap: where a game waits that loads a save on mapFile. Not on that map
+// itself: the engine puts what it loads in the place of what has the same name
+// there, and crashes if one of them is somebody else (students who come at
+// random).
+func loadingMap(gameRoot, mapFile string) string {
+	if _, err := os.Stat(filepath.Join(gameRoot, "Maps", emptyMap)); err != nil {
+		return mapFile
 	}
-	return opts
+	return emptyMap
 }
 
 // roomStart resolves a lobby's start point for this player. problem is set
 // when it cannot be started here (missing custom map, shared saves that do
 // not belong together).
-func roomStart(gameRoot, id, partnerPK string) (mapFile, gstate, spells string, problem *Msg) {
+func roomStart(gameRoot, id, partnerPK string) (g gameStart, problem *Msg) {
+	g.Map = defaultMap
 	if strings.HasPrefix(id, "save:") {
-		m, ok := matchSharedSave(id, partnerPK)
+		m, _, ok := matchSharedSave(id, partnerPK)
 		if !ok {
-			return defaultMap, "", "", M("err.saveMismatch")
+			return g, M("err.saveMismatch")
 		}
 		if _, err := os.Stat(filepath.Join(gameRoot, "Maps", m+".unr")); err != nil {
-			return defaultMap, "", "", M("err.mapMissing", "map", m)
+			return g, M("err.mapMissing", "map", m)
 		}
-		return m + ".unr", "LOADSAVE", "", nil
+		return gameStart{Map: loadingMap(gameRoot, m+".unr"), GState: "LOADSAVE"}, nil
 	}
-	mapFile, gstate, spells, ok := resolveStart(gameRoot, id)
+	g, ok := resolveStart(gameRoot, id)
 	if !ok {
-		return mapFile, gstate, spells, M("err.mapMissing", "map", strings.TrimPrefix(id, "map:"))
+		return g, M("err.mapMissing", "map", strings.TrimPrefix(id, "map:"))
 	}
-	return mapFile, gstate, spells, nil
+	return g, nil
 }

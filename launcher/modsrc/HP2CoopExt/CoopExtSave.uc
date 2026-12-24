@@ -1,25 +1,27 @@
 //================================================================================
 // CoopExtSave - shared saves: every save is made in both games (save books,
 // level start), so "both unconscious" loads the same save in both; a save
-// book taken by one player goes away for the other; a real death (boss
-// fight) loads the save in both games.
+// book taken by one player goes away for the other. Who may load or save
+// when: CoopExtSession.
 //================================================================================
 
 class CoopExtSave extends Object;
 
 var CoopManager Mgr;
 var CoopExtCutscene Cut;
+var CoopExtSession Session;
 var bool bSavePending;        // make a save as soon as it is safe
 var bool bLevelStart;         // ... the one of a level start
-var config int LastPeerDeath;  // wall clock of the last partner death we loaded for (kept across the load)
 var float SaveTokens, SaveTokensAt; // saves the partner may still cause (refilled over time)
 var bool bPeerSave;            // the pending save is the partner's
-const PEER_DEATH_EVERY = 30;   // a partner cannot make us load again and again
+var bool bMerged;              // the level start and the partner's one were the same save
+var int BookAt;               // host: wall clock, the guest took a save book; 0: no
+var float UnsafeAt;            // last moment without firm ground
+const BOOK_REACH = 2500.0;    // so near the guest is to a book it has taken (it may have run on)
+const BOOK_COUNTS = 30;       // the save that goes with a book comes within this time
 const PEER_SAVE_EVERY = 20.0;  // the partner's saves: a few at once, then one in this time (the
+const FIRM_FOR = 1.0;          // on firm ground this long: a fall is never saved
 const PEER_SAVE_BURST = 3.0;   // others come later: both games should have the same last save)
-var int SentSpells;            // our spell book as last told to the partner
-var float SpellsSentAt;
-const SPELLS_EVERY = 10.0;
 
 function Init(CoopManager m, CoopExtCutscene c)
 {
@@ -36,123 +38,35 @@ function LevelReset()
     bSavePending = true;
     bLevelStart = true;
     bPeerSave = false;
+    BookAt = 0;
+    UnsafeAt = Mgr.Level.TimeSeconds;
     SaveTokens = PEER_SAVE_BURST;
     SaveTokensAt = Mgr.Level.TimeSeconds;
     Mgr.bSaveFromPeer = false;
-    SpellsSentAt = -100;
 }
 
-// The spells a player learns (lessons). Both play the same story, so a
-// spell one of us has learned is learned by both: a lesson the partner's
-// cutscene cut short, or one finished while the other was away.
-function class<baseSpell> BookSpell(int i)
-{
-    switch (i)
-    {
-        case 0: return class'spellFlipendo';
-        case 1: return class'spellLumos';
-        case 2: return class'spellAlohomora';
-        case 3: return class'spellSkurge';
-        case 4: return class'spellRictusempra';
-        case 5: return class'spellDiffindo';
-        case 6: return class'spellSpongify';
-    }
-    return None;
-}
-
-function int OwnSpells()
-{
-    local int i, m;
-
-    for (i = 0; i < 7; i++)
-        if (Mgr.Player.SpellBook[BookSpell(i).default.SpellType] != None)
-            m = m | (1 << i);
-    return m;
-}
-
-// Only the seven spells above, by number: nothing else can be added.
-function TakeSpells(int m)
-{
-    local int i;
-    local class<baseSpell> s;
-
-    if (Mgr.Player == None)
-        return;
-    for (i = 0; i < 7; i++)
-    {
-        s = BookSpell(i);
-        if ((m & (1 << i)) != 0 && Mgr.Player.SpellBook[s.default.SpellType] == None)
-        {
-            Mgr.Player.AddToSpellBook(s);
-            Mgr.LogMsg("spell "$string(s.Name)$" learned (the partner has it)");
-        }
-    }
-}
-
-function SpellsTick()
-{
-    local int m;
-
-    if (!Mgr.bConnected || Mgr.Player == None)
-        return;
-    m = OwnSpells();
-    if (m != SentSpells || Mgr.Level.TimeSeconds - SpellsSentAt > SPELLS_EVERY)
-    {
-        SentSpells = m;
-        SpellsSentAt = Mgr.Level.TimeSeconds;
-        Mgr.SendPeer("SPELLS|"$m);
-    }
-}
-
-// DEATH / SAVEBOOK / SPELLS / SAVE from the partner. True if it was one of ours.
+// SAVEBOOK from the partner. True if it was ours.
 function bool PeerMessage(out string parts[24], int n)
 {
-    if (parts[2] == "DEATH")
-    {
-        // the partner died for real (boss fight): load the save as well
-        if (n >= 4 && parts[3] == Mgr.MapName() && Mgr.Player != None && !Mgr.InCutscene()
-            && Mgr.WallPassed(LastPeerDeath, PEER_DEATH_EVERY))
-        {
-            LastPeerDeath = Mgr.WallSeconds();
-            default.LastPeerDeath = LastPeerDeath;
-            SaveConfig();
-            Mgr.LogMsg(Mgr.RemoteName$" died: loading the last save");
-            Mgr.Player.CoopSoloDeath(false);
-        }
-    }
-    else if (parts[2] == "SAVEBOOK")
-    {
-        // only a save book of this map with exactly that plain name
-        if (n >= 5 && parts[3] == Mgr.MapName() && class'CoopManager'.static.SafeMapName(parts[4]))
-            TakeSaveBook(parts[4]);
-    }
-    else if (parts[2] == "SPELLS")
-    {
-        if (n >= 4)
-            TakeSpells(int(parts[3]) & 127);
-    }
-    else if (parts[2] == "SAVE")
-    {
-        if (n >= 4 && parts[3] == Mgr.MapName() && (!bSavePending || bLevelStart))
-        {
-            bSavePending = true;
-            bPeerSave = true;
-        }
-    }
-    else
+    if (parts[2] != "SAVEBOOK")
         return false;
+    // only a save book of this map with exactly that plain name
+    if (n >= 5 && parts[3] == Mgr.MapName() && class'CoopManager'.static.SafeMapName(parts[4]))
+        TakeSaveBook(parts[4]);
     return true;
-}
-
-function OnSoloDeath()
-{
-    Mgr.SendPeer("DEATH|"$Mgr.MapName());
 }
 
 function OnSaveBookTaken(SavePoint b)
 {
     if (b != None)
         Mgr.SendPeer("SAVEBOOK|"$Mgr.MapName()$"|"$string(b.Name));
+}
+
+// Host: the guest has just taken a save book (which is gone by now): the save
+// it asks for belongs to it.
+function bool GuestAtBook()
+{
+    return BookAt != 0 && !Mgr.WallPassed(BookAt, BOOK_COUNTS);
 }
 
 function TakeSaveBook(string bookName)
@@ -162,6 +76,9 @@ function TakeSaveBook(string bookName)
     foreach Mgr.AllActors(class'SavePoint', b)
         if (string(b.Name) ~= bookName)
         {
+            if (Mgr.bIsHost && VSize(b.Location - Mgr.RLoc) > BOOK_REACH)
+                return;
+            BookAt = Max(1, Mgr.WallSeconds());
             b.TakenByPartner();
             if (Mgr.MayPeerSay())
                 Mgr.LogMsg("save book "$bookName$" taken by "$Mgr.RemoteName);
@@ -169,22 +86,43 @@ function TakeSaveBook(string bookName)
         }
 }
 
-function OnLocalSave()
+// The save the other game makes too: the guest asked for it (host), or the
+// host made one (guest).
+function PeerSave()
 {
-    Mgr.SendPeer("SAVE|"$Mgr.MapName());
+    if (bSavePending && !bLevelStart)
+        return;
+    bSavePending = true;
+    bPeerSave = true;
+}
+
+function Done()
+{
+    BookAt = 0;
+    bSavePending = false;
+    bPeerSave = false;
+    bLevelStart = false;
 }
 
 // A save asked for (partner's save book, level start) waits until we walk
 // normally: not in a cutscene, not unconscious, not waiting or getting up.
 function Tick(float dt)
 {
-    SpellsTick();
-    if (!bSavePending || Mgr.Player == None || Mgr.InCutscene() || Mgr.bDowned || Cut.Kept.PendingCut != None || Cut.Kept.BarrierCut != None
-        || Mgr.Level.TimeSeconds < Mgr.JustTraveledUntil || Mgr.MyHudHealth(false) <= 0
+    local bool bStart;
+    local int health;
+
+    if (!bSavePending || Mgr.Player == None)
+        return;
+    if (Mgr.Player.Physics != PHYS_Walking)
+        UnsafeAt = Mgr.Level.TimeSeconds;
+    if (Mgr.Level.TimeSeconds - UnsafeAt < FIRM_FOR || Mgr.JustPaused() || Mgr.InCutscene() || Mgr.bDowned || Cut.Kept.PendingCut != None || Cut.Kept.BarrierCut != None
+        || Session.Match.NoSaveNow() || Mgr.Level.TimeSeconds < Mgr.JustTraveledUntil || Mgr.MyHudHealth(false) <= 0
         || !Mgr.Player.IsInState('PlayerWalking'))
         return;
     // a level start is saved for both; a loaded save is that place already
     // (known only now: while a level starts the URL is still the old one)
+    bMerged = bLevelStart && bPeerSave;
+    bStart = bLevelStart;
     if (bLevelStart)
     {
         bLevelStart = false;
@@ -202,10 +140,19 @@ function Tick(float dt)
             return;
         SaveTokens -= 1;
     }
-    bPeerSave = false;
-    bSavePending = false;
+    if (Mgr.bIsHost)
+        Session.HostSaved(!bPeerSave);
+    else
+        Session.GuestSaved(bPeerSave);
+    Done();
+    // a save book keeps no one at death's door (as SavePoint.OnSaveGame)
+    health = Mgr.Player.GetHealthCount();
+    if (!bStart && health < Mgr.Player.iMinHealthAfterDeath)
+        Mgr.Player.SetHealth(Mgr.Player.iMinHealthAfterDeath);
     Mgr.bSaveFromPeer = true;
     Mgr.Player.SaveGame();
     Mgr.bSaveFromPeer = false;
+    if (Mgr.Player.GetHealthCount() != health)
+        Mgr.Player.SetHealth(health);
     Mgr.LogMsg("saved (shared save)");
 }

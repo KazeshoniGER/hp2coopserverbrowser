@@ -61,6 +61,7 @@ type Signal struct {
 	Token     string `json:"token,omitempty"`    // rejoin secret (resume, probe, resume-bye)
 	Map       string `json:"map,omitempty"`      // resume-ok: the host's current map
 	NoRevive  bool   `json:"noRevive,omitempty"` // resume-ok: reviving switched off
+	Re        string `json:"re,omitempty"`       // answer, resume-ok: which offer it answers (offerTag)
 	Version   int    `json:"version"`
 }
 

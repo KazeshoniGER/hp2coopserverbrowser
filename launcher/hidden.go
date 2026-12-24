@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -37,15 +36,79 @@ func useParentConsole() {
 }
 
 // fatal ends a launcher that could not start.
-func fatal(format string, args ...any) {
-	msg := fmt.Sprintf(format, args...)
-	log.Println(msg)
+func fatal(what string, err error) {
+	log.Printf("fatal: %s: %v", what, err)
+	texts, ok := fatalTexts[windowsLanguage()]
+	if !ok {
+		texts = fatalTexts["en"]
+	}
+	msg := texts[what] + "\n\n" + err.Error()
 	text, err1 := windows.UTF16PtrFromString(msg)
 	title, err2 := windows.UTF16PtrFromString("HP2 Coop")
 	if err1 == nil && err2 == nil {
 		_, _ = windows.MessageBox(0, text, title, windows.MB_OK|windows.MB_ICONERROR|windows.MB_SETFOREGROUND)
 	}
 	os.Exit(1)
+}
+
+// The settings, and with them the language the player chose, may be what
+// could not be read: the language of Windows counts here.
+var fatalTexts = map[string]map[string]string{
+	"en": {
+		"settings": "The settings could not be read or saved.",
+		"start":    "The launcher could not start.",
+		"server":   "The launcher could not open its page on this PC.",
+	},
+	"de": {
+		"settings": "Die Einstellungen konnten nicht gelesen oder gespeichert werden.",
+		"start":    "Das Startprogramm konnte nicht starten.",
+		"server":   "Das Startprogramm konnte seine Seite auf diesem PC nicht öffnen.",
+	},
+	"fr": {
+		"settings": "Impossible de lire ou d'enregistrer les réglages.",
+		"start":    "Le lanceur n'a pas pu démarrer.",
+		"server":   "Le lanceur n'a pas pu ouvrir sa page sur ce PC.",
+	},
+	"es": {
+		"settings": "No se han podido leer o guardar los ajustes.",
+		"start":    "El launcher no ha podido iniciarse.",
+		"server":   "El launcher no ha podido abrir su página en este PC.",
+	},
+	"it": {
+		"settings": "Impossibile leggere o salvare le impostazioni.",
+		"start":    "Il launcher non è riuscito ad avviarsi.",
+		"server":   "Il launcher non è riuscito ad aprire la sua pagina su questo PC.",
+	},
+	"pl": {
+		"settings": "Nie udało się odczytać lub zapisać ustawień.",
+		"start":    "Nie udało się uruchomić launchera.",
+		"server":   "Launcher nie mógł otworzyć swojej strony na tym komputerze.",
+	},
+	"pt": {
+		"settings": "Não foi possível ler ou salvar as configurações.",
+		"start":    "O launcher não pôde ser iniciado.",
+		"server":   "O launcher não pôde abrir sua página neste PC.",
+	},
+	"nl": {
+		"settings": "De instellingen konden niet worden gelezen of opgeslagen.",
+		"start":    "De launcher kon niet starten.",
+		"server":   "De launcher kon zijn pagina op deze pc niet openen.",
+	},
+	"zh": {
+		"settings": "无法读取或保存设置。",
+		"start":    "启动器无法启动。",
+		"server":   "启动器无法在这台电脑上打开其页面。",
+	},
+}
+
+// windowsLanguage: "de" for de-DE and so on, "" if Windows does not say.
+func windowsLanguage() string {
+	names, err := windows.GetUserPreferredUILanguages(windows.MUI_LANGUAGE_NAME)
+	if err != nil || len(names) == 0 {
+		return ""
+	}
+	lang, _, _ := strings.Cut(strings.ToLower(names[0]), "-")
+	return lang
 }
 
 // runningFile holds the page address of the launcher that is running. With

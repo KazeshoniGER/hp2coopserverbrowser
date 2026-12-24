@@ -157,7 +157,7 @@ type updater struct {
 }
 
 var updates = &updater{
-	http: &http.Client{Timeout: 2 * time.Minute},
+	http: &http.Client{}, // (no limit on the whole: get gives up when nothing comes any more)
 	base: updateBase,
 	key:  releaseKey(),
 }
@@ -170,7 +170,28 @@ func (u *updater) State() UpdateState {
 	return s
 }
 
+// stallTime: a download that brings nothing for so long is given up.
+const stallTime = 30 * time.Second
+
+// aliveReader puts the end off with everything that arrives.
+type aliveReader struct {
+	r io.Reader
+	t *time.Timer
+}
+
+func (a aliveReader) Read(p []byte) (int, error) {
+	n, err := a.r.Read(p)
+	if n > 0 {
+		a.t.Reset(stallTime)
+	}
+	return n, err
+}
+
 func (u *updater) get(ctx context.Context, url string, limit int64) ([]byte, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	alive := time.AfterFunc(stallTime, cancel)
+	defer alive.Stop()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
@@ -184,7 +205,7 @@ func (u *updater) get(ctx context.Context, url string, limit int64) ([]byte, err
 	if res.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("HTTP %d", res.StatusCode)
 	}
-	data, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
+	data, err := io.ReadAll(io.LimitReader(aliveReader{res.Body, alive}, limit+1))
 	if err != nil {
 		return nil, err
 	}
@@ -263,8 +284,9 @@ func (u *updater) Check(ctx context.Context) {
 }
 
 // Install downloads the release, checks it against the signed checksum,
-// puts it in place of our own exe and starts it. The caller quits.
-func (u *updater) Install(ctx context.Context, args []string) error {
+// puts it in place of our own exe and starts it. The caller quits. mayI is
+// asked once more after the download (which can take a while).
+func (u *updater) Install(ctx context.Context, args []string, mayI func() error) error {
 	u.mu.Lock()
 	info := u.info
 	if info == nil || !u.st.Available {
@@ -279,7 +301,7 @@ func (u *updater) Install(ctx context.Context, args []string) error {
 	u.st.Error = nil
 	u.mu.Unlock()
 
-	err := u.install(ctx, info, args)
+	err := u.install(ctx, info, args, mayI)
 	u.mu.Lock()
 	u.st.Installing = false
 	if err != nil {
@@ -289,7 +311,7 @@ func (u *updater) Install(ctx context.Context, args []string) error {
 	return err
 }
 
-func (u *updater) install(ctx context.Context, info *releaseInfo, args []string) error {
+func (u *updater) install(ctx context.Context, info *releaseInfo, args []string, mayI func() error) error {
 	self, err := os.Executable()
 	if err != nil {
 		return E("update.failed", "detail", err.Error())
@@ -310,6 +332,9 @@ func (u *updater) install(ctx context.Context, info *releaseInfo, args []string)
 	if int64(len(data)) != info.Size || hex.EncodeToString(sum[:]) != strings.ToLower(info.SHA256) {
 		log.Printf("update: download does not match the signed checksum")
 		return E("update.badFile")
+	}
+	if err := mayI(); err != nil {
+		return err
 	}
 	newPath, oldPath := self+".new", self+".old"
 	_ = os.Remove(newPath)

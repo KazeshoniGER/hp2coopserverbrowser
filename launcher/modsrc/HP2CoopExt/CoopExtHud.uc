@@ -191,7 +191,7 @@ function DrawSkipVote(Canvas Canvas, CoopManager mgr)
     if (f == None || sk == None)
         return;
     // only we watch this one: skipping needs no vote
-    if (cs != None && cs.PlayingAlone())
+    if (cs != None && cs.ShownAlone())
     {
         if (cs.PartnerSawIt())
             s = cs.CutSeenText;
@@ -255,10 +255,13 @@ function DrawReviveInfo(Canvas Canvas, CoopManager mgr)
     cs = CoopExtMain(mgr.Ext).Cut;
     if (CoopExtMain(mgr.Ext).Rejoin.Waiting() || !mgr.bConnected)
         ;
+    else if (CoopExtMain(mgr.Ext).Session.Paused())
+        s = CoopExtMain(mgr.Ext).Session.PauseHint();
     else if (CoopExtMain(mgr.Ext).Match.HintText() != "")
         s = CoopExtMain(mgr.Ext).Match.HintText();
-    else if (cs.Kept.PendingCut != None
-        || (cs.Kept.BarrierCut != None && mgr.Level.TimeSeconds - cs.BarrierSince > 1.0))
+    else if (cs.Kept.BarrierCut != None && mgr.Level.TimeSeconds - cs.BarrierSince > 1.0)
+        s = cs.CutBusyText;
+    else if (cs.Kept.PendingCut != None)
         s = cs.CutWaitSelfText;
     else if (mgr.bDowned && mgr.bAllowRevive)
         s = rv.DownSelfText;

@@ -64,6 +64,20 @@ function bool Watched(Actor a)
     return a.IsA('Mover') || a.IsA('Triggers') || a.IsA('HProp') || a.IsA('HChar');
 }
 
+// An arm of a Tentacula is numbered by the engine, not alike in both games.
+function string NameOf(Actor a)
+{
+    local Tentacula t;
+    local int k;
+
+    if (TentaculaLimb(a) != None)
+        foreach Mgr.AllActors(class'Tentacula', t)
+            for (k = 0; k < ArrayCount(t.limbs); k++)
+                if (t.limbs[k] == a)
+                    return t.Name$"-arm"$k;
+    return string(a.Name);
+}
+
 function Build()
 {
     local Actor a;
@@ -77,7 +91,7 @@ function Build()
         if (!Watched(a))
             continue;
         Kept.SetObj(NumObj, a);
-        OName[NumObj] = string(a.Name);
+        OName[NumObj] = NameOf(a);
         bBad[NumObj] = 0;
         NumObj++;
     }
@@ -171,7 +185,11 @@ function string Globals()
     if (sm != None)
         s = s$",G"$sm.GetStatusItem(class'StatusGroupHousePoints', class'StatusItemGryffindorPts').nCount
             $",B"$sm.GetStatusItem(class'StatusGroupJellybeans', class'StatusItemJellybeans').nCount
-            $",W"$sm.GetStatusItem(class'StatusGroupPotionIngr', class'StatusItemWiggenBark').nCount;
+            $",W"$sm.GetStatusItem(class'StatusGroupPotionIngr', class'StatusItemWiggenBark').nCount
+            $",C"$sm.GetStatusItem(class'StatusGroupWizardCards', class'StatusItemBronzeCards').nCount
+            $"+"$sm.GetStatusItem(class'StatusGroupWizardCards', class'StatusItemSilverCards').nCount
+            $",H"$sm.GetHealthPotentialCount()
+            $",S"$CoopExtMain(Mgr.Ext).Progress.OwnSpells();
     return s;
 }
 
@@ -313,7 +331,8 @@ function CompareObjects(string s)
         }
         if (i == NumObj)
         {
-            if (id != "")
+            // (made later, or by the host only: counted by class)
+            if (id != "" && Left(id, 6) != "Spider")
                 Report("not on our map: "$id, one, "-");
             continue;
         }
@@ -383,7 +402,11 @@ function CompareKinds(string s)
             NumKinds++;
         }
         if (KindNum[i] == int(one))
+        {
+            if (bKindBad[i] == 2)
+                Mgr.LogMsg("CHECK same again: number of "$c);
             bKindBad[i] = 0;
+        }
         else if (bKindBad[i] == 0)
             bKindBad[i] = 1;
         else if (bKindBad[i] == 1)
