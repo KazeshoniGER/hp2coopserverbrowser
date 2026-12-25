@@ -259,6 +259,17 @@ function PeerMoved()
 {
 }
 
+// They picked up something that is not here, or here one of the shared ones.
+function PeerTookSaved(int k, vector loc)
+{
+}
+
+// Guest: true: our world is surely not the host's any more.
+function bool OldWorld()
+{
+    return false;
+}
+
 // True: p is such a shared item; a pickup by name never stands for it.
 function bool SharedPickup(HProp p)
 {

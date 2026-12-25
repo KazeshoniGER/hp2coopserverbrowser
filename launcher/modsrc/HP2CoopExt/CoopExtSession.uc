@@ -169,12 +169,11 @@ function LevelReset()
     AdvancedAt = 0;
     bExitOwed = false;
     OwedAt = 0;
-    SavedAt = 0;
-    bAutoSave = false;
+    // (SavedAt, bAutoSave, AutoNoAt and AutoOpenAt stay: we are new in every
+    // level, the game starts one twice, and saves in between)
     PendingNo = 0;
-    LastNo = OwnSave;
-    AutoNoAt = 0;
-    AutoOpenAt = 0;
+    if (AutoOpenAt == 0)
+        LastNo = OwnSave;
     DifferSince = 0;
     bHealedSoon = false;
     bPeerSeen = false;
@@ -302,7 +301,8 @@ function bool CatchSave()
 {
     if (Mgr.bIsHost)
     {
-        HostSaved(Mgr.InCutscene());
+        // (the game itself, in both games: in a scene, or as a map is entered)
+        HostSaved(Mgr.InCutscene() || Save.bLevelStart);
         return false;
     }
     // a cutscene script saves in both games at the same place
@@ -612,8 +612,20 @@ function Refused(int kind)
         Mgr.ShowMsg(AskHostText, Mgr.RemoteName, WishMap[kind]);
     if (kind == K_TRAVEL && bExitOwed)
         OwedAt = Max(1, Mgr.WallSeconds());
-    if (kind != K_LOAD || Mgr.bDowned)
+    if (kind != K_LOAD)
         return;
+    if (Mgr.bDowned)
+    {
+        // (both were unconscious, and the host is up again)
+        if (Mgr.Player.IsInState('stateDead'))
+        {
+            Mgr.Player.bCoopDeath = false;
+            Mgr.Player.bHarryKilled = false;
+            Mgr.Player.GotoState('stateCoopDowned');
+            CoopExtMain(Mgr.Ext).Cut.RestartAt = 0;
+        }
+        return;
+    }
     foreach Mgr.AllActors(class'SleepingGoyle', g)
         bCaught = bCaught || g.IsInState('stateBustHarry');
     if (bCaught || Mgr.Player.IsInState('stateDead'))
@@ -1115,6 +1127,13 @@ function int HasExit(string map, bool bUsed)
                     w = ExitUsed(TriggerChangeLevel(a));
                 why = Max(why, w);
             }
+        }
+        // (his exit has no place of its own: the guest has his hair)
+        else if (SleepingGoyle(a) != None)
+        {
+            s = Caps(SleepingGoyle(a).NextLevelName);
+            if ((s == map || s == (map$".UNR")) && (!bUsed || PeerAt(a)))
+                why = Max(why, 1);
         }
         else if (((bQuid && a.IsA('QuidditchKiosk')) || (bDuel && Characters(a) != None && Characters(a).IsDuelVendor()))
             && (!bUsed || PeerAt(a)))

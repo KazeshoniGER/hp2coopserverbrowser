@@ -967,7 +967,7 @@ function OnMessage(string Text, bool bReliable, bool bOurs)
     }
     else if (parts[2] == "PICK")
     {
-        if (n < 9)
+        if (n < 9 || !InHostsWorld())
             return;
         sloc.X = PeerFloat(parts[5], 1000000);
         sloc.Y = PeerFloat(parts[6], 1000000);
@@ -976,7 +976,7 @@ function OnMessage(string Text, bool bReliable, bool bOurs)
     }
     else if (parts[2] == "LTRIG")
     {
-        if (n >= 4)
+        if (n >= 4 && InHostsWorld())
             ApplyRemoteLumosTrig(parts[3]);
     }
     // anything else: the extension's messages (it checks every field)
@@ -1336,6 +1336,13 @@ function BroadcastPickup(HProp p)
     SendPeer(body);
 }
 
+// Guest: the host is on the map we are on. It may have gone on already, and
+// the next map has things with the same names.
+function bool InHostsWorld()
+{
+    return bIsHost || (RemoteMap == MapName() && (GetExt() == None || !Ext.OldWorld()));
+}
+
 // (a bean is a bean, whatever its colour)
 function bool SameKind(int a, int b)
 {
@@ -1391,7 +1398,10 @@ function ApplyRemotePickup(string aname, int k, vector loc, bool bOwn)
         }
         p = best;
         if (p == None)
+        {
+            Ext.PeerTookSaved(k, loc);
             return;
+        }
     }
     // HP2 Coop Launcher: the guest is not even near it (one of these ends a
     // challenge, others are part of the story), or their place does not count yet
@@ -1498,7 +1508,7 @@ function ApplyRemoteLumosTrig(string trigName)
     if (t == None || t.bFirstEventSent)
         return;
     // (a late word is made good by OB)
-    if (bIsHost && VSize(t.Location - RLoc) > t.fDistanceCheck + PICKUP_REACH)
+    if (bIsHost && (VSize(t.Location - RLoc) > t.fDistanceCheck + PICKUP_REACH || (GetExt() != None && !Ext.PeerSettled())))
         return;
     LogMsg("lumos secret "$trigName$" activated by peer");
     ShowMsg(MsgLumos, RemoteName);

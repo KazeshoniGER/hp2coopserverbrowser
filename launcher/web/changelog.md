@@ -2,6 +2,20 @@
 
 What is new for players in each release. `release.bat` takes the sections of all versions since the last release as the release notes on GitHub, so each section lists only what changed since the version before, in plain words.
 
+## 0.1.15
+
+- **Chapters 4, 9 and 10 start again.** They ended on a black screen, also when playing solo. They now begin where the story goes on: chapters 4 and 9 in the entrance hall, chapter 10 at the grand staircase.
+- **Chapter 6 starts with your walk as Goyle.** It skipped that walk and the Slytherin common room, and the five wizard cards and the beans in there could not be collected any more.
+- **After the flying car crashes, both of you load the same save.** The guest's game started the flight anew instead.
+- **Nobody is stuck unconscious.** If one of you gets up just before the last save would have been loaded, the other one stays where they are and can be revived. A guest who was unconscious when the connection broke no longer keeps the host's game paused for minutes.
+- **Doors and cutscenes that wait for your partner** do not count the time the game was paused.
+- **One cutscene after the other.** Running into the next cutscene before the talk before it had reached you could leave both of you stuck.
+- **Goyle's hair without waiting.** When the guest took it, the way out opened only after 20 seconds or more. Now you both go on at once.
+- **Beans, potions and purchases count right** when both of you buy from the same seller at once, when a bean from the last save is picked up right after loading, and when the host has just gone on to the next area.
+- **Safer with strangers:** a manipulated game could make the host lose single wizard cards, empty a seller, take things from afar or bring Aragog down before the fight had begun.
+- The list of custom maps no longer shows three maps that belong to the story.
+- Host and guest need this same version.
+
 ## 0.1.14
 
 - **What was left lying in an area you come back to is there for both.** Beans, cards and potion ingredients from chests you opened earlier could be missing in the guest's game, above all when the guest joined after a load.

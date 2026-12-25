@@ -17,6 +17,7 @@ var CutScene MoreDeferred[4];  // those after DeferredCut
 var CutScene DeferredCut;     // our held cutscene, plays after the partner's
 var CutScene PendingCut;      // held here, we wait (frozen)
 var CutScene BarrierCut;
+var CutScene EarlyCut;        // walked into while another was about to take us: after it
 var CutScene AloneCut;        // playing without the partner: skipping needs no vote
 var CutScene OwnTalk;         // CoopExtTalk: the small talk we walked into
 var CutScene NextTalk;        // ... ours, waiting until SideTalk has ended

@@ -248,6 +248,8 @@ function PausedTick(float dt)
     Progress.AskTick();
     Match.Tick(dt);   // choosing and watching happen while paused
     Rejoin.Tick(dt);
+    Cut.PausedTick(dt);
+    Gates.PausedTick(dt);
     PlayTest.PausedTick();
 }
 
@@ -405,6 +407,16 @@ function PeerMoved()
 {
     if (Mgr.bIsHost && Mgr.Player != None)
         Session.WatchPeer();
+}
+
+function PeerTookSaved(int k, vector loc)
+{
+    Goodies.PeerTookSaved(k, loc);
+}
+
+function bool OldWorld()
+{
+    return Session.OldWorld();
 }
 
 function bool SharedPickup(HProp p)

@@ -23,6 +23,7 @@ var int CutSeenCount;
 // is not theirs), some only walk a student away. Nobody waits for them.
 var float CutBusyAt[160];      // when it last held us
 var byte CutLeft[160];
+var byte CutTook[160];         // it has had our figure or our view already
 const LEFT_START = 5.0;        // one that starts with the level
 const LEFT_OTHER = 20.0;
 var float CutPollAt;
@@ -119,6 +120,13 @@ function Init(CoopManager m)
 }
 
 // New level or loaded save; also clears every actor reference.
+// (time goes on while the game is paused; what waits for the partner does not)
+function PausedTick(float dt)
+{
+    BarrierSince += dt;
+    PendingCutSince += dt;
+}
+
 function LevelReset()
 {
     local int i;
@@ -152,6 +160,7 @@ function LevelReset()
     if (Kept.BarrierCut != None && Mgr.Player != None)
         Mgr.Player.CoopFreeze(false);
     Kept.BarrierCut = None;
+    Kept.EarlyCut = None;
     BarrierGoAt = 0;
     PeerReadyCut = "";
     ReadySaid = "";
@@ -276,6 +285,14 @@ function SyncTick()
         CaughtTick();
     if (bStartAgain && Mgr.bConnected && CoopExtMain(Mgr.Ext).Session.SameWorld())
         TellStarts();
+    // one we walked into too early: now, if we still stand there
+    if (Kept.EarlyCut != None && !AnyCutscenePlaying())
+    {
+        c = Kept.EarlyCut;
+        Kept.EarlyCut = None;
+        if (!c.bPlaying && !CannotPlay(c) && !(c.bPlayOnce && c.nPlayedCount > 0) && StandAt(c, DOORSTEP))
+            c.Play();
+    }
     // our held cutscene that the partner's cutscene interrupted
     if (Kept.DeferredCut != None && QueuedPeerCut == "" && Kept.BarrierCut == None && Kept.PendingCut == None && !AnyCutscenePlaying())
     {
@@ -322,6 +339,7 @@ function SyncTick()
             Kept.CutSeen[i] = c;
             CutWasPlaying[i] = 0;
             CutLeft[i] = 0;
+            CutTook[i] = 0;
             CutBusyAt[i] = Mgr.Level.TimeSeconds;
             CutSeenCount++;
         }
@@ -331,7 +349,10 @@ function SyncTick()
             Mgr.LogMsg("cutscene "$string(c.Name)$" started: told "$Mgr.RemoteName);
         }
         if (!c.bPlaying || Holds(c))
+        {
             CutLeft[i] = 0;
+            CutTook[i] = byte(c.bPlaying);
+        }
         if (!c.bPlaying || (Mgr.InCutscene() && CutLeft[i] == 0))
             CutBusyAt[i] = Mgr.Level.TimeSeconds;
         else if (CutLeft[i] == 0 && (Mgr.Level.TimeSeconds - CutBusyAt[i] > LEFT_OTHER
@@ -433,6 +454,21 @@ function bool LeftAlone(CutScene c)
     for (i = 0; i < CutSeenCount; i++)
         if (Kept.CutSeen[i] == c)
             return CutLeft[i] != 0 && !Holds(c);
+    return false;
+}
+
+// Another scene than c plays that takes our figure or our view, but has not
+// yet (somebody walks up to us first).
+function bool AboutToTake(CutScene c)
+{
+    local int i;
+
+    if (Mgr.InCutscene())
+        return false;
+    for (i = 0; i < CutSeenCount; i++)
+        if (Kept.CutSeen[i] != None && Kept.CutSeen[i] != c && Runs(Kept.CutSeen[i]) && CutTook[i] == 0 && CutLeft[i] == 0
+            && Kept.CutSeen[i] != Kept.SideTalk && !QuickCut(Kept.CutSeen[i]) && !SoftCut(Kept.CutSeen[i]))
+            return true;
     return false;
 }
 
@@ -540,6 +576,12 @@ function bool HoldCutscene(CutScene c)
         return false;
     if (c == Kept.BarrierCut || c == Kept.PendingCut)
         return true;
+    // one after the other: two at once both want our figure, and hang
+    if (!bLoading && c.bBumpStarts && !c.bTriggerStarts && AboutToTake(c))
+    {
+        Kept.EarlyCut = c;
+        return true;
+    }
     // a small talk: who walked into it has it at once, the partner's game
     // plays it beside them (PlayPeerCutscene)
     if (!bLoading && Kept.BarrierCut == None && Kept.PendingCut == None && SmallTalk(c))
@@ -1925,6 +1967,7 @@ function MarkCutAnnounced(CutScene c)
         Kept.CutSeen[CutSeenCount] = c;
         CutWasPlaying[CutSeenCount] = 1;
         CutLeft[CutSeenCount] = 0;
+        CutTook[CutSeenCount] = 0;
         CutBusyAt[CutSeenCount] = Mgr.Level.TimeSeconds;
         CutSeenCount++;
     }
@@ -1945,6 +1988,8 @@ function WakeForCapture()
 // (the reviving of the partner waits then).
 function bool DownedTick(float dt)
 {
+    local bool bNoHelp;
+
     // A cutscene runs only in the game of who triggered it: tell an
     // unconscious partner, who then gets up beside us (CUTWAKE).
     if (Mgr.bRemoteDowned && Mgr.InCutscene() && !Talk.InTalk() && Mgr.Level.TimeSeconds - CutWakeSentAt > 0.5)
@@ -1968,12 +2013,19 @@ function bool DownedTick(float dt)
         Mgr.LogMsg("woke up for "$Mgr.RemoteName$"'s cutscene (health "$Mgr.MyHudHealth(false)$"/"$Mgr.MyHudHealth(true)$")");
     }
     if (!Mgr.bDowned)
+    {
         CutWakeAt = 0;
+        RestartAt = 0;
+    }
     if (Mgr.bDowned)
     {
         // Both unconscious, or the partner is gone: as in the solo game,
-        // the last save is loaded (both games have the same one).
-        if (RestartAt == 0 && (Mgr.bRemoteDowned || !Mgr.bConnected || Mgr.RemoteMap != Mgr.MapName()))
+        // the last save is loaded (both games have the same one). Not if the
+        // partner is up again, or back, before that.
+        bNoHelp = Mgr.bRemoteDowned || !Mgr.bConnected || Mgr.RemoteMap != Mgr.MapName();
+        if (RestartAt > 0 && !bNoHelp)
+            RestartAt = 0;
+        if (RestartAt == 0 && bNoHelp)
         {
             RestartAt = Mgr.Level.TimeSeconds + 2.5;
             Mgr.ShowMsg(MsgBothDown);

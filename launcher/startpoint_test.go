@@ -16,7 +16,7 @@ func TestChapterStarts(t *testing.T) {
 	}
 	for i := range chapters {
 		g, ok := resolveStart("", "ch:"+itoa(i+1))
-		if !ok || g.Map != chapterMap || g.GState != chapters[i] {
+		if !ok || g.Map != mapOfChapter(chapters[i]) || g.GState != chapters[i] {
 			t.Fatalf("chapter %d: %+v", i+1, g)
 		}
 		if len(g.Spells) != want[i].spells || len(g.Cards) != want[i].cards || g.Beans != want[i].beans {

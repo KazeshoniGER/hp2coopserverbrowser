@@ -1261,7 +1261,7 @@ index 838be1d..3f837ec 100644
 +    bAlwaysTick=True
 +}
 diff --git a/a/CoopManager.uc b/b/CoopManager.uc
-index fde2c92..4168182 100644
+index fde2c92..5df1435 100644
 --- a/a/CoopManager.uc
 +++ b/b/CoopManager.uc
 @@ -5,14 +5,14 @@
@@ -2207,7 +2207,7 @@ index fde2c92..4168182 100644
      else if (parts[2] == "PICK")
      {
 -        if (n < 8)
-+        if (n < 9)
++        if (n < 9 || !InHostsWorld())
              return;
 -        sloc.X = float(parts[5]);
 -        sloc.Y = float(parts[6]);
@@ -2220,7 +2220,8 @@ index fde2c92..4168182 100644
      }
      else if (parts[2] == "LTRIG")
      {
-         if (n >= 4)
+-        if (n >= 4)
++        if (n >= 4 && InHostsWorld())
              ApplyRemoteLumosTrig(parts[3]);
      }
 -    else if (parts[2] == "BYE")
@@ -2339,8 +2340,7 @@ index fde2c92..4168182 100644
 +
 +// One of the maps of our own game the launcher listed (no start or menu map).
 +function bool KnownMap(string map)
- {
--    if (peerMap == "")
++{
 +    return SafeMapName(map) && InStr(","$Caps(FollowMaps)$",", ","$Caps(map)$",") >= 0;
 +}
 +
@@ -2348,16 +2348,17 @@ index fde2c92..4168182 100644
 +// told again where the host is. bAsked: we asked for this map ourselves.
 +// bAnew: also if it is the one we are on (the host's started again).
 +function FollowPeerMap(string peerMap, optional bool bAsked, optional bool bAnew, optional int storyState)
-+{
+ {
+-    if (peerMap == "")
 +    if (!SafeMapName(peerMap))
-+        return;
+         return;
+-    if (Caps(peerMap) == Caps(CurrentMapFile()))
 +    if (Caps(peerMap) == MapName() && (bIsHost || !bAnew))
 +    {
 +        // (to start it again may be due already)
 +        if (!(PendingFollowMap ~= peerMap))
 +            PendingFollowMap = "";
-         return;
--    if (Caps(peerMap) == Caps(CurrentMapFile()))
++        return;
 +    }
 +    if (bIsHost)
 +    {
@@ -2551,7 +2552,7 @@ index fde2c92..4168182 100644
      own = Player;
      if (Puppet != None && !Puppet.bHidden)
          own = Puppet;
-@@ -499,48 +1303,84 @@ function ApplyRemoteSpell(string clsPath, vector loc, rotator rrot, float charge
+@@ -499,48 +1303,91 @@ function ApplyRemoteSpell(string clsPath, vector loc, rotator rrot, float charge
      if (s != None)
      {
          s.Instigator = Pawn(own);
@@ -2591,6 +2592,13 @@ index fde2c92..4168182 100644
 +    if (GetExt() != None && Ext.LevelsOwn(p) && !bIsHost)   // (the guest asks for the host's)
 +        Ext.TookItem(body);
 +    SendPeer(body);
++}
++
++// Guest: the host is on the map we are on. It may have gone on already, and
++// the next map has things with the same names.
++function bool InHostsWorld()
++{
++    return bIsHost || (RemoteMap == MapName() && (GetExt() == None || !Ext.OldWorld()));
 +}
 +
 +// (a bean is a bean, whatever its colour)
@@ -2650,9 +2658,14 @@ index fde2c92..4168182 100644
                  continue;
              d = VSize(p.Location - loc);
              if (d < bestd)
-@@ -553,18 +1393,101 @@ function ApplyRemotePickup(string aname, string clsPath, vector loc)
+@@ -551,20 +1398,106 @@ function ApplyRemotePickup(string aname, string clsPath, vector loc)
+         }
+         p = best;
          if (p == None)
++        {
++            Ext.PeerTookSaved(k, loc);
              return;
++        }
      }
 +    // HP2 Coop Launcher: the guest is not even near it (one of these ends a
 +    // challenge, others are part of the story), or their place does not count yet
@@ -2754,19 +2767,19 @@ index fde2c92..4168182 100644
  }
  
  function ApplyRemoteLumosTrig(string trigName)
-@@ -574,7 +1497,11 @@ function ApplyRemoteLumosTrig(string trigName)
+@@ -574,7 +1507,11 @@ function ApplyRemoteLumosTrig(string trigName)
      t = LumosTrigger(FindActorByName(trigName));
      if (t == None || t.bFirstEventSent)
          return;
 +    // (a late word is made good by OB)
-+    if (bIsHost && VSize(t.Location - RLoc) > t.fDistanceCheck + PICKUP_REACH)
++    if (bIsHost && (VSize(t.Location - RLoc) > t.fDistanceCheck + PICKUP_REACH || (GetExt() != None && !Ext.PeerSettled())))
 +        return;
      LogMsg("lumos secret "$trigName$" activated by peer");
 +    ShowMsg(MsgLumos, RemoteName);
      bApplyingRemote = true;
      t.bFirstEventSent = true;
      t.TriggerEvent(t.Event, t, None);
-@@ -587,7 +1514,7 @@ function ApplyRemoteLumosTrig(string trigName)
+@@ -587,7 +1524,7 @@ function ApplyRemoteLumosTrig(string trigName)
  
  function UpdatePuppet()
  {
@@ -2775,7 +2788,7 @@ index fde2c92..4168182 100644
      {
          HidePuppet();
          return;
-@@ -600,6 +1527,7 @@ function UpdatePuppet()
+@@ -600,6 +1537,7 @@ function UpdatePuppet()
              LogMsg("failed to spawn puppet!");
              return;
          }
@@ -2783,7 +2796,7 @@ index fde2c92..4168182 100644
          if (Player != None)
          {
              Puppet.SetOwner(Player);
-@@ -607,11 +1535,297 @@ function UpdatePuppet()
+@@ -607,11 +1545,297 @@ function UpdatePuppet()
          }
          else
              Puppet.PlaceFirstTime(RLoc, RRot, RLoc, RRot);
@@ -3081,7 +3094,7 @@ index fde2c92..4168182 100644
  }
  
  function HidePuppet()
-@@ -626,17 +1840,67 @@ function HidePuppet()
+@@ -626,17 +1850,67 @@ function HidePuppet()
  
  event Tick(float dt)
  {
@@ -3152,7 +3165,7 @@ index fde2c92..4168182 100644
          }
      }
  
-@@ -645,7 +1909,8 @@ event Tick(float dt)
+@@ -645,7 +1919,8 @@ event Tick(float dt)
          SendAccum += dt;
          if (SendAccum >= SEND_RATE)
          {
@@ -3162,7 +3175,7 @@ index fde2c92..4168182 100644
              SendState();
          }
  
-@@ -655,16 +1920,16 @@ event Tick(float dt)
+@@ -655,16 +1930,16 @@ event Tick(float dt)
              PingAccum = 0.0;
              PingSeq++;
              PingSentAt = Level.TimeSeconds;
@@ -3183,7 +3196,7 @@ index fde2c92..4168182 100644
          DebugLog("announced map "$LastAnnouncedMap);
      }
  
-@@ -683,7 +1948,7 @@ event Tick(float dt)
+@@ -683,7 +1958,7 @@ event Tick(float dt)
                  EstLossPct = 100;
          }
          StatsAccum = 0.0;
@@ -3192,7 +3205,7 @@ index fde2c92..4168182 100644
      }
  
      if (bConnected)
-@@ -691,10 +1956,7 @@ event Tick(float dt)
+@@ -691,10 +1966,7 @@ event Tick(float dt)
          if (Level.TimeSeconds - LastRecvTime > DROP_TIMEOUT)
          {
              LogMsg("connection to "$RemoteName$" timed out");
@@ -3204,7 +3217,7 @@ index fde2c92..4168182 100644
          }
          else if (Level.TimeSeconds - LastRecvTime > HIDE_TIMEOUT)
          {
-@@ -725,7 +1987,7 @@ function SendState()
+@@ -725,7 +1997,7 @@ function SendState()
              chanLoop = 1;
      }
  
@@ -3213,7 +3226,7 @@ index fde2c92..4168182 100644
          $"|"$Player.Location.X
          $"|"$Player.Location.Y
          $"|"$Player.Location.Z
-@@ -739,9 +2001,13 @@ function SendState()
+@@ -739,9 +2011,13 @@ function SendState()
          $"|"$Player.Health
          $"|"$chanAnim
          $"|"$chanRate
@@ -3229,7 +3242,7 @@ index fde2c92..4168182 100644
      SentCount++;
  }
  
-@@ -757,15 +2023,20 @@ function OnPreTravel()
+@@ -757,15 +2033,20 @@ function OnPreTravel()
  
  event Destroyed()
  {

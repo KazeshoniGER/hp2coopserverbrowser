@@ -608,7 +608,8 @@ function CardsTick()
     Mgr.SendPeer("PGC"$CardBits(false));
 }
 
-// A card the partner picked up is ours at the same moment.
+// A card the partner picked up is ours at the same moment. (It lay in our own
+// world: no limit as for those they only name, or it would be lost.)
 function PeerTook(HProp p)
 {
     local WizardCardIcon w;
@@ -616,8 +617,8 @@ function PeerTook(HProp p)
     w = WizardCardIcon(p);
     if (w == None || Pending() || Mgr.Player == None || Mgr.Player.managerStatus == None)
         return;
-    SpanTick();
-    PeerCard(w.Id);
+    if (GiveCard(w.Id))
+        Mgr.LogMsg("card "$w.Id$" picked up by "$Mgr.RemoteName);
 }
 
 function PeerCard(int n)

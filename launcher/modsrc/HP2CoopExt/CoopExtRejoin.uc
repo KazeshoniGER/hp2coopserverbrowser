@@ -503,8 +503,8 @@ function ReloadForJoiner(string id)
         return;
     }
     // the last one was a moment ago: no load, they come into our world
-    // (nor in the middle of a duel or match)
-    if (CoopExtMain(Mgr.Ext).Match.Playing()
+    // (nor in the middle of a duel or match, nor without a save of our own)
+    if (CoopExtMain(Mgr.Ext).Match.Playing() || !CoopExtMain(Mgr.Ext).Session.bHasSave
         || (default.LastReloadAt != 0 && !Mgr.WallPassed(default.LastReloadAt, RELOAD_EVERY * (1 << Clamp(default.Reloads - 1, 0, 5)))))
     {
         if (Mgr.MayPeerSay())
@@ -544,7 +544,7 @@ function PlaceBesidePartner(string sx, string sy, string sz, string syaw)
         return;
     // not before our save is loaded (it sets our place), nor in a cutscene:
     // the host asks again
-    if (Mgr.Player == None || Mgr.bDowned || Mgr.InCutscene() || Mgr.bChapterReload || Mgr.bRejoinLoad || !Mgr.bConnected)
+    if (Mgr.Player == None || Mgr.InCutscene() || Mgr.bChapterReload || Mgr.bRejoinLoad || !Mgr.bConnected)
         return;
     if (Progress.Pending() || BetweenWorlds() || OpeningAhead())
         return;
@@ -553,6 +553,8 @@ function PlaceBesidePartner(string sx, string sy, string sz, string syaw)
         Mgr.SendPeer("RJOK");
         return;
     }
+    if (Mgr.bDowned)
+        return;
     // not before the host is at the shared save too (their place before
     // that is in another world)
     if (WaitsForHostLoad())

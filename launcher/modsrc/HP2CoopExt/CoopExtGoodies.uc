@@ -49,6 +49,7 @@ const CARDS = 100;            // kinds of items: a wizard card is this and its n
 const LAST_CARD = 101;
 const DUEL_ITEMS = 8;         // each duel map has two chests with four each
 const DUEL_KINDS = 7;         // ... beans, or a frog if the player is hurt
+const SAVED_NEAR = 60.0;      // the same item of our save, as it lies in both games
 const GUEST_IDS = 1000000;    // the numbers of what the guest's game chose
 const SCAN_EVERY = 0.1;
 const ITEM_RATE = 30.0;
@@ -411,7 +412,8 @@ function Tick(float dt)
                 || (Mgr.Level.Group == 'CoopOwn' && !LevelsOwn(p))))
                 p.Group = 'CoopLoose';
             // (guest: the host's game knows which of these still lie there)
-            else if (!bBaseDone && !Mgr.bIsHost && Mgr.Level.Group == 'CoopOwn' && !LevelsOwn(p))
+            // (not of what we paid for and have not picked up)
+            else if (!bBaseDone && !Mgr.bIsHost && Mgr.Level.Group == 'CoopOwn' && !LevelsOwn(p) && p.Group != 'CoopBought')
                 p.Group = 'CoopSaved';
             bRoom = Kept.AddPlaced(p) && bRoom;
             continue;
@@ -423,7 +425,10 @@ function Tick(float dt)
         if (bChoose)
             Announce(p, k);
         else if (Bought(p, k))
+        {
+            p.Group = 'CoopBought';
             Kept.AddPlaced(p);   // (paid for here; CoopExtProgress tells the host)
+        }
         else if (bRoom)
         {
             // the other game throws out the items for both
@@ -502,7 +507,7 @@ function bool LevelsOwn(HProp p)
 // ... or was thrown out there during an earlier visit.
 static function bool LeftHere(HProp p)
 {
-    return p.Group == 'CoopThrown' || p.Group == 'CoopLoose' || p.Group == 'CoopSaved';
+    return p.Group == 'CoopThrown' || p.Group == 'CoopLoose' || p.Group == 'CoopSaved' || p.Group == 'CoopBought';
 }
 
 static function string Describe(HProp p, int k)
@@ -610,6 +615,24 @@ function bool OwnPickup(HProp p)
     }
     ItemId[i] = -1;
     return true;
+}
+
+// Host: they took one their save had, before they heard which of ours it is.
+function PeerTookSaved(int k, vector loc)
+{
+    local int i;
+
+    if (!Mgr.bIsHost || VSize(loc - Mgr.RLoc) > Mgr.PICKUP_REACH)
+        return;
+    for (i = 0; i < NumItems; i++)
+        if (ItemId[i] >= 0 && !Taken(Kept.Item[i]) && VSize(Kept.Item[i].Location - loc) < SAVED_NEAR
+            && Mgr.SameKind(KindOf(Kept.Item[i]), k))
+        {
+            Mgr.SendPeer("GP|"$ItemId[i]);
+            Mgr.TakeForPeer(Kept.Item[i]);
+            ItemId[i] = -1;
+            return;
+        }
 }
 
 // p is one of the shared items (a pickup by name never stands for it).
@@ -778,7 +801,8 @@ function AskGone()
         AskedAt = Mgr.Level.TimeSeconds;
     foreach Mgr.DynamicActors(class'HProp', p)
     {
-        if (!p.bPickupOnTouch || !LevelsOwn(p) || Taken(p))
+        // (what a vendor holds in his hand is made anew after each talk)
+        if (!p.bPickupOnTouch || !LevelsOwn(p) || Taken(p) || p.Owner != None)
             continue;
         if (k++ < NumAsked)
             continue;
@@ -911,7 +935,9 @@ function bool PeerMessage(out string parts[24], int n)
     else
     {
         i = SlotOfId(id);
-        if (i < 0)
+        // (from afar: they say so again when they hear that it still lies here)
+        if (i < 0 || !Mgr.InHostsWorld() || (Mgr.bIsHost && !Taken(Kept.Item[i]) && !Match.OneDuel()
+            && VSize(Kept.Item[i].Location - Mgr.RLoc) > Mgr.PICKUP_REACH))
             return true;
         if (!Taken(Kept.Item[i]))
             Mgr.TakeForPeer(Kept.Item[i]);
@@ -1060,8 +1086,8 @@ function FrogTick(float dt)
 }
 
 // ... in the partner's: only what a gnome takes. One of the level's own also
-// needs a gnome near that they run. Not a thrown out one: ours may stand
-// elsewhere (a scene), and theirs has it already.
+// needs a gnome near that they run. For a thrown out one any gnome of theirs
+// will do: ours may stand elsewhere (a scene), and theirs has it already.
 function Gone(string who)
 {
     local HProp p;
@@ -1073,13 +1099,9 @@ function Gone(string who)
     k = KindOf(p);
     if (k != 9 && (k < 0 || k > 5))
         return;
-    if (Left(who, 1) == "#")
-    {
-        p.Destroy();
-        return;
-    }
     for (i = 0; i < Foes.NumFoes; i++)
-        if (Foes.FDrops[i] == 0 && Foes.RanHere(i, false) && VSize(Foes.FoePlace(i) - p.Location) < GNOME_REACH)
+        if (Foes.FDrops[i] == 0 && Foes.RanHere(i, false)
+            && (Left(who, 1) == "#" || VSize(Foes.FoePlace(i) - p.Location) < GNOME_REACH))
         {
             p.Destroy();
             return;

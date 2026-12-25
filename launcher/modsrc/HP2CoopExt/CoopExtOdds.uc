@@ -17,6 +17,7 @@ const PAD_REACH = 4096.0;
 const SELL_REACH = 1000.0;
 const WAKE_REACH = 1500.0;    // (a pig they chased; fully awake he makes the game load its last save)
 const MOST_STOCK = 99;
+const MOST_SOLD = 3;          // sold to the guest at once
 const WAKE_EVERY = 1.5;
 const RATE = 5.0;
 const BURST = 20.0;
@@ -140,8 +141,11 @@ function Seller(int i, Characters c)
     if (c.nCurrIngrCount == Stock[i])
         return;
     // (more than before: rolled anew, the host's number counts)
-    if (Mgr.bIsHost || (c.nCurrIngrCount < Stock[i] && Stock[i] >= 0))
+    if (Mgr.bIsHost)
         Mgr.SendPeer("VN|"$VName[i]$"|"$c.nCurrIngrCount);
+    // (what we bought, not what is left: the host may have bought as well)
+    else if (c.nCurrIngrCount < Stock[i])
+        Mgr.SendPeer("VN|"$VName[i]$"|"$(Stock[i] - c.nCurrIngrCount));
     else
         Mgr.SendPeer("VN|"$VName[i]$"|-1");
     Stock[i] = c.nCurrIngrCount;
@@ -202,13 +206,13 @@ function bool PeerMessage(out string parts[24], int n)
     {
         if (k < 0)
             return true;
+        Seller(i, Kept.Sellers[i]);     // (bought this moment: told first)
         Kept.Sellers[i].nCurrIngrCount = k;
         Stock[i] = k;
         return true;
     }
-    if (k >= 0 && k < Kept.Sellers[i].nCurrIngrCount
-        && CoopExtMain(Mgr.Ext).World.GuestNear(Kept.Sellers[i].Location, SELL_REACH))
-        Kept.Sellers[i].nCurrIngrCount = k;
+    if (k > 0 && CoopExtMain(Mgr.Ext).World.GuestNear(Kept.Sellers[i].Location, SELL_REACH))
+        Kept.Sellers[i].nCurrIngrCount = Max(0, Kept.Sellers[i].nCurrIngrCount - Min(k, MOST_SOLD));
     Stock[i] = -1;              // the guest hears our number
     return true;
 }

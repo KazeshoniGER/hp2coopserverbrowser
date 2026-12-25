@@ -112,6 +112,22 @@ function Init(CoopManager m, CoopExtWorld w, CoopExtUnstuck u)
     LevelReset();
 }
 
+// (time goes on while the game is paused; a door that waits does not)
+function PausedTick(float dt)
+{
+    local int i;
+
+    for (i = 0; i < NumGates; i++)
+        if (ShutAt[i] != 0)
+            ShutAt[i] += dt;
+    for (i = 0; i < NumHeld; i++)
+        if (FirstAt[i] != 0)
+            FirstAt[i] += dt;
+    for (i = 0; i < ArrayCount(WaitSince); i++)
+        if (WaitSince[i] != 0)
+            WaitSince[i] += dt;
+}
+
 function LevelReset()
 {
     local int i;

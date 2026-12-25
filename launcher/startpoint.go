@@ -43,6 +43,26 @@ type progress struct {
 var chapters = []string{"GState010", "GState040", "GState050", "GState070", "GState100",
 	"GState120", "GState130", "GState150", "GState160", "GState170"}
 
+// A chapter starts with the scene that tells what happened before, and goes on
+// from there. Not these: their scenes have no way out (the story never comes
+// by there), and the one of GState120 skips the walk as Goyle and with it a
+// level. They start where the story goes on.
+const chapterMap = "Transition.unr"
+
+var chapterMaps = map[string]string{
+	"GState070": "Entryhall_hub.unr",
+	"GState120": "Entryhall_hub.unr",
+	"GState160": "Entryhall_hub.unr",
+	"GState170": "Grandstaircase_hub.unr",
+}
+
+func mapOfChapter(state string) string {
+	if m, ok := chapterMaps[state]; ok {
+		return m
+	}
+	return chapterMap
+}
+
 // Maps outside the chapters that belong to one moment of the story.
 var storyMaps = map[string]string{
 	"cr_adv4greenhouseold":   "GState090",
@@ -107,9 +127,7 @@ func startAt(mapFile, state string) gameStart {
 	return g
 }
 
-const chapterMap = "Transition.unr"
-
-// The game's own maps; everything else in Maps counts as a custom map.
+// The game's own maps and those of the Extended Mod's story; everything else in Maps counts as a custom map.
 var originalMaps = map[string]bool{}
 
 func init() {
@@ -117,8 +135,8 @@ func init() {
 		Adv3DungeonQuest Adv4Greenhouse Adv6Goyle Adv7SlythComRoom Adv8Forest Adv9Aragog Arena
 		BeanRewardRoom Ch1Rictusempra Ch2Skurge Ch3Diffindo Ch4Spongify Ch6WizardCard Ch7Gryffindor
 		Credits Duel01 Duel02 Duel03 Duel04 Duel05 Duel06 Duel07 Duel08 Duel09 Duel10 Entry
-		Entryhall_hub FlyingFordCutScene Grandstaircase_hub GreatHall_G Grounds_Night Grounds_hub
-		PrivetDr Quidditch Quidditch_Intro Sepia_Hallway Transition startup`) {
+		Entryhall_hub FlyingFordCutScene Grandstaircase_hub GreatHall_G GreatHall_S Grounds_Night
+		Grounds_hub Library PrivetDr Quidditch Quidditch_Intro Quidditch_Match Sepia_Hallway Transition startup`) {
 		originalMaps[strings.ToLower(m)] = true
 	}
 }
@@ -202,7 +220,7 @@ func chapterIndex(id string) int {
 func resolveStart(gameRoot, id string) (g gameStart, ok bool) {
 	g.Map = defaultMap
 	if i := chapterIndex(id); i >= 0 {
-		return startAt(chapterMap, chapters[i]), true
+		return startAt(mapOfChapter(chapters[i]), chapters[i]), true
 	}
 	if name, isMap := strings.CutPrefix(id, "map:"); isMap {
 		if !mapNameRe.MatchString(name) {

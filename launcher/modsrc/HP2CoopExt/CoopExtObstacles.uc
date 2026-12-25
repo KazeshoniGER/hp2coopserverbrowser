@@ -203,6 +203,13 @@ function Tick(float dt)
     TellRoller(here);
 }
 
+// Host: Aragog would fall in the middle of the scene that brings him in.
+function bool TooSoon(AragogWebAnchor w)
+{
+    return w != None && Mgr.bIsHost && w.Spider != None
+        && (CoopExtMain(Mgr.Ext).Foes.InBigScene() || w.Spider.IsInState('AragogBegin') || w.Spider.IsInState('CutIdle'));
+}
+
 // The partner has come to this map: the host's world counts.
 function Meet()
 {
@@ -342,7 +349,8 @@ function Scan(bool here)
         {
             if (now == bWant[i])
                 WantAt[i] = 0;
-            else if (Mgr.Level.TimeSeconds > WantAt[i])
+            // (one of Aragog's webs: not before the fight)
+            else if (Mgr.Level.TimeSeconds > WantAt[i] && !TooSoon(AragogWebAnchor(Kept.Obst[i])))
             {
                 WantAt[i] = 0;
                 Change(Kept.Obst[i], bWant[i] != 0, i);
