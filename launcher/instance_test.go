@@ -233,3 +233,24 @@ func TestMergeIniDefaults(t *testing.T) {
 		t.Fatalf("own binding:\n%q\nwant\n%q", got, want)
 	}
 }
+
+// F5 and F9 save and load in co-op, but never over the player's own keys.
+func TestQuickKeys(t *testing.T) {
+	got := quickKeys("[Engine.Input]\r\nF4=\r\nF5=\r\nF9=Jump\r\n[Other]\r\nF5=\r\n")
+	if want := "[Engine.Input]\r\nF4=\r\nF5=QuickSave\r\nF9=Jump\r\n[Other]\r\nF5=\r\n"; got != want {
+		t.Fatalf("got %q", got)
+	}
+	// as the game writes its file: what is as in the defaults has a ";"
+	if g := quickKeys("[Engine.Input]\r\n;\tF5=\r\n;\tF9=\r\n;\tUnknownF5=\r\nOEM_F5=\r\n"); g != "[Engine.Input]\r\nF5=QuickSave\r\nF9=QuickLoad\r\n;\tUnknownF5=\r\nOEM_F5=\r\n" {
+		t.Errorf("the game's own file: %q", g)
+	}
+	if own := "[Engine.Input]\n;\tF5=\nF5=Jump\nF9=Duck\n"; quickKeys(own) != own {
+		t.Error("a key in use is taken")
+	}
+	if quickKeys(got) != got {
+		t.Fatal("changed twice")
+	}
+	if own := "[Engine.Input]\nF5=\nF6=QuickSave\n"; quickKeys(own) != own {
+		t.Fatal("bound a second key")
+	}
+}

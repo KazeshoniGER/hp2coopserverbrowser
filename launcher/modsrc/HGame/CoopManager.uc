@@ -1195,6 +1195,11 @@ function bool CatchTravel(string map)
     return Ext.CatchTravel(map);
 }
 
+function bool QuickKey(bool bLoad)
+{
+    return GetExt() != None && Ext.QuickKey(bLoad);
+}
+
 function bool CatchSave()
 {
     return !bSaveFromPeer && GetExt() != None && Ext.CatchSave();

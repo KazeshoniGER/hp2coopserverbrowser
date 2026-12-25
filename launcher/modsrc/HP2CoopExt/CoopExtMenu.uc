@@ -1,7 +1,7 @@
 //================================================================================
 // CoopExtMenu - our round buttons on the right of the ESC menu in a co-op
 // session: "Unstuck" and "To <partner>" (CoopExtUnstuck), "Back to the last
-// save" (CoopExtLoadVote), "I play" / "<partner> plays" at the start of
+// save" (CoopExtLoadVote), "Quick save" (CoopExtSave), "I play" / "<partner> plays" at the start of
 // a duel or Quidditch match (CoopExtMatch), and for a host
 // whose partner dropped out "Play on alone" (CoopExtRejoin). Their names show
 // at the bottom like the other buttons'; grey with the seconds left while
@@ -22,8 +22,9 @@ class CoopExtMenu extends Object;
 #exec Texture Import File=Textures\CoopIconFriendOver.png GROUP=Icons Name=CoopIconFriendOver COMPRESSION=3 UPSCALE=1 Mips=0 Flags=536870914
 #exec Texture Import File=Textures\CoopIconAloneOver.png GROUP=Icons Name=CoopIconAloneOver COMPRESSION=3 UPSCALE=1 Mips=0 Flags=536870914
 #exec Texture Import File=Textures\CoopIconLoadOver.png GROUP=Icons Name=CoopIconLoadOver COMPRESSION=3 UPSCALE=1 Mips=0 Flags=536870914
-#exec Texture Import File=Textures\CoopIconPause.png GROUP=Icons Name=CoopIconPause COMPRESSION=3 UPSCALE=1 Mips=0 Flags=536870914
-#exec Texture Import File=Textures\CoopIconPauseOver.png GROUP=Icons Name=CoopIconPauseOver COMPRESSION=3 UPSCALE=1 Mips=0 Flags=536870914
+#exec Texture Import File=Textures\CoopIconSave.png GROUP=Icons Name=CoopIconSave COMPRESSION=3 UPSCALE=1 Mips=0 Flags=536870914
+#exec Texture Import File=Textures\CoopIconSaveOff.png GROUP=Icons Name=CoopIconSaveOff COMPRESSION=3 UPSCALE=1 Mips=0 Flags=536870914
+#exec Texture Import File=Textures\CoopIconSaveOver.png GROUP=Icons Name=CoopIconSaveOver COMPRESSION=3 UPSCALE=1 Mips=0 Flags=536870914
 
 const BTN_UNSTUCK = 0;
 const BTN_FRIEND = 1;
@@ -31,15 +32,17 @@ const BTN_ALONE = 2;
 const BTN_LOAD = 3;
 const BTN_ME = 4;
 const BTN_PARTNER = 5;
-const BTN_PAUSE = 6;
+const BTN_SAVE = 6;
 
 var CoopManager Mgr;
 var CoopExtUnstuck Unstuck;
 var CoopExtRejoin Rejoin;
 var CoopExtLoadVote LoadVote;
 var CoopExtMatch Match;
-var CoopExtSession Session;
+var CoopExtSave Save;
 var Texture IconOn[7], IconOff[7], IconOver[7];
+var string KeyTags[2];         // " (F5)": the keys the player has set for quick save and quick load
+var int KeyTagsAt;             // ... read at (wall clock)
 
 function Init(CoopManager m, CoopExtUnstuck u)
 {
@@ -57,9 +60,9 @@ function Init(CoopManager m, CoopExtUnstuck u)
     IconOver[1] = Texture(DynamicLoadObject("HP2CoopExt.Icons.CoopIconFriendOver", class'Texture'));
     IconOver[2] = Texture(DynamicLoadObject("HP2CoopExt.Icons.CoopIconAloneOver", class'Texture'));
     IconOver[3] = Texture(DynamicLoadObject("HP2CoopExt.Icons.CoopIconLoadOver", class'Texture'));
-    IconOn[6] = Texture(DynamicLoadObject("HP2CoopExt.Icons.CoopIconPause", class'Texture'));
-    IconOff[6] = IconOn[6];
-    IconOver[6] = Texture(DynamicLoadObject("HP2CoopExt.Icons.CoopIconPauseOver", class'Texture'));
+    IconOn[6] = Texture(DynamicLoadObject("HP2CoopExt.Icons.CoopIconSave", class'Texture'));
+    IconOff[6] = Texture(DynamicLoadObject("HP2CoopExt.Icons.CoopIconSaveOff", class'Texture'));
+    IconOver[6] = Texture(DynamicLoadObject("HP2CoopExt.Icons.CoopIconSaveOver", class'Texture'));
     // who plays: one figure (me), the partner's figure
     IconOn[4] = IconOn[2];
     IconOff[4] = IconOn[2];
@@ -67,6 +70,33 @@ function Init(CoopManager m, CoopExtUnstuck u)
     IconOn[5] = IconOn[1];
     IconOff[5] = IconOn[1];
     IconOver[5] = IconOver[1];
+}
+
+// The keys can be changed in the options while the menu is open.
+function ReadKeyTags()
+{
+    local int i;
+    local string key, cmd;
+
+    if (KeyTagsAt != 0 && !Mgr.WallPassed(KeyTagsAt, 2))
+        return;
+    KeyTagsAt = Max(1, Mgr.WallSeconds());
+    KeyTags[0] = "";
+    KeyTags[1] = "";
+    for (i = 0; i < 255; i++)
+    {
+        key = Mgr.Player.ConsoleCommand("KEYNAME "$i);
+        if (key == "")
+            continue;
+        cmd = Caps(Mgr.Player.ConsoleCommand("KEYBINDING "$key));
+        if (cmd == "")
+            continue;
+        key = " ("$Localize("all", "Key"$i, "M212Menu")$")";
+        if (KeyTags[0] == "" && InStr(cmd, "QUICKSAVE") >= 0)
+            KeyTags[0] = key;
+        if (KeyTags[1] == "" && InStr(cmd, "QUICKLOAD") >= 0)
+            KeyTags[1] = key;
+    }
 }
 
 // The page lives as long as the menu book; the buttons are made once.
@@ -98,10 +128,8 @@ function float Top(int i)
         return 120.0;
     if (i == BTN_PARTNER)
         return 120.0 + 78.0;
-    if (i == BTN_LOAD)
+    if (i == BTN_LOAD || i == BTN_SAVE)
         return 120.0 + 78.0 * 2;
-    if (i == BTN_PAUSE)
-        return 181.0;
     return 120.0 + 78.0 * i;
 }
 
@@ -120,7 +148,7 @@ function Place(FEInGamePage P, HGameButton b, int i)
     b.WinWidth = P.SecretsButton.WinWidth;
     b.WinHeight = P.SecretsButton.WinHeight;
     b.WinLeft = P.SecretsButton.WinLeft + (552.0 - 532.0) * sx;
-    if (i == BTN_PAUSE)   // left of the column
+    if (i == BTN_SAVE)   // left of "Last save"
         b.WinLeft = P.SecretsButton.WinLeft + (474.0 - 532.0) * sx;
     b.WinTop = P.SecretsButton.WinTop + (Top(i) - 16.0) * sy;
 }
@@ -188,15 +216,17 @@ function BeforePaint(FEInGamePage P)
     b = Button(P, BTN_LOAD);
     if (b != None && !bAway && !(bChoose && Rejoin.MenuShowAlone()) && LoadVote != None && LoadVote.MenuShow())
     {
-        SetButton(P, b, 3, LoadVote.Greyed(), LoadVote.Tip());
+        ReadKeyTags();
+        SetButton(P, b, 3, LoadVote.Greyed(), LoadVote.Tip(KeyTags[1]));
         b.ShowWindow();
     }
     else if (b != None)
         b.HideWindow();
-    b = Button(P, BTN_PAUSE);
-    if (b != None && !bWait && Session.MenuShowPause())
+    b = Button(P, BTN_SAVE);
+    if (b != None && !bWait && Mgr.bConnected)
     {
-        SetButton(P, b, BTN_PAUSE, false, Session.PauseTip());
+        ReadKeyTags();
+        SetButton(P, b, BTN_SAVE, Save.QuickLeft() > 0 || !Save.QuickPossible(), Save.QuickButtonText$KeyTags[0]$" - "$Save.QuickTipText);
         b.ShowWindow();
     }
     else if (b != None)
@@ -263,7 +293,7 @@ function PaintCount(FEInGamePage P, Canvas Canvas, float fScaleFactor)
 function bool Notify(FEInGamePage P, UWindowDialogControl C, int Kind)
 {
     if (C == None || (C != P.CoopButton[BTN_UNSTUCK] && C != P.CoopButton[BTN_FRIEND] && C != P.CoopButton[BTN_ALONE] && C != P.CoopButton[BTN_LOAD]
-        && C != P.CoopButton[BTN_ME] && C != P.CoopButton[BTN_PARTNER] && C != P.CoopButton[BTN_PAUSE]))
+        && C != P.CoopButton[BTN_ME] && C != P.CoopButton[BTN_PARTNER] && C != P.CoopButton[BTN_SAVE]))
         return false;
     if (Kind == 1 && (C == P.CoopButton[BTN_ME] || C == P.CoopButton[BTN_PARTNER]))
     {
@@ -274,17 +304,19 @@ function bool Notify(FEInGamePage P, UWindowDialogControl C, int Kind)
         FEBook(P.book).CloseBook();
         return true;
     }
-    if (Kind == 1 && C == P.CoopButton[BTN_PAUSE])
-    {
-        Session.MenuPause();
-        FEBook(P.book).CloseBook();
-        return true;
-    }
     if (Kind == 1 && C == P.CoopButton[BTN_LOAD])
     {
         if (LoadVote == None || LoadVote.Greyed() || (Rejoin != None && Rejoin.Waiting()))
             return true;   // grey: nothing happens, the menu stays open
         LoadVote.MenuRequest();
+        FEBook(P.book).CloseBook();
+        return true;
+    }
+    if (Kind == 1 && C == P.CoopButton[BTN_SAVE])
+    {
+        if (Save.QuickLeft() > 0 || !Save.QuickPossible())
+            return true;
+        Save.QuickRequest();
         FEBook(P.book).CloseBook();
         return true;
     }

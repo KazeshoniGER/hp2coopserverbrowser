@@ -15,13 +15,12 @@ var Mover TestDoor;             // CoopExtPlayTest
 var CutScene CutSeen[160];
 var CutScene MoreDeferred[4];  // those after DeferredCut
 var CutScene DeferredCut;     // our held cutscene, plays after the partner's
-var CutScene PendingCut;      // held here, we wait (frozen)
 var CutScene BarrierCut;
 var CutScene EarlyCut;        // walked into while another was about to take us: after it
 var CutScene AloneCut;        // playing without the partner: skipping needs no vote
-var CutScene OwnTalk;         // CoopExtTalk: the small talk we walked into
+var CutScene OwnTalk;         // CoopExtTalk: a short scene that has our figure or view
 var CutScene NextTalk;        // ... ours, waiting until SideTalk has ended
-var CutScene SideTalk;        // ... the partner's, playing here beside us
+var CutScene SideTalk;        // ... the small talk that plays beside us, whoever walked into it
 var CoopStandIn Mate, Lens;
 var CutScene CutKnown[160];   // the cutscenes whose script was read (CutFacts)
 

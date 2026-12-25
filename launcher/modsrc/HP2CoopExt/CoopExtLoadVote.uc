@@ -125,11 +125,12 @@ function bool Greyed()
     return VoteOpen(MyVoteAt) || (CooldownLeft() > 0 && !VoteOpen(PeerVoteAt));
 }
 
-function string Tip()
+// keyTag: the key for it, " (F9)" or "".
+function string Tip(string keyTag)
 {
     local string tip;
 
-    tip = LoadButtonText$" - "$Mgr.StrReplace(LoadTipText, "{n}", string(VOTE_TIME));
+    tip = LoadButtonText$keyTag$" - "$Mgr.StrReplace(LoadTipText, "{n}", string(VOTE_TIME));
     if (VoteOpen(PeerVoteAt))
         tip = Mgr.StrReplace(MsgLoadPartner, "{n}", string(VoteLeft()));
     else if (VoteOpen(MyVoteAt))

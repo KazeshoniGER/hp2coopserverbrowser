@@ -322,8 +322,8 @@ function LoadLevel(string LevelName)
     Super.LoadLevel(LevelName);
 }
 
-// The menu does not stop the game while the partner plays on (a pause for
-// both: button in the ESC menu, HP2CoopExt).
+// The menu does not stop one game alone: the extension stops both
+// (CoopExtSession, HP2CoopExt).
 function bool SetPause(bool bPause)
 {
     if (bPause && coop != None && coop.bConnected)
@@ -331,18 +331,20 @@ function bool SetPause(bool bPause)
     return Super.SetPause(bPause);
 }
 
-// Commands that load or change one game only.
+// In co-op both games save and load together (CoopExtSave, CoopExtLoadVote).
 exec function QuickSave()
 {
-    if (coop == None || !coop.bConnected)
+    if (coop == None || (!coop.QuickKey(false) && !coop.bConnected))
         Super.QuickSave();
 }
 
 exec function QuickLoad()
 {
-    if (coop == None || !coop.bConnected)
+    if (coop == None || (!coop.QuickKey(true) && !coop.bConnected))
         Super.QuickLoad();
 }
+
+// Changes one game only.
 
 exec function RestartLevel()
 {

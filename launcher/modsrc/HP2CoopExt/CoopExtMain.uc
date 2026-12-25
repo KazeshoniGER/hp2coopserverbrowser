@@ -145,6 +145,7 @@ function Init(CoopManager m)
     Match.Kept = Keep;
     Match.Init(m);
     Menu.Match = Match;
+    Menu.Save = Save;
     Rejoin.Match = Match;
     World = new class'CoopExtWorld';
     World.Kept = Keep;
@@ -202,7 +203,6 @@ function Init(CoopManager m)
     LoadVote.Session = Session;
     Rejoin.Session = Session;
     Rejoin.Progress = Progress;
-    Menu.Session = Session;
     Check = new class'CoopExtCheck';
     Check.Kept = Keep;
     Check.Init(m);
@@ -510,7 +510,7 @@ function bool HoldCutscene(CutScene c)
 
 function bool CutsceneHeld()
 {
-    return Cut.Kept.PendingCut != None || Cut.Kept.BarrierCut != None;
+    return Cut.Kept.BarrierCut != None;
 }
 
 function WakeForCapture()
@@ -536,6 +536,19 @@ function bool CatchTravel(string map)
 function bool CatchSave()
 {
     return Session.CatchSave();
+}
+
+function bool QuickKey(bool bLoad)
+{
+    if (!Mgr.bSessionActive && !Mgr.bConnected)
+        return false;
+    if (!bLoad)
+        Save.QuickRequest();
+    else if (Mgr.bConnected)
+        LoadVote.MenuRequest();
+    else
+        Mgr.Player.ConsoleCommand("LoadGame 0");
+    return true;
 }
 
 function OnSaveBookTaken(SavePoint b)

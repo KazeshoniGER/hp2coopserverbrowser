@@ -11,7 +11,7 @@ import (
 // may be throttled to one poll a minute, so without a goodbye we wait longer.
 // Only a running game keeps it alive (the launcher carries the co-op
 // connection); once the game is closed too, the launcher leaves any lobby and
-// ends. Nobody can use a lobby without the window anyway.
+// ends (App.Quit; a guest can rejoin a started game). Nobody can use a lobby without the window anyway.
 type uiWatch struct {
 	mu   sync.Mutex
 	open time.Time // when the window was asked for

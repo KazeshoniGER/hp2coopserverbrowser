@@ -512,7 +512,7 @@ func (a *App) onProbeState(from string, sig Signal) {
 	a.probeNo = ""
 	if sig.Reason == "wait" {
 		a.rejoinSeen = time.Now()
-		a.rejoinName = cleanName(rec.HostName, 20)
+		a.rejoinName, a.rejoinID = cleanName(rec.HostName, 20), rec.HostPK
 	} else {
 		a.rejoinSeen = time.Time{}
 		clearRejoin()

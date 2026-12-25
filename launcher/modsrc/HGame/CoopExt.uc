@@ -92,6 +92,12 @@ function bool PeerMessage(out string parts[24], int n)
     return false;
 }
 
+// The quick save (or quick load) key. True: done for both games.
+function bool QuickKey(bool bLoad)
+{
+    return false;
+}
+
 // ---- ESC menu (CoopInGamePage) ---------------------------------------------
 
 function MenuTick(FEInGamePage P, float dt);

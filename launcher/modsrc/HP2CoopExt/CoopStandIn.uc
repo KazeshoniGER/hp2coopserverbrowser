@@ -1,8 +1,8 @@
 //================================================================================
-// CoopStandIn - stands in for the partner in a small talk they started (see
-// CoopExtTalk). In our game the scene commands it instead of our own Harry:
-// it is where the partner's figure is, speaks their lines from there and says
-// "done" to everything else. Unseen, touches nothing.
+// CoopStandIn - stands in for the player who walked into a small talk (see
+// CoopExtTalk). The scene commands it instead of our own Harry, so nobody is
+// held: it is where that player's figure is, speaks their lines from there and
+// says "done" to everything else. Unseen, touches nothing.
 //================================================================================
 
 class CoopStandIn extends Actor;
@@ -13,6 +13,7 @@ const WALK_MAX = 6.0;         // ... or takes another way
 const TURN_TIME = 0.5;
 
 var CoopManager Mgr;
+var bool bOurs;               // we walked into it, not the partner
 var string Cues[8];           // said once the time is up or the partner is there
 var float CueAt[8];
 var Actor CueSpot[8];
@@ -30,6 +31,9 @@ function bool CutCommand(string Command, optional string cue, optional bool bFas
         Follow();
         return CutCommand_M212Say(Command, cue, bFastFlag);
     }
+    // (house points: given by the game of who walked into it)
+    if (what == "ADDHPOINTSG" && bOurs && Mgr != None && Mgr.Player != None)
+        Mgr.Player.CutCommand(Command);
     if (cue == "")
         return true;
     if (what == "WALKTO" || what == "RUNTO")
@@ -76,7 +80,9 @@ function bool Later(string cue, Actor spot, float time)
 
 function Follow()
 {
-    if (Mgr != None && Mgr.Puppet != None && !Mgr.Puppet.bHidden)
+    if (bOurs && Mgr != None && Mgr.Player != None)
+        SetLocation(Mgr.Player.Location);
+    else if (!bOurs && Mgr != None && Mgr.Puppet != None && !Mgr.Puppet.bHidden)
         SetLocation(Mgr.RLoc);
 }
 

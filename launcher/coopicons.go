@@ -20,7 +20,7 @@ var coopIcons = map[string]func(x, y float64) (rgba [4]float64, ok bool){
 	"CoopIconFriend.png":  iconFriend,
 	"CoopIconAlone.png":   iconAlone,
 	"CoopIconLoad.png":    iconLoad,
-	"CoopIconPause.png":   iconPause,
+	"CoopIconSave.png":    iconSave,
 }
 
 // Each icon also as <name>Off.png: grey, for a button on cooldown, and as
@@ -245,18 +245,25 @@ func iconLoad(x, y float64) ([4]float64, bool) {
 	return [4]float64{}, false
 }
 
-// Two bars (pause for both).
-func iconPause(x, y float64) ([4]float64, bool) {
-	bars := func(g float64) bool {
-		return math.Abs(math.Abs(x)-6.5) < 3.6+g && math.Abs(y) < 12+g
+// A disk with its label and shutter (quick save).
+func iconSave(x, y float64) ([4]float64, bool) {
+	box := func(g float64) bool {
+		return math.Abs(x) < 12+g && math.Abs(y) < 12+g && x+y < 19+g
 	}
-	if bars(0) {
-		return gold(y), true
+	if !box(1.6) {
+		return [4]float64{}, false
 	}
-	if bars(1.6) {
+	shutter := math.Abs(x) < 6 && y > 4
+	label := math.Abs(x) < 8 && y < -1 && y > -10
+	hole := x > 1.5 && x < 4 && y > 6 && y < 11
+	if !box(0) || hole || (label && math.Abs(y+5.5) < 0.9) {
 		return iconOutline, true
 	}
-	return [4]float64{}, false
+	c := gold(y)
+	if shutter || label {
+		return [4]float64{math.Min(1, c[0]*1.25), math.Min(1, c[1]*1.25), math.Min(1, c[2]*1.6), 1}, true
+	}
+	return [4]float64{c[0] * 0.8, c[1] * 0.8, c[2] * 0.8, 1}, true
 }
 
 func inTri(x, y float64, a, b, c [2]float64) bool {

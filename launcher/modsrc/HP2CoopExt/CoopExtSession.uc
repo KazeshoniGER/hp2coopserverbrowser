@@ -69,15 +69,16 @@ const ANEW_EVERY = 120;       // guest: the map anew at most once in this time
 const AGAIN_MANY = 3;         // ... after so many in ANEW_EVERY at the host's word
 const ANEW_NO_SAVE = 30;      // ... while there is no save to load instead
 const CALM_FOR_SAVE = 1200.0; // no enemy this near when the saves are made equal
+const CALM_FOR_QUICK = 600.0; // ... a save one of us asked for: and in sight
 const KEEP_EVERY = 2.0;       // guest: the host's numbers go to the disk at most this often
 const SAVE_JUST_DONE = 5;     // two requests for the same save (both games run the script)
 const SAME_SAVE = 30;         // both games save by themselves (cutscene, level start): one save
 const HEAL_AFTER = 30;        // the saves differ this long: a new one for both
 const HEAL_SOON = 3;          // ... we just came into the host's world
 const HEALTH_ANEW = 30;       // unconscious, and the map starts anew
-const PAUSE_MAX = 120;        // a common pause ends by itself
-const PAUSE_COUNT = 3;        // ... at most this many for each player
-const PAUSE_REST = 15;        // guest: ended by us, the host's next one not before this
+const PAUSE_MAX = 600;        // a common pause ends by itself
+const PAUSE_COUNT = 20;       // ... at most this many for each player
+const PAUSE_REST = 2;         // ended by us, the partner's next one not before this
 const PAUSE_SPAN = 600;       // ... in this time
 const WORLD_EVERY = 10.0;     // the host repeats world number and rules
 const WORLD_WAIT = 3.0;       // guest: ... waits for it at most this long after a break
@@ -137,21 +138,24 @@ var float PeerLastAt, PeerJumpAt;
 var int PeerJumps;            // all of them, also those to us
 var float JumpTokens, JumpTokensAt, DoubtAt;
 var float ExitLookAt;
+var float SaveLookAt;          // ... and for enemies near, before a save they want
 var float PeerSlack;          // ... may have moved so far more than walking
 var int PeerRecv;
 var string AskHostText, GuestWantsText;
 var float WorldIn;
 var float LookIn;
-var int PauseEndedAt;         // guest: when we ended one
+var int PauseEndedAt;         // when we ended one
+var int PauseAskedAt;         // our menu's last wish
 var int PauseUntil;           // wall clock, 0: no common pause
-var string PauseButtonText, PauseEndText, PauseTipText, PauseHintText;
+var bool bMenuWas;            // our menu was open a frame ago
+var bool bSceneWas;           // a cutscene ran a frame ago
+var bool bMenuGiven;          // ... opened here for this pause already
+var bool bMenuAsked;          // our menu asked for a pause
+var string PauseHintText;
 
 function Init(CoopManager m)
 {
     Mgr = m;
-    PauseButtonText = Mgr.Text("PauseButtonText");
-    PauseEndText = Mgr.Text("PauseEndText");
-    PauseTipText = Mgr.Text("PauseTipText");
     PauseHintText = Mgr.Text("PauseHintText");
     AskHostText = Mgr.Text("MsgAskHost");
     GuestWantsText = Mgr.Text("MsgGuestWants");
@@ -183,6 +187,9 @@ function LevelReset()
     KeptAt = -100;
     PauseUntil = 0;
     PauseEndedAt = 0;
+    bMenuWas = MenuOpen();
+    bMenuGiven = false;
+    bMenuAsked = false;
     WorldIn = 0;
     bWorldTold = false;
     bOtherWorld = false;
@@ -449,7 +456,8 @@ function CompareSaves(int no, bool bAuto)
 // No boss, no enemy near one of us, nobody nearly unconscious: a save nobody
 // asked for must not replace a good one in the middle of a fight. (Until
 // then a load of the host's starts the map anew for us, see LoadNow.)
-function bool Calm()
+// bAsked: one of us did ask, only what is about to hit us counts.
+function bool Calm(optional bool bAsked)
 {
     local HChar c;
 
@@ -459,9 +467,16 @@ function bool Calm()
         return false;
     foreach Mgr.AllActors(class'HChar', c)
         if (c.IsA('baseBoss') || (class'CoopExtFoes'.static.IsFoe(c) && !c.bHidden
-            && (VSize(c.Location - Mgr.Player.Location) < CALM_FOR_SAVE || VSize(c.Location - Mgr.RLoc) < CALM_FOR_SAVE)))
+            && (Threatens(c, Mgr.Player.Location, bAsked) || (Mgr.bConnected && Threatens(c, Mgr.RLoc, bAsked)))))
             return false;
     return true;
+}
+
+function bool Threatens(HChar c, vector at, bool bAsked)
+{
+    if (!bAsked)
+        return VSize(c.Location - at) < CALM_FOR_SAVE;
+    return VSize(c.Location - at) < CALM_FOR_QUICK && Mgr.Player.FastTrace(c.Location, at);
 }
 
 // Loads and map changes the partner causes: some seconds apart; after many
@@ -568,6 +583,17 @@ function Ask(int kind, string map)
     SendWish(kind);
 }
 
+function AskSave()
+{
+    Ask(K_SAVE, Mgr.MapName());
+}
+
+// Guest: the save asked for is not wanted any more.
+function DropSaveWish()
+{
+    WishAt[K_SAVE] = 0;
+}
+
 function SendWish(int kind)
 {
     WishAt[kind] = Max(1, Mgr.WallSeconds());
@@ -669,6 +695,7 @@ function Tick(float dt)
         }
     }
     PauseEnd();
+    MenuTick();
     // no typed cheats and debug keys: they would change one game only
     if (Mgr.bConnected && Mgr.Player.Player != None && HPConsole(Mgr.Player.Player.Console) != None)
         HPConsole(Mgr.Player.Player.Console).bDebugMode = false;
@@ -981,8 +1008,15 @@ function Asked(int kind, string map)
         if (SavedAt != 0 && !Mgr.WallPassed(SavedAt, SAVE_JUST_DONE))
             TellSave();
         // (not in the middle of a fight, for which there is no book)
-        else if (Save.GuestAtBook() || Calm())
+        else if (Save.GuestAtBook())
             Save.PeerSave();
+        // (the look at all actors: not for every repeat; they ask again)
+        else if (Mgr.Level.TimeSeconds >= SaveLookAt || SaveLookAt - Mgr.Level.TimeSeconds > 1)
+        {
+            SaveLookAt = Mgr.Level.TimeSeconds + 0.3;
+            if (Calm(true))
+                Save.PeerSave();
+        }
         return;
     }
     else if (kind == K_TRAVEL)
@@ -1188,11 +1222,15 @@ function Go(int kind, int no, string map, int more, int gs)
     {
         WishAt[K_PAUSE] = 0;
         // (counted here, too: a host cannot hold us)
-        if (map == "1" && PauseUntil == 0 && (PauseEndedAt == 0 || Mgr.WallPassed(PauseEndedAt, PAUSE_REST))
-            && CountPause(true, 2 * PAUSE_COUNT))
-            StartPause();
-        else if (map == "0")
-            PauseUntil = 0;
+        if (map == "0")
+            EndPause();
+        else if (map == "1" && !Paused())
+        {
+            if ((bMenuAsked || MayPause()) && CountPause(true, 2 * PAUSE_COUNT))
+                StartPause();
+            else   // (never one game alone)
+                Mgr.SendPeer("HQASK|"$K_PAUSE$"|0");
+        }
     }
 }
 
@@ -1319,7 +1357,8 @@ function Rules(int diff, int gameDiff)
 }
 
 // ---------------------------------------------------------------------------
-// Common pause (ESC menu). The menu alone stops nothing in co-op.
+// Common pause. Who opens the menu (Esc, map, folio ...) stops both games, and
+// the menu opens for both; who closes theirs lets both go on. The host decides.
 // ---------------------------------------------------------------------------
 
 function bool Paused()
@@ -1332,39 +1371,115 @@ function int PauseLeft()
     return Clamp(PauseUntil - Mgr.WallSeconds(), 0, PAUSE_MAX);
 }
 
-function bool MenuShowPause()
+function FEBook Book()
 {
-    return Mgr.bConnected && Mgr.RemoteMap == Mgr.MapName();
+    if (Mgr.Player == None || Mgr.Player.Player == None || HPConsole(Mgr.Player.Player.Console) == None)
+        return None;
+    return HPConsole(Mgr.Player.Player.Console).menuBook;
 }
 
-function string PauseTip()
+function bool MenuOpen()
 {
-    if (Paused())
-        return PauseEndText;
-    return PauseButtonText$" - "$Mgr.StrReplace(PauseTipText, "{n}", string(PAUSE_MAX / 60));
+    return Book() != None && Book().bIsOpen;
 }
 
-function MenuPause()
+// Every frame, also while the game stands still.
+function MenuTick()
 {
+    local bool bOpen;
+    local CoopExtMatch m;
+
+    bOpen = MenuOpen();
+    if ((bMenuWas && !bOpen) || (bSceneWas && !Mgr.InCutscene()))
+        LetGoOfKeys();
+    bSceneWas = Mgr.InCutscene();
+    m = CoopExtMain(Mgr.Ext).Match;
+    // (choosing who plays has its own menu and stands still by itself)
+    if (!Mgr.bConnected || Mgr.RemoteMap != Mgr.MapName() || m.Choosing())
+        bMenuAsked = false;
+    else if (Paused() && !bOpen && !bMenuWas && !bMenuGiven && !Mgr.InCutscene())
+    {
+        m.OpenMenu();
+        bOpen = MenuOpen();
+        bMenuGiven = bOpen;
+    }
+    else if (bOpen && !bMenuWas && !Paused())
+    {
+        bMenuAsked = true;
+        MenuPause(true);
+    }
+    // (too soon after the last one, or a scene: again while it is open)
+    else if (bOpen && bMenuAsked && !Paused() && WishAt[K_PAUSE] == 0 && Mgr.WallPassed(PauseAskedAt, PAUSE_REST))
+        MenuPause(true);
+    else if (!bOpen && bMenuWas && (Paused() || bMenuAsked))
+    {
+        bMenuAsked = false;
+        MenuPause(false);
+    }
+    bMenuWas = bOpen;
+}
+
+function MenuPause(bool bOn)
+{
+    PauseAskedAt = Mgr.WallSeconds();
+    if (!bOn)
+        PauseEndedAt = Max(1, Mgr.WallSeconds());
     if (Mgr.bIsHost)
-        HostPause(!Paused(), false);
+        HostPause(bOn, false);
     else
     {
-        Ask(K_PAUSE, string(int(!Paused())));
+        Ask(K_PAUSE, string(int(bOn)));
         // ending needs no yes
-        if (Paused())
-        {
-            PauseUntil = 0;
-            PauseEndedAt = Max(1, Mgr.WallSeconds());
-        }
+        if (!bOn)
+            EndPause();
     }
+}
+
+// A steering key let go while the menu was open is never reported to the
+// game: the car or broom would go on steering that way by itself.
+function LetGoOfKeys()
+{
+    local harry h;
+
+    h = Mgr.Player;
+    if (h == None)
+        return;
+    h.bBroomYawLeft = 0;
+    h.bBroomYawRight = 0;
+    h.bBroomPitchUp = 0;
+    h.bBroomPitchDown = 0;
+    h.bBroomBoost = 0;
+    h.bBroomBrake = 0;
+    h.bBroomAction = 0;
+    h.bCarBoost = 0;
+}
+
+// The partner may not stop us again the moment we went on.
+function bool MayPause()
+{
+    return PauseEndedAt == 0 || Mgr.WallPassed(PauseEndedAt, PAUSE_REST);
+}
+
+// Both go on. The menu that came with the pause closes; a page somebody is
+// still reading (options, map) stays.
+function EndPause()
+{
+    if (Paused() && MenuOpen() && Book().curPage == Book().InGamePage && Mgr.bConnected)
+    {
+        CoopExtMain(Mgr.Ext).Match.CloseMenu();
+        LetGoOfKeys();
+        bMenuWas = false;
+    }
+    PauseUntil = 0;
+    bMenuGiven = false;
+    bMenuAsked = false;
 }
 
 function bool HostPause(bool bOn, bool bPeer)
 {
     if (!bOn)
     {
-        PauseUntil = 0;
+        EndPause();
         Mgr.SendPeer("HQGO|"$K_PAUSE$"|0|0");
         return true;
     }
@@ -1373,7 +1488,7 @@ function bool HostPause(bool bOn, bool bPeer)
         Mgr.SendPeer("HQGO|"$K_PAUSE$"|0|1");
         return true;
     }
-    if (Mgr.InCutscene() || !CountPause(bPeer, PAUSE_COUNT))
+    if (Mgr.InCutscene() || (bPeer && !MayPause()) || !CountPause(bPeer, PAUSE_COUNT))
         return false;
     StartPause();
     Mgr.SendPeer("HQGO|"$K_PAUSE$"|0|1");
@@ -1412,7 +1527,7 @@ function PauseEnd()
     if (PauseUntil == 0)
         return;
     if (Mgr.WallSeconds() >= PauseUntil || PauseUntil - Mgr.WallSeconds() > PAUSE_MAX || !Mgr.bConnected)
-        PauseUntil = 0;
+        EndPause();
 }
 
 function string PauseHint()

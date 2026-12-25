@@ -1,6 +1,6 @@
 //================================================================================
 // CoopExtSave - shared saves: every save is made in both games (save books,
-// level start), so "both unconscious" loads the same save in both; a save
+// level start, quick save), so "both unconscious" loads the same save in both; a save
 // book taken by one player goes away for the other. Who may load or save
 // when: CoopExtSession.
 //================================================================================
@@ -16,6 +16,12 @@ var float SaveTokens, SaveTokensAt; // saves the partner may still cause (refill
 var bool bPeerSave;            // the pending save is the partner's
 var bool bMerged;              // the level start and the partner's one were the same save
 var int BookAt;               // host: wall clock, the guest took a save book; 0: no
+var bool bQuick;               // quick save asked for (key or ESC menu): done when the game runs
+var int QuickAt;               // ... and waits for a safe moment since (wall clock), 0: no
+var int QuickRestAt;           // the last one made
+var string QuickButtonText, QuickTipText, MsgQuickSaved, MsgQuickBlocked;
+const QUICK_WAIT = 10;         // seconds a quick save waits for that moment
+const QUICK_REST = 20;         // between two of ours
 var float UnsafeAt;            // last moment without firm ground
 const BOOK_REACH = 2500.0;    // so near the guest is to a book it has taken (it may have run on)
 const BOOK_COUNTS = 30;       // the save that goes with a book comes within this time
@@ -27,6 +33,10 @@ function Init(CoopManager m, CoopExtCutscene c)
 {
     Mgr = m;
     Cut = c;
+    QuickButtonText = Mgr.Text("QuickButtonText");
+    QuickTipText = Mgr.Text("QuickTipText");
+    MsgQuickSaved = Mgr.Text("MsgQuickSaved");
+    MsgQuickBlocked = Mgr.Text("MsgQuickBlocked");
     LevelReset();
 }
 
@@ -39,6 +49,8 @@ function LevelReset()
     bLevelStart = true;
     bPeerSave = false;
     BookAt = 0;
+    bQuick = false;
+    QuickAt = 0;
     UnsafeAt = Mgr.Level.TimeSeconds;
     SaveTokens = PEER_SAVE_BURST;
     SaveTokensAt = Mgr.Level.TimeSeconds;
@@ -96,8 +108,62 @@ function PeerSave()
     bPeerSave = true;
 }
 
+// ---- quick save: a save for both, wherever we stand -------------------------
+
+function QuickRequest()
+{
+    bQuick = true;
+}
+
+// Seconds until the next one of ours.
+function int QuickLeft()
+{
+    if (QuickRestAt == 0 || Mgr.WallPassed(QuickRestAt, QUICK_REST))
+        return 0;
+    return Max(1, QUICK_REST - (Mgr.WallSeconds() - QuickRestAt));
+}
+
+// Not where a save would keep us in trouble: a fight, a match, somebody
+// unconscious, a scene, one of us on another map.
+function bool QuickPossible()
+{
+    return !Mgr.InCutscene() && !Session.Match.NoSaveNow() && Session.Calm(true)
+        && (!Mgr.bConnected || Mgr.RemoteMap == Mgr.MapName());
+}
+
+function QuickTick()
+{
+    if (bQuick)
+    {
+        bQuick = false;
+        if (bSavePending || QuickAt != 0)
+            return;           // one comes already
+        if (QuickLeft() > 0 || !QuickPossible())
+        {
+            Mgr.ShowMsg(MsgQuickBlocked);
+            return;
+        }
+        QuickAt = Max(1, Mgr.WallSeconds());
+        // the guest's: the host makes it, and ours with it
+        if (Mgr.bIsHost || !Mgr.bConnected)
+            bSavePending = true;
+        else
+            Session.AskSave();
+    }
+    if (QuickAt == 0 || !Mgr.WallPassed(QuickAt, QUICK_WAIT))
+        return;
+    QuickAt = 0;
+    Session.DropSaveWish();
+    if (!bPeerSave && !bLevelStart)
+        bSavePending = false;
+    Mgr.ShowMsg(MsgQuickBlocked);
+}
+
 function Done()
 {
+    if (QuickAt != 0)
+        QuickRestAt = Max(1, Mgr.WallSeconds());
+    QuickAt = 0;
     BookAt = 0;
     bSavePending = false;
     bPeerSave = false;
@@ -111,13 +177,19 @@ function Tick(float dt)
     local bool bStart;
     local int health;
 
-    if (!bSavePending || Mgr.Player == None)
+    if (Mgr.Player == None)
+        return;
+    QuickTick();
+    if (!bSavePending)
         return;
     if (Mgr.Player.Physics != PHYS_Walking)
         UnsafeAt = Mgr.Level.TimeSeconds;
-    if (Mgr.Level.TimeSeconds - UnsafeAt < FIRM_FOR || Mgr.JustPaused() || Mgr.InCutscene() || Mgr.bDowned || Cut.Kept.PendingCut != None || Cut.Kept.BarrierCut != None
+    if (Mgr.Level.TimeSeconds - UnsafeAt < FIRM_FOR || Mgr.JustPaused() || Mgr.InCutscene() || Mgr.bDowned || Cut.Kept.BarrierCut != None
         || Session.Match.NoSaveNow() || Mgr.Level.TimeSeconds < Mgr.JustTraveledUntil || Mgr.MyHudHealth(false) <= 0
         || !Mgr.Player.IsInState('PlayerWalking'))
+        return;
+    // (a quick save of ours: still a good moment?)
+    if (QuickAt != 0 && !bPeerSave && !bLevelStart && !QuickPossible())
         return;
     // a level start is saved for both; a loaded save is that place already
     // (known only now: while a level starts the URL is still the old one)
@@ -141,7 +213,7 @@ function Tick(float dt)
         SaveTokens -= 1;
     }
     if (Mgr.bIsHost)
-        Session.HostSaved(!bPeerSave);
+        Session.HostSaved(bStart && !bPeerSave);
     else
         Session.GuestSaved(bPeerSave);
     Done();
@@ -155,4 +227,6 @@ function Tick(float dt)
     if (Mgr.Player.GetHealthCount() != health)
         Mgr.Player.SetHealth(health);
     Mgr.LogMsg("saved (shared save)");
+    if (!bStart)
+        Mgr.ShowMsg(MsgQuickSaved);
 }

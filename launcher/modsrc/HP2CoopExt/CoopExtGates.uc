@@ -43,6 +43,8 @@ const DOOR_HALF = 160.0;      // through a doorway: this near to its middle
 const LATE_EVENT = 10.0;      // the partner's game shut it: our own event for that comes this late at most
 const LIFT_AWAY = 150.0;      // a lift this far from us has left without us
 const HOLD_TIME = 30.0;       // a door waits this long for the second player
+const NONE_TIME = 60.0;       // ... and this long for the first one, once it wants to shut
+const HOLD_AGAIN = 3.0;       // somebody stood too near to measure a door: looked at again after this
 const THROUGH = 48.0;         // so far behind the shut door one is through
 const DOORWAY = 300.0;        // near it: who goes back is not through any more
 const LOOK_ACROSS = 90.0;     // the doorway is free this far to both sides
@@ -82,10 +84,13 @@ var vector HeldAt[32];        // middle of the doorway
 var vector HeldDir[32];       // through it, to the trigger's side
 var byte bMeIn[32], bThemIn[32]; // is through
 var float FirstAt[32];        // the first one is through since, 0 = nobody
+var float NoneAt[32];         // somebody stands in the trigger, nobody is through, since
 var int HeldGate[32];         // number of the mover (CoopKeep.MoverAt)
 var int NumHeld;
 var float HereAt;             // the partner was here last
 var bool bHolding;            // looked for them on this level
+var bool bHoldAgain;          // ... not all could be measured
+var float HoldAt;             // ... looked last
 var string MsgLocked;
 
 var vector Spot[18], SpotDir[18]; // FindSpots' answer
@@ -97,7 +102,8 @@ var int WaitGate[32];         // doors that wait themselves, -1: free
 var int WaitKey[32];          // where it stands open
 var vector WaitAt[32], WaitDir[32];   // middle of the doorway, through it
 var byte bWaitMe[32], bWaitThem[32];
-var float WaitSince[32];      // somebody is through and it wants to shut
+var float WaitSince[32];      // it wants to shut since (and the first one is through)
+var byte bWaitWas[32];        // somebody was through since
 var float WaitLook[32];
 var float LateUntil[32];      // shut by the partner's game: until then our event is swallowed
 
@@ -123,6 +129,9 @@ function PausedTick(float dt)
     for (i = 0; i < NumHeld; i++)
         if (FirstAt[i] != 0)
             FirstAt[i] += dt;
+    for (i = 0; i < NumHeld; i++)
+        if (NoneAt[i] != 0)
+            NoneAt[i] += dt;
     for (i = 0; i < ArrayCount(WaitSince); i++)
         if (WaitSince[i] != 0)
             WaitSince[i] += dt;
@@ -138,6 +147,7 @@ function LevelReset()
     for (i = 0; i < MAX_WAIT; i++)
         WaitGate[i] = -1;
     bHolding = false;
+    bHoldAgain = false;
     ScanAt = 0;
     MovedAt = -100;
     TryAt = 0;
@@ -324,7 +334,7 @@ function Tick(float dt)
     }
     if (World.bPartnerHere)
         HereAt = now;
-    if (World.bPartnerHere && !bHolding)
+    if (World.bPartnerHere && (!bHolding || (bHoldAgain && now - HoldAt > HOLD_AGAIN)))
         HoldDoors();
     for (i = 0; i < NumHeld; i++)
         HeldTick(i, now);
@@ -368,11 +378,14 @@ function HoldDoors()
     local int k;
 
     bHolding = true;
+    bHoldAgain = false;
+    HoldAt = Mgr.Level.TimeSeconds;
     foreach Mgr.AllActors(class'Trigger', t)
     {
         if (NumHeld >= MAX_HELD)
             break;
-        if (t.Event == '' || !t.bCollideActors || t.TriggerType > TT_PawnProximity)
+        // (one that creatures set off, too, is part of a riddle)
+        if (t.Event == '' || !t.bCollideActors || t.TriggerType != TT_PlayerProximity || t.Group == HELD_MARK)
             continue;
         if (!t.bInitiallyActive || (t.InitialState != '' && t.InitialState != 'NormalTrigger'))
             continue;
@@ -392,6 +405,7 @@ function HoldDoors()
         bMeIn[NumHeld] = 0;
         bThemIn[NumHeld] = 0;
         FirstAt[NumHeld] = 0;
+        NoneAt[NumHeld] = 0;
         NumHeld++;
         Mgr.LogMsg("gates: "$t.Event$" ("$t.Name$") waits for both");
     }
@@ -452,15 +466,40 @@ function bool ShutsDoorway(Trigger t, out vector c, out vector d)
     c.Z = t.Location.Z;
     side.X = -d.Y * ASIDE;
     side.Y = d.X * ASIDE;
-    if (Open(t.Event, c, d))
+    if (!Open(t.Event, c, d) && !Open(t.Event, c + side, d) && !Open(t.Event, c - side, d))
+        return false;
+    foreach Mgr.AllActors(class'Mover', m, t.Event)
+        if (!NobodyNear(m, m.Location, ShutPlace(m)))
+        {
+            bHoldAgain = true;
+            return false;
+        }
+    if (Shuts(t.Event, c, d))
         return true;
-    if (Open(t.Event, c + side, d))
+    if (Shuts(t.Event, c + side, d))
         c += side;
-    else if (Open(t.Event, c - side, d))
+    else if (Shuts(t.Event, c - side, d))
         c -= side;
     else
         return false;
     return true;
+}
+
+// Measured: free now, and in the way once the door stands at its last place
+// (a plate or a hatch in the floor never is).
+function bool Shuts(name door, vector c, vector d)
+{
+    local Mover m;
+    local bool bShuts;
+
+    if (!Open(door, c, d))
+        return false;
+    foreach Mgr.AllActors(class'Mover', m, door)
+        PutAtKey(m, World.LastKey(m));
+    bShuts = InTheWay(door, c, d);
+    foreach Mgr.AllActors(class'Mover', m, door)
+        PutAtKey(m, m.KeyNum);
+    return bShuts;
 }
 
 // The way through is free now, of walls and of the door itself (one that
@@ -525,9 +564,16 @@ function HeldTick(int i, float now)
         }
     if (!bMe && !bThem)
     {
+        // nobody went through: it shuts all the same in the end
         FirstAt[i] = 0;
-        return;
+        if (NoneAt[i] == 0 && (InTrigger(t, Mgr.Player.Location) || (World.bPartnerHere && InTrigger(t, Mgr.RLoc))))
+            NoneAt[i] = now;
+        if (NoneAt[i] == 0 || now - NoneAt[i] < NONE_TIME)
+            return;
+        BringAlong(HeldGate[i], t);
     }
+    else
+        NoneAt[i] = 0;
     if (FirstAt[i] == 0)
         FirstAt[i] = now;
     if (bComing && !(bMe && bThem) && now - FirstAt[i] < HOLD_TIME)
@@ -536,6 +582,25 @@ function HeldTick(int i, float now)
     Release(t);
     t.Touch(Mgr.Player);
     LetGo(t.Event);
+}
+
+function bool InTrigger(Trigger t, vector v)
+{
+    return World.Inside(t, v, Mgr.Player.CollisionRadius, Mgr.Player.CollisionHeight);
+}
+
+// The door shuts though nobody went through: who is in front of it is put
+// behind it (BehindTrigger).
+function BringAlong(int mover, Trigger t)
+{
+    local int i;
+
+    for (i = 0; i < NumGates; i++)
+        if (Gate[i] == mover)
+        {
+            bStood[i] = 1;
+            StoodAt[i] = t.Location;
+        }
 }
 
 // This door has shut: its triggers are done.
@@ -567,7 +632,7 @@ function byte IsThrough(Trigger t, vector c, vector d, vector v, byte bWas)
     along = p dot d;
     if (along >= THROUGH)
     {
-        if (bWas != 0 || World.Inside(t, v, Mgr.Player.CollisionRadius, Mgr.Player.CollisionHeight))
+        if (bWas != 0 || InTrigger(t, v))
             return 1;
         return 0;
     }
@@ -634,6 +699,11 @@ function TryWait(int g)
             TryAt = Mgr.Level.TimeSeconds + 1;
             return;
         }
+    // only what a player sets off by walking there, or a script: a door that
+    // a creature, a spell or a lock moves is part of a riddle and never waits
+    k = Causes(m.Tag, c, 0);
+    if (k != 0 && ((k & 1) == 0 || (k & 2) != 0))
+        return;
     by = m.KeyPos[NextKey(m)] - m.KeyPos[m.KeyNum];
     if (!WillShut(m, by, c, d))
         return;
@@ -654,9 +724,64 @@ function TryWait(int g)
     bWaitMe[slot] = 0;
     bWaitThem[slot] = 0;
     WaitSince[slot] = 0;
+    bWaitWas[slot] = 0;
     WaitLook[slot] = 0;
     LateUntil[slot] = 0;
     Mgr.LogMsg("gates: door "$m.Tag$" ("$m.Name$") waits for both");
+}
+
+// What sends this event, also through others. 1: a player walking there,
+// 2: any creature or thing that gets there, 4: something else.
+function int Causes(name ev, vector at, int depth)
+{
+    local Actor a;
+    local Trigger t;
+    local vector p;
+    local bool bSends;
+    local int k, what;
+
+    if (ev == '' || depth > 3)
+        return 0;
+    foreach Mgr.AllActors(class'Actor', a)
+    {
+        bSends = a.Event == ev;
+        if (Dispatcher(a) != None)
+            for (k = 0; k < 8; k++)
+                bSends = bSends || Dispatcher(a).OutEvents[k] == ev;
+        else if (RoundRobin(a) != None)
+            for (k = 0; k < ArrayCount(RoundRobin(a).OutEvents); k++)
+                bSends = bSends || RoundRobin(a).OutEvents[k] == ev;
+        if (!bSends)
+            continue;
+        t = Trigger(a);
+        if (t != None && t.TriggerType == TT_EventOnly)
+            what = what | Causes(t.Tag, at, depth + 1);
+        else if (t != None && !t.IsA('spellTrigger') && (t.TriggerType == TT_PlayerProximity || t.TriggerType == TT_MainPlayerProximity))
+        {
+            // (a plate stands where its own trigger is)
+            p = t.Location - at;
+            p.Z = 0;
+            if (VSize(p) < THROUGH)
+                what = what | 4;
+            else
+                what = what | 1;
+        }
+        else if (t != None && (t.TriggerType == TT_PawnProximity || t.TriggerType == TT_ClassProximity || t.TriggerType == TT_AnyProximity))
+            what = what | 2;
+        else if (Dispatcher(a) != None || RoundRobin(a) != None || Counter(a) != None || Mover(a) != None)
+        {
+            k = 0;
+            if (a.Tag != ev)
+                k = Causes(a.Tag, at, depth + 1);
+            // (creatures are counted by other ways than an event, too)
+            if (k == 0 && Counter(a) != None)
+                k = 4;
+            what = what | k;
+        }
+        else
+            what = what | 4;
+    }
+    return what;
 }
 
 function int NextKey(Mover m)
@@ -840,10 +965,17 @@ function WaitTick(int k, float now)
         }
         if (bWait)
         {
-            if (WaitSince[k] == 0 || !bAny)
+            // (from the first one through; who went back out starts it anew,
+            // but it never waits without end)
+            if (WaitSince[k] == 0 || (bAny != (bWaitWas[k] != 0)))
+            {
                 WaitSince[k] = now;
-            if (now - WaitSince[k] < HOLD_TIME)
+                bWaitWas[k] = int(bAny);
+            }
+            if (now - WaitSince[k] < HOLD_TIME || (!bAny && now - WaitSince[k] < NONE_TIME))
                 return;
+            if (!bAny)
+                BringAlong(Gate[WaitGate[k]], t);
         }
     }
     Mgr.LogMsg("gates: door "$m.Tag$" shuts, together="$(!bWait));
@@ -885,7 +1017,7 @@ function Trigger SetOffBy(name ev, vector c, vector d)
     local Trigger t;
 
     foreach Mgr.AllActors(class'Trigger', t)
-        if (t.TriggerType <= TT_PawnProximity && VSize(t.Location - c) < NEAR_GATE
+        if (t.TriggerType == TT_PlayerProximity && VSize(t.Location - c) < NEAR_GATE
             && Abs((t.Location - c) dot d) >= THROUGH && SetsOff(t, ev))
             return t;
     return None;

@@ -77,8 +77,11 @@ try {
         & $go vet ./...
         if ($LASTEXITCODE -ne 0) { throw "go vet failed" }
         $env:CGO_ENABLED = "0"
+        # name, version and description for Windows (Properties > Details)
+        & $go run versioninfo.go $Version
+        if ($LASTEXITCODE -ne 0) { throw "the version details could not be written" }
         # (-tags=: never the test-only code, whatever GOFLAGS says)
-        & $go build -tags= -trimpath -buildvcs=false -ldflags "-s -w -H=windowsgui -X main.version=$Version" -o $exe .
+        & $go build -tags= -trimpath -buildvcs=false -ldflags "-H=windowsgui -X main.version=$Version" -o $exe .
         if ($LASTEXITCODE -ne 0) { throw "go build failed" }
     } finally {
         Pop-Location

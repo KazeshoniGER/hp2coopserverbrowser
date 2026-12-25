@@ -95,7 +95,7 @@ function PausedTick()
     else if (!Mgr.bIsHost && !bPauseEnded && Mgr.WallPassed(PauseAt, 5))
     {
         bPauseEnded = true;
-        s.MenuPause();
+        s.MenuPause(false);
     }
 }
 
@@ -300,7 +300,7 @@ function RoundTick(float dt)
                 return;
             NextRound();
             if (!Mgr.bIsHost)
-                CoopExtMain(Mgr.Ext).Session.MenuPause();
+                CoopExtMain(Mgr.Ext).Match.OpenMenu();
             break;
         case 11:
             if (PauseAt != 0)

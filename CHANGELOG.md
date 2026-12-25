@@ -2,6 +2,18 @@
 
 What is new for players in each release. `release.bat` takes the sections of all versions since the last release as the release notes on GitHub, so each section lists only what changed since the version before, in plain words.
 
+## 0.1.16
+
+- **Quick save and quick load for both.** F5 (or the new disk button in the ESC menu) saves both games right where you stand, whoever of you presses it. F9 asks to go back to the last save, as the button does. Both PCs keep the save, so either of you can host next time. You can change both keys on the game's page of key bindings, and for a gamepad too.
+- **The menu pauses both games.** When one of you opens it, it opens for the other one too, and as soon as one of you closes theirs, both play on. The separate pause button is gone.
+- **Cutscenes start at once, for both of you together.** Nobody waits frozen for the other any more: whoever is elsewhere is put beside the one who set it off.
+- **Small talks leave both of you free to move,** and both hear and see the same.
+- **Riddles with creatures work again.** In the first challenge the pillars did not come down when the crabs were under them, because they waited like a door that shuts behind you. Now only real doors wait, and none waits for ever.
+- **You can come back after closing the launcher.** *Rejoin* was gone when the launcher itself had been closed. Only *Leave* ends a game for good now. The lobby list also shows *Rejoin* beside your own running game, which looked full (2/2) and could not be clicked.
+- **The flying car and the broom no longer steer by themselves after a menu or a cutscene.** A key let go in the meantime counted as still held, so they kept pulling to that side.
+- The launcher file now carries its name and version, and the source code has a licence (MIT).
+- Host and guest need this same version.
+
 ## 0.1.15
 
 - **Chapters 4, 9 and 10 start again.** They ended on a black screen, also when playing solo. They now begin where the story goes on: chapters 4 and 9 in the entrance hall, chapter 10 at the grand staircase.

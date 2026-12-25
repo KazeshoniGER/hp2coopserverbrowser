@@ -1,8 +1,8 @@
 //================================================================================
 // CoopCutScene: cutscenes in co-op.
-// When a cutscene is triggered while both players are up and the partner is
-// not near, it is held: the triggering player waits (frozen) until the
-// partner arrives, then it plays in both games (see CoopManager).
+// Before one plays, the extension is asked: a big one is held for a moment and
+// starts in both games together, a small talk plays beside both players
+// (see CoopExtCutscene and CoopExtTalk in HP2CoopExt).
 //================================================================================
 
 class CoopCutScene injects CutScene;

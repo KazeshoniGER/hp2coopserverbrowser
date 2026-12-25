@@ -47,7 +47,8 @@ import (
 // empties sellers, switches pads on and wakes Goyle from anywhere) or 30 (the enemies and
 // bosses it runs put into walls, the floor and out of the world) or 31 (throws
 // wizard cards about beside itself, real ones and such as do not exist, slowly
-// enough that all of them arrive).
+// enough that all of them arrive) or 32 (wants a save, a pause and to go on,
+// many times a second).
 func init() {
 	switch os.Getenv("HP2COOP_HOSTILE") {
 	case "1":
@@ -104,6 +105,8 @@ func init() {
 		hostileCarry = (&forger{aimed: true, hands: true}).send
 	case "30":
 		hostileCarry = (&forger{aimed: true, rock: true}).send
+	case "32":
+		hostileCarry = (&flipper{after: 15 * time.Second, wishes: true}).send
 	case "31":
 		hostileCarry = (&flipper{after: 15 * time.Second, cards: true}).send
 	case "15":
@@ -155,8 +158,10 @@ type flipper struct {
 	floods bool
 	duel   bool // with floods: what a guest who plays a duel may send to the host, too much of it
 	cards  bool // only this: see sendCards
+	wishes bool // only this: see sendWishes
 	last   time.Time
 	num    [4]int
+	epoch  string // the numbers start again with each connection
 	foes   []string
 	mu     sync.Mutex
 	since  time.Time
@@ -168,6 +173,9 @@ func (f *flipper) send(p []byte, send func([]byte)) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	lines := strings.Split(string(p), "\n")
+	if h := strings.Split(lines[0], "|"); len(h) > 3 && h[2] == "H" && h[3] != f.epoch {
+		f.epoch, f.num = h[3], [4]int{}
+	}
 	for _, l := range lines[1:] {
 		r := strings.SplitN(l, "|", 4)
 		if len(r) == 4 && r[0] == "R" {
@@ -195,6 +203,10 @@ func (f *flipper) send(p []byte, send func([]byte)) {
 	}
 	if f.cards {
 		f.sendCards(lines[0], strings.Split(lines[min(i, len(lines)-1)], "|"), send)
+		return
+	}
+	if f.wishes {
+		f.sendWishes(lines[0], strings.Split(lines[min(i, len(lines)-1)], "|"), send)
 		return
 	}
 	if f.duel {
@@ -252,6 +264,20 @@ func (f *flipper) sendDuel(head string, s []string, send func([]byte)) {
 		}
 		f.num[0]++
 		send([]byte(fmt.Sprintf("%s\nR|0|%d|%s", head, f.num[0], body)))
+	}
+}
+
+// sendWishes: with every message, for the map the partner is on.
+func (f *flipper) sendWishes(head string, s []string, send func([]byte)) {
+	if s[0] != "S" || len(s) < 5 || time.Since(f.last) < 333*time.Millisecond { // (faster: the other game drops them)
+		return
+	}
+	f.last = time.Now()
+	f.n++
+	for _, w := range []string{"HQASK|2|" + s[1], "HQASK|4|1", "HQASK|4|0", "HQASK|4|1", // a guest's
+		fmt.Sprintf("HQGO|2|%d|%s|0", f.n, s[1]), "HQGO|4|0|1", "HQGO|4|0|0", "HQGO|4|0|1"} { // a host's
+		f.num[0]++
+		send([]byte(fmt.Sprintf("%s\nR|0|%d|%s", head, f.num[0], w)))
 	}
 }
 

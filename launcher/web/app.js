@@ -360,9 +360,12 @@ function renderBrowse() {
     tr.append(host);
     tr.append(el("td", l.players + "/" + l.max));
     const td = document.createElement("td");
-    const btn = el("button", t("btn.join"));
-    btn.disabled = l.players >= l.max;
-    btn.addEventListener("click", () => joinLobby(l));
+    // (our own seat in a running game: full for everybody else)
+    const back = !!state.rejoin && l.id === state.rejoinId;
+    const btn = el("button", t(back ? "menu.rejoin" : "btn.join"));
+    btn.disabled = !back && l.players >= l.max;
+    if (back) btn.dataset.action = "rejoin";
+    else btn.addEventListener("click", () => joinLobby(l));
     td.append(btn);
     tr.append(td);
     rows.append(tr);

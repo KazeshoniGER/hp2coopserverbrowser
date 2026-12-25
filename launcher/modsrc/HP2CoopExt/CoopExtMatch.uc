@@ -1663,7 +1663,7 @@ function int DuelOutcome()
     cs = CoopExtMain(Mgr.Ext).Cut;
     foreach Mgr.AllActors(class'CutScene', c)
     {
-        if (!c.bPlaying && c != cs.Kept.PendingCut && c != cs.Kept.BarrierCut)
+        if (!c.bPlaying && c != cs.Kept.BarrierCut)
             continue;
         if (c.Tag == WonName && WonName != '')
             return 1;

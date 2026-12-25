@@ -155,7 +155,7 @@ func main() {
 	case <-ctx.Done():
 	case <-sig:
 	}
-	app.Leave()
+	app.Quit()
 	_ = srv.Close()
 }
 

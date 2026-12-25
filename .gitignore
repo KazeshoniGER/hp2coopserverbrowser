@@ -1,5 +1,6 @@
 # Build output
 dist/
+launcher/*.syso
 *.exe
 
 # Logs

@@ -125,6 +125,9 @@ func readGameTexts(t *testing.T, path string) (lines []string, kv map[string]str
 	lines = strings.Split(strings.TrimSuffix(s, "\r\n"), "\r\n")
 	kv = map[string]string{}
 	for _, ln := range lines[2:] {
+		if ln == "[all]" {
+			break // the page of key bindings: keyrows_test.go
+		}
 		k, v, ok := strings.Cut(ln, "=")
 		if !ok {
 			t.Errorf("%s: bad line %q", path, ln)

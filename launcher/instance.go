@@ -52,7 +52,7 @@ func ownFile(name string) bool {
 	case strings.HasPrefix(low, strings.ToLower(gameTextPkg)+"."):
 		return true // our texts (HP2Coop.int, ...)
 	}
-	return isOurPackage(name) && !strings.EqualFold(name, "HGame.u")
+	return isKeyList(name) || isOurPackage(name) && !strings.EqualFold(name, "HGame.u")
 }
 
 // ensureInstance creates or updates the instance name and returns its
@@ -78,10 +78,16 @@ func ensureInstance(gameRoot, name string, withMod bool) (string, error) {
 	if err := syncSystem(base, sys, links); err != nil {
 		return "", err
 	}
+	if err := addKeyRows(base, sys); err != nil {
+		return "", err
+	}
 	if err := ensureIniFiles(base, sys, name); err != nil {
 		return "", err
 	}
 	if err := refreshDefaults(base, sys); err != nil {
+		return "", err
+	}
+	if err := bindQuickKeys(filepath.Join(sys, "User.ini")); err != nil {
 		return "", err
 	}
 	if withMod {
@@ -559,6 +565,60 @@ func refreshCopy(src, dst string) error {
 		return nil
 	}
 	return os.WriteFile(dst, b, 0o644)
+}
+
+// bindQuickKeys puts quick save on F5 and quick load on F9, where the player
+// uses neither key nor has the command elsewhere. The game leaves both empty,
+// and writes what is as in its defaults with a ";" before it (";\tF5=").
+func bindQuickKeys(user string) error {
+	b, err := os.ReadFile(user)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	text := quickKeys(string(b))
+	if text == string(b) {
+		return nil
+	}
+	return os.WriteFile(user, []byte(text), 0o644)
+}
+
+func quickKeys(text string) string {
+	want := map[string]string{"f5": "QuickSave", "f9": "QuickLoad"}
+	for ik, v := range iniValues(text) {
+		if ik.section != "engine.input" {
+			continue
+		}
+		if strings.TrimSpace(v) != "" {
+			delete(want, ik.key)
+		}
+		for key, cmd := range want {
+			for _, c := range commands(v) {
+				if strings.EqualFold(c, cmd) {
+					delete(want, key)
+				}
+			}
+		}
+	}
+	lines, nl := iniLines(text)
+	sec := ""
+	for i, l := range lines {
+		if s, ok := iniSection(l); ok {
+			sec = s
+			continue
+		}
+		k, v, _, ok := iniEntry(l)
+		if !ok || sec != "engine.input" || strings.TrimSpace(v) != "" {
+			continue
+		}
+		if cmd := want[strings.ToLower(k)]; cmd != "" {
+			lines[i] = k + "=" + cmd
+			delete(want, strings.ToLower(k))
+		}
+	}
+	return strings.Join(lines, nl)
 }
 
 type iniKey struct{ section, key string }

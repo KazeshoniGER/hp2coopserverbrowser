@@ -1,10 +1,11 @@
 //================================================================================
 // CoopExtTalk - the small talks of the story: a few seconds, up to five
-// lines, or just a look at a door that opens; no save, no new chapter ("Look, a bridge!"). Nobody waits for them.
-// Who walks into one sees all of it at once, as in the solo game, and can skip
-// it alone. The partner's game plays the same scene at the same moment without
-// taking the partner: the figures speak and walk and the doors open, but the
-// lines for Harry go to the stand-ins (CoopStandIn) and the camera stays.
+// lines, or just a look at a door that opens; no save, no new chapter ("Look,
+// a bridge!"). Nobody waits for them, and nobody is held by them: both games
+// play the scene at the same moment beside the players. The figures speak and
+// walk and the doors open, but the lines for Harry go to the stand-ins
+// (CoopStandIn) and the camera stays. Two kinds are played as they are: a short
+// look (both see it, BothLook), and one that sends its player back (SendsBack).
 //================================================================================
 
 class CoopExtTalk extends Object;
@@ -73,7 +74,7 @@ function FindAside(CoopStandIn s)
         Cut.Kept.SideTalk = t.parentCutScene;
 }
 
-// Our own Harry is in a small talk (the partner is not).
+// A short scene has our own Harry or our view: skipped without a vote.
 function bool InTalk()
 {
     return Cut.Kept.OwnTalk != None && Cut.Kept.OwnTalk.bPlaying;
@@ -88,7 +89,46 @@ function OwnStart(CutScene c)
         Cut.Kept.OwnTalk = c;
 }
 
-// The partner's small talk still plays beside us.
+// c, a small one of ours, starts now.
+function Begin(CutScene c)
+{
+    if (Cut.QuickCut(c) || Cut.SoftCut(c) || SendsBack(c))
+    {
+        OwnStart(c);
+        Cut.PlayCutNow(c);
+    }
+    else
+        PlayAside(c, true);
+}
+
+// c only shows something, and once: both see it. (Not who lies unconscious: a
+// scene that takes the view would wake them. One that can come again would let
+// the partner take our view as often as they like.)
+function bool BothLook(CutScene c)
+{
+    return c.bPlayOnce && Cut.QuickCut(c) && !Mgr.bDowned;
+}
+
+// c puts its player back to where they came from (caught by somebody).
+function bool SendsBack(CutScene c)
+{
+    local int i;
+    local string s, l, w;
+
+    for (i = 0; i < ArrayCount(c.aThreadScripts); i++)
+    {
+        s = c.aThreadScripts[i];
+        while (NextLine(s, l))
+        {
+            w = Cut.Word(l, l);
+            if ((w ~= "Harry" || w ~= Mgr.Player.CutName) && Cut.Word(l, l) ~= "Teleport")
+                return true;
+        }
+    }
+    return false;
+}
+
+// A small talk still plays beside us.
 function bool Aside()
 {
     local CutScene c;
@@ -145,10 +185,7 @@ function Tick()
             if (Cut.Kept.BarrierCut != None)
                 Cut.Defer(c);   // (a big one came meanwhile)
             else
-            {
-                OwnStart(c);
-                Cut.PlayCutNow(c);
-            }
+                Begin(c);
         }
     }
     if (Cut.Kept.OwnTalk != None && !Cut.Kept.OwnTalk.bPlaying && !Cut.Kept.OwnTalk.IsInState('Running'))
@@ -311,22 +348,25 @@ function bool NextLine(out string s, out string l)
     return false;
 }
 
-// The partner is in c: play it here without taking us.
-function PlayAside(CutScene c)
+// Play c here without taking us. bOurs: we walked into it, not the partner.
+function PlayAside(CutScene c, bool bOurs)
 {
     local int i;
 
-    Cut.Kept.Mate = StandIn(MATE);
-    Cut.Kept.Lens = StandIn(LENS);
+    Cut.Kept.Mate = StandIn(MATE, bOurs);
+    Cut.Kept.Lens = StandIn(LENS, bOurs);
     for (i = 0; i < ArrayCount(Whole); i++)
     {
         Whole[i] = c.aThreadScripts[i];
         if (Whole[i] != "")
-            c.aThreadScripts[i] = Reduced(Whole[i]);
+            c.aThreadScripts[i] = Reduced(Whole[i], bOurs);
     }
-    Again[AgainNext] = c.Name;
-    AgainAt[AgainNext] = Mgr.Level.TimeSeconds;
-    AgainNext = (AgainNext + 1) % ArrayCount(Again);
+    if (!bOurs)
+    {
+        Again[AgainNext] = c.Name;
+        AgainAt[AgainNext] = Mgr.Level.TimeSeconds;
+        AgainNext = (AgainNext + 1) % ArrayCount(Again);
+    }
     if (Cut.Kept.OwnTalk == c)
         Cut.Kept.OwnTalk = None;
     Cut.Kept.SideTalk = c;
@@ -338,7 +378,7 @@ function PlayAside(CutScene c)
     }
 }
 
-function CoopStandIn StandIn(string cutName)
+function CoopStandIn StandIn(string cutName, bool bOurs)
 {
     local CoopStandIn s;
 
@@ -351,16 +391,17 @@ function CoopStandIn StandIn(string cutName)
     if (s == None)
         return None;
     s.CutName = cutName;
+    s.bOurs = bOurs;
     s.Mgr = Mgr;
     s.Forget();
     s.Follow();
     return s;
 }
 
-// The script with the stand-ins for Harry and the camera, and without what
-// is for the partner alone (their controls, menus, hints). Whom a figure leads
+// The script with the stand-ins for Harry and the camera, without what holds
+// a player, and without what is for who walked into it alone (menus, hints). Whom a figure leads
 // somewhere stays our own Harry: it waits for the one it leads long after.
-function string Reduced(string s)
+function string Reduced(string s, bool bOurs)
 {
     local string l, w, me, o, r, t;
     local bool bLead;
@@ -374,7 +415,7 @@ function string Reduced(string s)
         if (Cut.Word(t, t) ~= "Slomo")
             continue;
         t = l;
-        if (Cut.Word(t, t) ~= "Trigger" && Personal(Cut.Word(t, t)))
+        if (!bOurs && Cut.Word(t, t) ~= "Trigger" && Personal(Cut.Word(t, t)))
             continue;
         o = "";
         bLead = InStr(Caps(l), " LEADACTOR ") >= 0;

@@ -137,6 +137,7 @@ type App struct {
 
 	rejoinSeen time.Time // the host of our saved session still waits (probe answer)
 	rejoinName string
+	rejoinID   string // its public key: its lobby in the list
 
 	joinLimit rateLimiter             // all join requests to a lobby with a password (slows down guessing)
 	openLimit rateLimiter             // all join requests to an open lobby
@@ -1372,6 +1373,25 @@ func (a *App) StartSolo(start string) error {
 	return nil
 }
 
+// Quit: the launcher ends. A guest whose game had started has not left for
+// good: the host waits as after a crash, and Rejoin is there next time.
+func (a *App) Quit() {
+	a.mu.Lock()
+	r := a.room
+	if r == nil || r.isHost || !r.started || r.hostAlone || !validToken(r.token) {
+		a.mu.Unlock()
+		a.Leave()
+		return
+	}
+	a.noteSession(r)
+	a.room = nil
+	a.mode = "idle"
+	a.mu.Unlock()
+	log.Println("rejoin: the launcher ends, the way back stays open")
+	a.closeRoom(r)
+}
+
+// Leave: out of the lobby or session for good.
 func (a *App) Leave() {
 	a.mu.Lock()
 	r := a.room
@@ -1426,8 +1446,9 @@ type UIState struct {
 	Extended    ExtendedInfo  `json:"extended"` // the Extended Mod in the game folder
 	Version     string        `json:"version"`
 	ModBuild    ModBuildState `json:"modBuild"`
-	Starts      []StartOption `json:"starts"`           // start points for solo
-	Rejoin      string        `json:"rejoin,omitempty"` // host of a session that waits for us
+	Starts      []StartOption `json:"starts"`             // start points for solo
+	Rejoin      string        `json:"rejoin,omitempty"`   // host of a session that waits for us
+	RejoinID    string        `json:"rejoinId,omitempty"` // ... its lobby's id: full for others, not for us
 	Update      UpdateState   `json:"update"`
 
 	Places map[string]string `json:"places"` // map file -> its name in our language
@@ -1477,7 +1498,7 @@ func (a *App) State() UIState {
 		st.Lobbies = []LobbyInfo{}
 	}
 	if a.mode == "idle" && !a.rejoinSeen.IsZero() && time.Since(a.rejoinSeen) < probeValidFor {
-		st.Rejoin = a.rejoinName
+		st.Rejoin, st.RejoinID = a.rejoinName, a.rejoinID
 		if st.Rejoin == "" {
 			st.Rejoin = "?"
 		}
