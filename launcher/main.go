@@ -67,11 +67,7 @@ func main() {
 
 	if *buildMod != "" {
 		log.SetFlags(0)
-		err := BuildMod(context.Background(), *buildMod, func(step string, done, total int) {
-			if total == 0 || done == total {
-				fmt.Printf("%s %d/%d\n", step, done, total)
-			}
-		})
+		err := BuildMod(*buildMod, func(step string) { fmt.Println(step) })
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "build failed:", err)
 			os.Exit(1)

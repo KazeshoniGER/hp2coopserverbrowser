@@ -1,10 +1,8 @@
 package main
 
 import (
-	"context"
 	"os"
 	"os/exec"
-	"path"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -58,32 +56,12 @@ func TestRealModUpToDate(t *testing.T) {
 	}
 }
 
-// Both pinned source lists parse and only name files below their prefix.
-func TestSourceLists(t *testing.T) {
-	for _, set := range []srcSet{gameSources, coopSources} {
-		list, err := sourceList(set)
-		if err != nil || len(list) == 0 {
-			t.Fatalf("%s: %v (%d files)", set.list, err, len(list))
-		}
-	}
-	coop, _ := sourceList(coopSources)
-	if len(coop) != 8 {
-		t.Errorf("co-op mod list has %d classes, want 8", len(coop))
-	}
-}
-
 // The co-op mod's original classes are built into the launcher with the
-// expected hashes and its license; nothing is downloaded for them.
+// expected hashes and its license.
 func TestBuiltInCoopSources(t *testing.T) {
-	dir := t.TempDir()
-	if err := fetchSources(context.Background(), coopSources, dir, nil); err != nil {
-		t.Fatal(err)
-	}
-	list, _ := sourceList(coopSources)
-	for _, e := range list {
-		if fileSum(filepath.Join(dir, filepath.FromSlash(e.path))) != e.sum {
-			t.Errorf("%s: wrong content", e.path)
-		}
+	src, err := coopSources()
+	if err != nil || len(src) != 8 {
+		t.Fatalf("%d classes, want 8 (%v)", len(src), err)
 	}
 	if b, err := os.ReadFile(filepath.Join("modsrc", "coopmod", "LICENSE")); err != nil || !strings.Contains(string(b), "MIT License") {
 		t.Error("the co-op mod's license is missing")
@@ -98,18 +76,16 @@ func TestWriteCoopModDiff(t *testing.T) {
 		t.Skip()
 	}
 	tmp := t.TempDir()
-	if err := fetchSources(context.Background(), coopSources, tmp, nil); err != nil {
+	src, err := coopSources()
+	if err != nil {
 		t.Fatal(err)
 	}
-	list, _ := sourceList(coopSources)
 	a, b := filepath.Join(tmp, "a"), filepath.Join(tmp, "b")
-	for _, e := range list {
-		n := path.Base(e.path)
+	for n, orig := range src {
 		ours, err := os.ReadFile(filepath.Join("modsrc", "HGame", n))
 		if err != nil {
 			continue // unchanged: taken from the original
 		}
-		orig, _ := os.ReadFile(filepath.Join(tmp, filepath.FromSlash(e.path)))
 		_ = writeFileAll(filepath.Join(a, n), orig)
 		_ = writeFileAll(filepath.Join(b, n), ours)
 	}

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"log"
 	"os"
 	"sync"
@@ -16,8 +15,6 @@ type modBuilder struct {
 	running bool
 	state   string // "" | working | ready | failed
 	step    string
-	done    int
-	total   int
 	err     *Msg
 }
 
@@ -25,8 +22,6 @@ type modBuilder struct {
 type ModBuildState struct {
 	State string `json:"state"` // ready | working | failed | waiting
 	Step  string `json:"step,omitempty"`
-	Done  int    `json:"done,omitempty"`
-	Total int    `json:"total,omitempty"`
 	Error *Msg   `json:"error,omitempty"`
 }
 
@@ -56,20 +51,20 @@ func (mb *modBuilder) Ensure(gameRoot string, gameRunning bool) ModBuildState {
 	if gameRunning {
 		return ModBuildState{State: "waiting"}
 	}
-	mb.root, mb.running, mb.state, mb.step, mb.done, mb.total, mb.err = gameRoot, true, "working", "start", 0, 0, nil
+	mb.root, mb.running, mb.state, mb.step, mb.err = gameRoot, true, "working", "start", nil
 	go mb.run(gameRoot)
 	return mb.snapshot()
 }
 
 func (mb *modBuilder) snapshot() ModBuildState {
-	return ModBuildState{State: mb.state, Step: mb.step, Done: mb.done, Total: mb.total, Error: mb.err}
+	return ModBuildState{State: mb.state, Step: mb.step, Error: mb.err}
 }
 
 func (mb *modBuilder) run(gameRoot string) {
 	log.Printf("mod build: starting for %s", gameRoot)
-	err := BuildMod(context.Background(), gameRoot, func(step string, done, total int) {
+	err := BuildMod(gameRoot, func(step string) {
 		mb.mu.Lock()
-		mb.step, mb.done, mb.total = step, done, total
+		mb.step = step
 		mb.mu.Unlock()
 	})
 	mb.mu.Lock()

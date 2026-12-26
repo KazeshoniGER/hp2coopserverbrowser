@@ -2,6 +2,12 @@
 
 What is new for players in each release. `release.bat` takes the sections of all versions since the last release as the release notes on GitHub, so each section lists only what changed since the version before, in plain words.
 
+## 0.1.17
+
+- **Setting up the mod no longer downloads anything.** The menu, card and icon pictures now come from your own installed game instead of another project on GitHub, so the setup also works without internet and does not depend on that project any more.
+- After the update the mod is prepared once more by itself (1–3 minutes).
+- Host and guest need this same version.
+
 ## 0.1.16
 
 - **Quick save and quick load for both.** F5 (or the new disk button in the ESC menu) saves both games right where you stand, whoever of you presses it. F9 asks to go back to the last save, as the button does. Both PCs keep the save, so either of you can host next time. You can change both keys on the game's page of key bindings, and for a gamepad too.

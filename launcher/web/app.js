@@ -56,7 +56,6 @@ function renderModBuild() {
   let text = "";
   if (mb.state === "working") {
     text = t("mod.working." + (mb.step || "start"));
-    if (mb.total) text += " (" + mb.done + "/" + mb.total + ")";
     text += " – " + t("mod.workingHint");
   } else if (mb.state === "waiting") {
     text = t("mod.waiting");
