@@ -2,6 +2,21 @@
 
 What is new for players in each release. `release.bat` takes the sections of all versions since the last release as the release notes on GitHub, so each section lists only what changed since the version before, in plain words.
 
+## 0.1.18
+
+- **Secrets always open.** A secret's wall could start to open and then slide shut again for good, above all when it opened a moment later in the other game. The same goes for every other way that opens only once.
+- **Doors no longer shut in front of your partner** where they did not wait yet, as in the first dungeon and in the second and third challenge. A closed door that one player reached only through the wood does not shut early any more either.
+- **The dungeon riddle with the snails and crabs can be finished.** The lift could go up without its crab, or come up while the cage stayed shut. Both crabs now ride up in both games and the cages open.
+- **The scales no longer throw you up and down.** Both on one side: it goes down. One on each side: it stands level.
+- **Snails can be pushed again, by host and guest.** After the red spell the other one's game did not always know that the snail was stunned.
+- **Shopping together.** When one of you talks to a seller, the other one hears and sees it too: what is sold, for how much, what was bought and how many beans are left. Whoever stands nearby can vote; if you do not agree, the host decides.
+- **Finish the nearest task,** a new button on the left of the ESC menu, for the host only. If a riddle hangs, it does what is nearest and unfinished for both of you, so that you can play on.
+- **Quick load keeps you together.** Both games could load at different moments and lose the connection.
+- **You see your own character again after being revived** from a fall into an abyss.
+- **Delete shared saves.** *Manage saves*, beside the start point in the lobby and in the options, lists your shared saves and deletes the ones you no longer need, on your PC only.
+- **Quidditch looks right.** Harry's clothes are no longer put on other characters, during the match or after it, and the partner's figure flies instead of holding its arms out.
+- Host and guest need this same version.
+
 ## 0.1.17
 
 - **Setting up the mod no longer downloads anything.** The menu, card and icon pictures now come from your own installed game instead of another project on GitHub, so the setup also works without internet and does not depend on that project any more.

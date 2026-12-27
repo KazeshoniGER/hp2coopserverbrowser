@@ -394,6 +394,9 @@ function HoldUs(BroomHarry h)
     h.bCollideWorld = false;
     h.SetInvincible(true);
     h.Acceleration = vect(0,0,0);
+    // (only flying clears them; set, no move would play)
+    h.bHit = false;
+    h.bHitWall = false;
 }
 
 // A cutscene moves this figure right now.

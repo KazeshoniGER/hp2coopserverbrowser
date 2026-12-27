@@ -151,6 +151,8 @@
       <button class="secondary" data-action="detectGame" data-i18n="btn.detect"></button>
       <button data-action="saveOptions" data-i18n="btn.save"></button>
     </div>
+    <p id="optionsSaves" class="hint"><span data-i18n="saves.optionsHint"></span>
+      <button class="link" data-action="showSaves" data-i18n="saves.manage"></button></p>
     <p class="hint"><span data-i18n="options.logsHint"></span>
       <button class="link" data-action="openLogs" data-i18n="btn.openLogs"></button></p>
     <p id="versionInfo" class="hint"></p>
@@ -212,6 +214,7 @@
         <label for="startSel" data-i18n="room.startPoint"></label>
         <select id="startSel"></select>
         <span id="startText"></span>
+        <button id="roomSavesBtn" class="secondary small" data-action="showSaves" data-i18n="saves.manage"></button>
       </div>
       <p id="startWarn" class="hint warn" hidden></p>
       <div class="row revive-row">
@@ -258,6 +261,13 @@
   <p class="hint" data-i18n="news.hint"></p>
   <div id="newsList" class="news-list" tabindex="0"></div>
   <div class="row"><button data-action="closeNews" data-i18n="btn.close"></button></div>
+</dialog>
+
+<dialog id="savesDialog" class="news">
+  <h3 data-i18n="saves.title"></h3>
+  <p class="hint" data-i18n="saves.hint"></p>
+  <ul id="savesList" class="saves-list"></ul>
+  <div class="row"><button data-action="closeSaves" data-i18n="btn.close"></button></div>
 </dialog>
 
 <dialog id="pwDialog">

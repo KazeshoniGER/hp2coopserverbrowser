@@ -69,6 +69,8 @@ type room struct {
 	startDue     bool      // joiner: the host's game is being started, ours comes next
 	endedToken   string    // host: the token of the session that ended (a late partner gets a no)
 	gameGone     bool      // host: the partner's launcher said their game is gone
+	loading      time.Time // joiner: our game loads a save since; zero: it does not
+	broughtBack  time.Time // ... it ended there, and we started it again
 	askedBack    bool      // joiner: we asked to come back into the running game
 	hostAlone    bool      // joiner: the host plays on alone, our games stay apart
 	pending      *peerLink // a new link being built after a loss
@@ -1266,7 +1268,7 @@ func (a *App) launchGame(r *room) (err error) {
 			var peer *peerLink
 			var br *gameBridge
 			var pending *peerLink
-			guestGone := false
+			guestGone, again := false, false
 			if a.room == r {
 				a.status = M("status.gameEnded")
 				if r.isHost && r.started {
@@ -1285,6 +1287,7 @@ func (a *App) launchGame(r *room) (err error) {
 				} else if !r.isHost && r.started {
 					// our game is gone: the host's game pauses at once
 					peer, guestGone = r.peer, true
+					again = r.endedWhileLoading(time.Now())
 				}
 				if !r.isHost {
 					a.unready(r)
@@ -1297,6 +1300,10 @@ func (a *App) launchGame(r *room) (err error) {
 			if peer != nil {
 				if guestGone {
 					peer.SendCtl(CtlMsg{Type: "gameGone"})
+					if again {
+						log.Println("rejoin: our game ended while it loaded a save, starting it again")
+						_ = a.RelaunchGame()
+					}
 				} else {
 					peer.SendCtl(CtlMsg{Type: "gameEnded"})
 				}
@@ -1447,6 +1454,7 @@ type UIState struct {
 	Version     string        `json:"version"`
 	ModBuild    ModBuildState `json:"modBuild"`
 	Starts      []StartOption `json:"starts"`             // start points for solo
+	Saves       []StartOption `json:"saves"`              // our shared saves
 	Rejoin      string        `json:"rejoin,omitempty"`   // host of a session that waits for us
 	RejoinID    string        `json:"rejoinId,omitempty"` // ... its lobby's id: full for others, not for us
 	Update      UpdateState   `json:"update"`
@@ -1489,7 +1497,7 @@ func (a *App) State() UIState {
 		Settings: s, GameFound: isGameRoot(s.GamePath), Extended: detectExtended(s.GamePath), Mode: a.mode,
 		Status: a.status, Error: a.errMsg, Lobbies: a.lobbies,
 		Refreshing: a.refreshing, Characters: characters, GameRunning: a.game.Running(),
-		Version: version, Starts: startOptions(s.GamePath), Update: updates.State(), Places: placeNames(s.Language),
+		Version: version, Starts: startOptions(s.GamePath), Saves: sharedStarts(), Update: updates.State(), Places: placeNames(s.Language),
 	}
 	if !a.lastScan.IsZero() {
 		st.LastScan = a.lastScan.Unix()

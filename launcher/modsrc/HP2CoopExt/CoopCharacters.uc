@@ -87,9 +87,38 @@ static function Animation AnimsFor(Mesh M)
     return Animation(DynamicLoadObject("HPModels.skHarryAnims", class'Animation'));
 }
 
-// Apply a character model to an actor. Returns true if the model changed.
-// bForce: link the animations again even if the model is already set (a
-// loaded save restores the model, but not the linked animations).
+// Skins a map or a trigger put on the figure for Harry's own model (his
+// Quidditch robe). They go by number, whatever model it has.
+static function bool HasForeignSkins(Actor A)
+{
+    local int i;
+
+    if (A.Skins.Length > 0)
+        return true;
+    for (i = 2; i < 8; i++)
+        if (A.MultiSkins[i] != None)
+            return true;
+    return false;
+}
+
+static function ClearSkins(Actor A)
+{
+    local int i;
+
+    A.Skins.Empty();
+    for (i = 2; i < 8; i++)
+        A.MultiSkins[i] = None;
+}
+
+// Harry's own models keep them, every other model loses them.
+static function bool Bare(Actor A)
+{
+    if (A == None || A.Mesh == None || A.Mesh.Name == 'skharryMesh' || A.Mesh.Name == 'skharryquidMesh' || !HasForeignSkins(A))
+        return false;
+    ClearSkins(A);
+    return true;
+}
+
 // Quidditch: the broom figure takes the character's broom model: the
 // character's own model with Harry's broom (launcher/broom.go), or one of
 // the game's broom models. All of them have Harry's broom animations, so
@@ -116,7 +145,12 @@ static function bool ApplyBroom(Actor A, string id)
         T1 = Texture(DynamicLoadObject(skinBase $ "1", class'Texture'));
     }
     if (A.Mesh == M && A.MultiSkins[0] == T0 && A.MultiSkins[1] == T1)
+    {
+        Bare(A);
         return false;
+    }
+    if (A.Mesh != M)
+        ClearSkins(A);
     A.Mesh = M;
     A.LinkSkelAnim(None);
     A.MultiSkins[0] = T0;
@@ -125,9 +159,19 @@ static function bool ApplyBroom(Actor A, string id)
     pivot = A.PrePivot;
     pivot.Z = 0;
     A.PrePivot = pivot;
+    // (the new model stands with its arms out until something plays)
+    if (BroomHarry(A) != None)
+    {
+        BroomHarry(A).PrimaryAnim = 'hover';
+        BroomHarry(A).SecondaryAnim = 'None';
+        A.LoopAnim('hover');
+    }
     return true;
 }
 
+// Apply a character model to an actor. Returns true if the model changed.
+// bForce: link the animations again even if the model is already set (a
+// loaded save restores the model, but not the linked animations).
 static function bool Apply(Actor A, string id, Mesh HarryMesh, optional bool bForce)
 {
     local string meshName, skinBase;
@@ -144,6 +188,8 @@ static function bool Apply(Actor A, string id, Mesh HarryMesh, optional bool bFo
         // Harry (or unknown): back to the default model.
         if (HarryMesh != None && (A.Mesh != HarryMesh || bForce))
         {
+            if (A.Mesh != HarryMesh)
+                ClearSkins(A);
             A.Mesh = HarryMesh;
             A.LinkSkelAnim(None);
             A.MultiSkins[0] = None;
@@ -171,7 +217,14 @@ static function bool Apply(Actor A, string id, Mesh HarryMesh, optional bool bFo
         T1 = Texture(DynamicLoadObject(skinBase $ "1", class'Texture'));
     }
     if (A.Mesh == M && A.MultiSkins[0] == T0 && A.MultiSkins[1] == T1 && !bForce)
+    {
+        Bare(A);
         return false;
+    }
+    if (A.Mesh != M)
+        ClearSkins(A);
+    else
+        Bare(A);
 
     A.MultiSkins[0] = T0;
     A.MultiSkins[1] = T1;

@@ -290,3 +290,43 @@ func TestGoOnFromSave(t *testing.T) {
 		t.Errorf("did not wait for the last save: start %q", r.start)
 	}
 }
+
+// Deleting takes only the chosen copy, with everything that belongs to it.
+func TestDeleteSharedSave(t *testing.T) {
+	t.Setenv("APPDATA", t.TempDir())
+	now := time.Now().Unix()
+	for n := range 2 {
+		base := sharedSaveFile(n)
+		if err := os.MkdirAll(keptStateDir(base), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		rec, _ := json.Marshal(sharedSaveRecord{Map: "Adv1Willow", At: now - int64(n), PartnerPK: "friend"})
+		for path, data := range map[string][]byte{
+			base + ".json": rec, base + ".usa": []byte("save"), base + ".db": []byte("slot"),
+			filepath.Join(keptStateDir(base), "Adv1Willow_pa.usa"): []byte("map"),
+		} {
+			if err := os.WriteFile(path, data, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for _, id := range []string{"", "new", "save:Adv1Willow:5", "save:../shared:5", "shared"} {
+		if deleteSharedSave(id) == nil {
+			t.Errorf("%q was accepted", id)
+		}
+	}
+	if err := deleteSharedSave("save:Adv1Willow:" + strconv.FormatInt(now, 10)); err != nil {
+		t.Fatal(err)
+	}
+	if left := sharedSaves(); len(left) != 1 || left[0].At != now-1 {
+		t.Fatalf("left: %+v", left)
+	}
+	for _, gone := range []string{".json", ".usa", ".db", "-maps"} {
+		if _, err := os.Stat(sharedSaveFile(0) + gone); !os.IsNotExist(err) {
+			t.Errorf("%s is still there", gone)
+		}
+	}
+	if len(mapStates(keptStateDir(sharedSaveFile(1)))) != 1 {
+		t.Error("the other copy lost its map states")
+	}
+}

@@ -672,14 +672,18 @@ function bool Waiting()
     // (no session: we ended co-op ourselves)
     if (default.bLeft || default.bAlone || !Mgr.bSessionActive)
         return false;
+    // (we load in a moment: not out of a pause)
+    if (CoopExtMain(Mgr.Ext).Session.LoadWaits())
+        return false;
     if (AwaitingFirstJoin() || AwaitingPlace() || BetweenWorlds())
         return true;
     if (!default.bWasConnected)
         return false;
     if (bAwaitPlaced || Gone())
         return true;
-    // a partner who was here on this level: the first silence
-    return bSeenHere && Away >= FREEZE_AFTER && !default.bPauseSpent;
+    // a partner who was here on this level: the first silence. After a common
+    // load nobody plays on before the other one is there.
+    return (bSeenHere || CoopExtMain(Mgr.Ext).Session.bWorldLoad) && Away >= FREEZE_AFTER && !default.bPauseSpent;
 }
 
 // Long enough to be a drop-out (not a level change or a short gap).

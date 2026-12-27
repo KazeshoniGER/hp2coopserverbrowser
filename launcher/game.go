@@ -431,6 +431,8 @@ func (g *gameRunner) Start(gameRoot, player string, ini coopIni, onExit func()) 
 		dir := filepath.Join(docs, "HP2Coop-"+player)
 		_ = writeCoopIni(filepath.Join(dir, "HP2Coop.ini"), ini)
 		_ = os.Remove(filepath.Join(dir, "Running.ini"))
+		// the log of the game before this one, to look at if it broke off
+		_ = os.Rename(filepath.Join(dir, "Game"+player+".log"), filepath.Join(dir, "Game"+player+"-before.log"))
 	}
 	settleMapStates(player)
 	// only one from a save goes on with what was left behind
@@ -458,7 +460,11 @@ func (g *gameRunner) Start(gameRoot, player string, ini coopIni, onExit func()) 
 	g.cmd, g.done = cmd, done
 	g.mu.Unlock()
 	go func() {
-		_ = cmd.Wait()
+		if err := cmd.Wait(); err != nil {
+			log.Println("game "+player+" ended:", err)
+		} else {
+			log.Println("game " + player + " ended")
+		}
 		settleMapStates(player)
 		g.mu.Lock()
 		g.cmd = nil

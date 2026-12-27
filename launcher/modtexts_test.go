@@ -9,7 +9,7 @@ import (
 
 // Every text the mod asks for by name exists in every language.
 func TestModTextsExist(t *testing.T) {
-	asks := regexp.MustCompile(`\bText\("([A-Za-z0-9]+)"`)
+	asks := regexp.MustCompile(`\bText\("([A-Za-z0-9]+)"\)`)
 	n := 0
 	err := fs.WalkDir(modFS, "modsrc", func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".uc") {

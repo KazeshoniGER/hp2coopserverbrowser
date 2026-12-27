@@ -20,6 +20,7 @@ var coopIcons = map[string]func(x, y float64) (rgba [4]float64, ok bool){
 	"CoopIconFriend.png":  iconFriend,
 	"CoopIconAlone.png":   iconAlone,
 	"CoopIconLoad.png":    iconLoad,
+	"CoopIconSolve.png":   iconSolve,
 	"CoopIconSave.png":    iconSave,
 }
 
@@ -243,6 +244,20 @@ func iconLoad(x, y float64) ([4]float64, bool) {
 		return iconOutline, true
 	}
 	return [4]float64{}, false
+}
+
+// A tick (finish the nearest task).
+func iconSolve(x, y float64) ([4]float64, bool) {
+	near := func(ax, ay, bx, by, w float64) bool {
+		dx, dy := bx-ax, by-ay
+		t := math.Max(0, math.Min(1, ((x-ax)*dx+(y-ay)*dy)/(dx*dx+dy*dy)))
+		return math.Hypot(x-ax-t*dx, y-ay-t*dy) < w
+	}
+	tick := func(w float64) bool { return near(-11, 0, -4, -8, w) || near(-4, -8, 12, 10, w) }
+	if tick(3) {
+		return gold(y), true
+	}
+	return iconOutline, tick(4.6)
 }
 
 // A disk with its label and shutter (quick save).

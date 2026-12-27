@@ -18,6 +18,7 @@ var CoopKeep Keep;
 var CoopExtSave Save;
 var CoopExtRejoin Rejoin;
 var CoopExtLoadVote LoadVote;
+var CoopExtSolve Solve;
 var CoopExtGates Gates;
 var CoopExtMatch Match;
 var CoopExtWorld World;
@@ -36,6 +37,7 @@ var CoopExtCheck Check;
 var CoopExtPlayTest PlayTest;
 var CoopExtSession Session;
 var CoopExtProgress Progress;
+var CoopExtShop Shop;
 
 function string Describe()
 {
@@ -47,11 +49,17 @@ function DrawHud(Canvas Canvas, HPHud Hud)
     if (HudParts == None)
         HudParts = new class'CoopExtHud';
     HudParts.Draw(Canvas, Hud, Mgr);
+    Shop.Draw(Canvas, Hud);
 }
 
 function string SanitizeChar(string id)
 {
     return class'CoopCharacters'.static.Sanitize(id);
+}
+
+function bool BareLook(Actor A)
+{
+    return class'CoopCharacters'.static.Bare(A);
 }
 
 function bool ApplyBroom(Actor A, string id)
@@ -141,6 +149,9 @@ function Init(CoopManager m)
     LoadVote = new class'CoopExtLoadVote';
     LoadVote.Init(m);
     Menu.LoadVote = LoadVote;
+    Solve = new class'CoopExtSolve';
+    Solve.Init(m);
+    Menu.Solve = Solve;
     Match = new class'CoopExtMatch';
     Match.Kept = Keep;
     Match.Init(m);
@@ -162,6 +173,10 @@ function Init(CoopManager m)
     Gates = new class'CoopExtGates';
     Gates.Kept = Keep;
     Gates.Init(m, World, Unstuck);
+    Solve.Kept = Keep;
+    Solve.World = World;
+    Solve.Counts = Counts;
+    Solve.Gates = Gates;
     Foes = new class'CoopExtFoes';
     Foes.Kept = Keep;
     Foes.Init(m, Match);
@@ -192,6 +207,9 @@ function Init(CoopManager m)
     Goodies.Kept = Keep;
     Goodies.Init(m, Foes);
     Goodies.Match = Match;
+    Shop = new class'CoopExtShop';
+    Shop.Kept = Keep;
+    Shop.Init(m);
     Progress = new class'CoopExtProgress';
     Progress.Init(m);
     Session = new class'CoopExtSession';
@@ -225,6 +243,7 @@ function Tick(float dt)
     Cut.Tick(dt);
     Rejoin.Tick(dt);
     LoadVote.Tick(dt);
+    Solve.Tick(dt);
     Match.Tick(dt);
     World.Tick(dt);
     Obstacles.Tick(dt);
@@ -238,6 +257,7 @@ function Tick(float dt)
     Odds.Tick(dt);
     Goodies.Tick(dt);
     Crowd.Tick(dt);
+    Shop.Tick(dt);
     Check.Tick(dt);
     PlayTest.Tick(dt);
 }
@@ -262,6 +282,7 @@ function LevelReset()
     Save.LevelReset();
     Rejoin.LevelReset();
     LoadVote.LevelReset();
+    Solve.LevelReset();
     Match.LevelReset();
     World.LevelReset();
     Obstacles.LevelReset();
@@ -271,6 +292,7 @@ function LevelReset()
     Gates.LevelReset();
     Foes.LevelReset();
     Crowd.LevelReset();
+    Shop.LevelReset();
     Check.LevelReset();
     Session.LevelReset();
 }
@@ -290,6 +312,7 @@ function LinkReset()
     Heads.LinkReset();
     Odds.LinkReset();
     Goodies.LinkReset();
+    Shop.LinkReset();
     LoadVote.LinkReset();
     Session.LinkReset();
     Progress.LinkReset();
@@ -298,10 +321,10 @@ function LinkReset()
 function bool PeerMessage(out string parts[24], int n)
 {
     return Rejoin.PeerMessage(parts, n) || Session.PeerMessage(parts, n) || Progress.PeerMessage(parts, n) || Unstuck.PeerMessage(parts, n) || Skip.PeerMessage(parts, n) || Revive.PeerMessage(parts, n)
-        || Cut.PeerMessage(parts, n) || Save.PeerMessage(parts, n) || LoadVote.PeerMessage(parts, n)
+        || Cut.PeerMessage(parts, n) || Save.PeerMessage(parts, n) || LoadVote.PeerMessage(parts, n) || Solve.PeerMessage(parts, n)
         || Match.PeerMessage(parts, n) || World.ThingMessage(parts, n) || World.PeerMessage(parts, n) || Obstacles.PeerMessage(parts, n) || Counts.PeerMessage(parts, n) || Timers.PeerMessage(parts, n) || Spawns.PeerMessage(parts, n) || Gates.PeerMessage(parts, n) || Foes.PeerMessage(parts, n)
         || Hazards.PeerMessage(parts, n) || Shots.PeerMessage(parts, n) || Heads.PeerMessage(parts, n) || Odds.PeerMessage(parts, n)
-        || Goodies.PeerMessage(parts, n) || Crowd.PeerMessage(parts, n) || Check.PeerMessage(parts, n);
+        || Goodies.PeerMessage(parts, n) || Crowd.PeerMessage(parts, n) || Shop.PeerMessage(parts, n) || Check.PeerMessage(parts, n);
 }
 
 function ThingSaid(out string parts[24], int n)
@@ -328,6 +351,22 @@ function bool Babble()
 function bool BlockSpells()
 {
     return Match.Watching();
+}
+
+function string FoeName(Actor a)
+{
+    return Foes.NameOf(a);
+}
+
+function Actor FoeNamed(string s)
+{
+    return Foes.Named(s);
+}
+
+// The mouse is needed for a vote: its click is no spell.
+function bool MouseTaken()
+{
+    return Shop.TakesClicks();
 }
 
 function bool AllowPeerSpell()

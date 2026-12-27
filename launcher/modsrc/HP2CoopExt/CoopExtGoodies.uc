@@ -471,7 +471,7 @@ function bool Bought(HProp p, int k)
     if (k != 7 && k != 8 && k < CARDS)
         return false;
     foreach Mgr.RadiusActors(class'Characters', c, 250, p.Location)
-        if (c.managerVendor != None)
+        if (c.managerVendor != None && (CoopVendor(c.managerVendor) == None || CoopVendor(c.managerVendor).JustSold()))
             return true;
     return false;
 }

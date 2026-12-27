@@ -48,6 +48,12 @@ function bool ApplyBroom(Actor A, string id)
     return false;
 }
 
+// Harry's skins off a figure that is not Harry. True: there were some.
+function bool BareLook(Actor A)
+{
+    return false;
+}
+
 // The animation set for a model.
 function Animation AnimsFor(Mesh M)
 {
@@ -183,6 +189,23 @@ function bool Babble()
 
 // No spells of our own (we watch the partner's duel).
 function bool BlockSpells()
+{
+    return false;
+}
+
+// An enemy's name in both games ("": not one), and the one of that name.
+function string FoeName(Actor a)
+{
+    return "";
+}
+
+function Actor FoeNamed(string s)
+{
+    return None;
+}
+
+// The mouse chooses something on the screen: its click is no spell.
+function bool MouseTaken()
 {
     return false;
 }

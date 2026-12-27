@@ -128,6 +128,7 @@ var int FDrops[128];          // the item it drops (CoopExtGoodies.Kind), -1: no
 var float DropsLeft[128];     // how many the partner may still say it dropped (beans come back slowly)
 var float DropAt[128];
 var int DropsAll[128];        // beans the partner said it dropped on this map
+const LEFT_BELOW = 150.0;     // so far below its lift it has been left behind
 const DROPS_MAX = 300;
 const BROUGHT_MAX = 24;
 const BROUGHT_CLEAR = 200.0;  // never this near our player
@@ -162,6 +163,8 @@ var int WantedNo;
 var CoopExtLimbs Limbs;       // plants made of several figures
 var int Does[128];            // a copy: what the partner's game says it is doing
 var int SentDoes[128];
+var int FLift[128];           // the lift that carries it (CoopExtWorld), while that still has to go; -1: none
+var vector LiftAt[128];       // ... where on it
 var float GrabAt[128];        // guest: when we picked it up
 var int NumBrought;           // guest: of these came on this map
 
@@ -652,6 +655,9 @@ function AddFoe(HChar c, string id)
     Does[e] = 0;
     SentDoes[e] = -1;
     GrabAt[e] = -100;
+    FLift[e] = CoopExtMain(Mgr.Ext).World.LiftOf(c);
+    if (FLift[e] >= 0)
+        LiftAt[e] = c.Location - Kept.MoverAt(FLift[e]).Location;
     Kept.NoteSpell(e, c);
     HitsAt[e] = Mgr.Level.TimeSeconds;
     NumFoes = Max(NumFoes, e + 1);
@@ -727,6 +733,8 @@ function int DoesOf(int i)
         if (p.IsInState('stayFlipped') || p.IsInState('FallOverLedge'))
             f += DOES_STAY;
     }
+    else if (orangesnail(p) != None && Kept.IsFlipped(p))
+        f += DOES_BACK;         // stunned: it can be pushed
     if (Kept.IsSafe(p) && Kept.HasSpell(i))
         f += DOES_SAFE;
     return f + HITS_AT * Clamp(hits, 0, MOST_HITS);
@@ -792,6 +800,8 @@ function TakeDoes(int i, int f)
     }
     else if (firecrab(p) != None)
         firecrab(p).iNumSpellHitsToFlip = hits;
+    else if (orangesnail(p) != None)
+        orangesnail(p).bLeaveTrail = (f & DOES_BACK) == 0;
     if (Kept.HasSpell(i))
         Kept.SetSpell(i, (f & DOES_SAFE) != 0, (f & DOES_BACK) != 0);
     Does[i] = f;
@@ -818,6 +828,13 @@ static function name GoesOn(HChar p, int f, name was)
         if ((f & DOES_BACK) != 0)
             return 'DoFlip';
         if (was == 'stayFlipped' || was == 'DoFlip' || was == 'stateHitBySpell' || was == 'FallOverLedge')
+            return 'patrol';
+    }
+    else if (orangesnail(p) != None)
+    {
+        if ((f & DOES_BACK) != 0)
+            return 'Stunned';
+        if (was == 'Stunned' || was == 'Pushed' || was == 'RecoverFromPush')
             return 'patrol';
     }
     else if (Imp(p) != None)
@@ -1243,6 +1260,9 @@ function Tick(float dt)
         if (!here || (p.bHidden && Basilisk(p) == None) || InBigScene() || InScene(p))
             continue;
         LastLoc[i] = p.Location;
+        // (a copy would fall off its lift: both games bring it up)
+        if (FLift[i] >= 0 && !OffLift(i, p))
+            continue;
         if (Mgr.bIsHost && Mgr.RecvCount > 0)
         {
             // the host decides: the nearer player who is not unconscious
@@ -1269,15 +1289,15 @@ function Tick(float dt)
                 // (nobody else gets it now)
             }
             else if (bShared[i] == 0 && dMe < SHARE_REACH && !IsGuard(p) && Abs(dMe - dPa) < OWN_MARGIN
-                && VSize(Mgr.RLoc - Mgr.Player.Location) < TOGETHER)
+                && VSize(Mgr.RLoc - Mgr.Player.Location) < TOGETHER && !Aimed(p))
             {
                 bShared[i] = 1;
                 bMine[i] = 1 - bNextTheirs;
                 bNextTheirs = 1 - bNextTheirs;
             }
-            else if (bMine[i] != 0 && dMe > dPa + OWN_MARGIN)
+            else if (bMine[i] != 0 && dMe > dPa + OWN_MARGIN && !Aimed(p))
                 bMine[i] = 0;
-            else if (bMine[i] == 0 && dPa > dMe + OWN_MARGIN)
+            else if (bMine[i] == 0 && dPa > dMe + OWN_MARGIN && !Aimed(p))
                 bMine[i] = 1;
             if (FFrom[i] != "" && bTold[i] == 0)
             {
@@ -1317,6 +1337,22 @@ function Tick(float dt)
             $"|"$(p.Rotation.Pitch & 65535)$"|"$f$NeckText(Basilisk(p)));
         sent++;
     }
+}
+
+// True: its lift is up. The host puts up what the lift has left below.
+function bool OffLift(int i, HChar p)
+{
+    local vector up;
+
+    if (!CoopExtMain(Mgr.Ext).World.LiftIsUp(FLift[i]))
+        return false;
+    up = LiftAt[i];
+    if (Kept.MoverAt(FLift[i]) != None)
+        up += Kept.MoverAt(FLift[i]).Location;
+    if (Mgr.bIsHost && up.Z - p.Location.Z > LEFT_BELOW)
+        Mgr.LogMsg("enemy "$FName[i]$" missed its lift, put up: "$p.SetLocation(up));
+    FLift[i] = -1;
+    return true;
 }
 
 // Of a boss. 1: laughs or between two attacks; the Basilisk also 2: out of sight, 4: at
@@ -1708,6 +1744,40 @@ function name FoeAnim(string s)
         return '';
     KnownAnims[NumKnownAnims++] = s;
     return name(s);
+}
+
+// A player's spell is on its way to it: whoever runs it takes the hit (in
+// the middle of a change it would meet a copy in both games).
+function bool Aimed(HChar p)
+{
+    local baseSpell s;
+
+    foreach Mgr.DynamicActors(class'baseSpell', s)
+        if (!s.bDeleteMe && s.TargetActor == p && (s.Owner == Mgr.Player || s.Owner == Mgr.Puppet))
+            return true;
+    return false;
+}
+
+// The name of an enemy in both games; one that appeared later can have
+// another one of its own here. Empty: not one of them.
+function string NameOf(Actor a)
+{
+    local int i;
+
+    for (i = 0; i < NumFoes; i++)
+        if (Kept.Foes[i] == a)
+            return FName[i];
+    return "";
+}
+
+function Actor Named(string s)
+{
+    local int i;
+
+    i = FindFoe(s);
+    if (Alive(i))
+        return Kept.Foes[i];
+    return None;
 }
 
 function bool Alive(int i)

@@ -110,6 +110,7 @@ func (a *App) routes(quit func()) http.Handler {
 	post("/api/chat", func(b map[string]string) error { return a.Chat(b["text"]) })
 	post("/api/kick", func(b map[string]string) error { return a.Kick() })
 	post("/api/startPoint", func(b map[string]string) error { return a.SetStartPoint(b["start"]) })
+	post("/api/deleteSave", func(b map[string]string) error { return a.DeleteSave(b["save"]) })
 	post("/api/revive", func(b map[string]string) error { return a.SetRevive(b["allow"] == "true") })
 	postIdle("/api/solo", func(b map[string]string) error { return a.StartSolo(b["start"]) })
 	postIdle("/api/rejoin", func(b map[string]string) error { return a.Rejoin() })

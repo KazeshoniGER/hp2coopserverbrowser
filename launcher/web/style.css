@@ -165,3 +165,7 @@ dialog.news { width: min(680px, 92vw); }
 .news-list ul { margin: 10px 0 4px; padding-left: 20px; }
 .news-list li { margin: 8px 0; font-size: 14px; line-height: 1.5; }
 .news-list code { background: var(--bg); padding: 1px 5px; border-radius: 4px; }
+
+/* the shared saves, to delete old ones */
+.saves-list { list-style: none; margin: 14px 0 0; padding: 0; max-height: 50vh; overflow-y: auto; }
+.saves-list li { display: flex; align-items: center; justify-content: space-between; gap: 14px; border-top: 1px solid var(--line); padding: 10px 6px 10px 0; font-size: 14px; }

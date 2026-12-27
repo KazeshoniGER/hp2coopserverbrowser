@@ -219,6 +219,13 @@ func (a *App) onLocalGame(r *room, cmd string) {
 		return
 	}
 	switch cmd {
+	case "LOADING", "LOADED":
+		a.mu.Lock()
+		r.loading = time.Time{}
+		if cmd == "LOADING" && !r.isHost {
+			r.loading = time.Now()
+		}
+		a.mu.Unlock()
 	case "SOLO": // ESC menu: play on alone
 		a.mu.Lock()
 		ok := a.room == r && r.isHost
@@ -228,6 +235,23 @@ func (a *App) onLocalGame(r *room, cmd string) {
 		}
 	}
 }
+
+// endedWhileLoading: our game is gone in the middle of a common load, so it
+// is started again by itself, once in a while only. (a.mu is held.)
+func (r *room) endedWhileLoading(now time.Time) bool {
+	ok := !r.loading.IsZero() && now.Sub(r.loading) < loadingTime &&
+		(r.broughtBack.IsZero() || now.Sub(r.broughtBack) > broughtBackEvery)
+	r.loading = time.Time{}
+	if ok {
+		r.broughtBack = now
+	}
+	return ok
+}
+
+const (
+	loadingTime      = time.Minute
+	broughtBackEvery = 2 * time.Minute
+)
 
 // reconnect: the joiner asks the host for a new connection until it works
 // or the time is up. Used after a link loss (game still running) and for

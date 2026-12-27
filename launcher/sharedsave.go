@@ -442,6 +442,52 @@ func sharedStarts() []StartOption {
 	return opts
 }
 
+// deleteSharedSave removes our copy behind a start point id for good. Only an
+// id of our own list counts, never a file name.
+func deleteSharedSave(id string) error {
+	sharedSaveMu.Lock()
+	defer sharedSaveMu.Unlock()
+	for _, c := range sharedSaves() {
+		if saveStartID(c) != id {
+			continue
+		}
+		// (first: without its record the rest does not count)
+		if err := os.Remove(c.base + ".json"); err != nil {
+			return err
+		}
+		for _, ext := range saveParts {
+			os.Remove(c.base + ext)
+		}
+		clearMapStates(keptStateDir(c.base))
+		os.Remove(keptStateDir(c.base))
+		log.Println("shared save deleted:", c.Map)
+		return nil
+	}
+	return E("err.badStartPoint")
+}
+
+// DeleteSave deletes one of our shared saves, from the options or the lobby.
+func (a *App) DeleteSave(id string) error {
+	a.mu.Lock()
+	r := a.room
+	busy := a.game.Running() || (r != nil && (r.inGame || r.launching))
+	picked := r != nil && r.start == id
+	a.mu.Unlock()
+	if busy {
+		return E("err.gameAlreadyRunning")
+	}
+	if err := deleteSharedSave(id); err != nil {
+		return err
+	}
+	if !picked {
+		return nil
+	}
+	if r.isHost {
+		return a.SetStartPoint("new")
+	}
+	return a.SetReady(false) // we cannot start from it any more
+}
+
 func saveStartID(c sharedSaveCopy) string {
 	return "save:" + c.Map + ":" + strconv.FormatInt(c.At, 10)
 }

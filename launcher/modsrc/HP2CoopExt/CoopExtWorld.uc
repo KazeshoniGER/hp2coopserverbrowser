@@ -24,6 +24,9 @@
 class CoopExtWorld extends Object;
 
 const TWICE = 2.5;            // the same event in both games comes this far apart at most
+const TWICE_ONCE = 12.0;      // ... and this far where only one thing on the map sends it, once
+const ARRIVE_TIME = 2.5;      // host: so long after a mover's arrival what waits for it has moved, too
+const SCALE_TIME = 0.25;
 const FAR_BURST = 40.0;       // host: so many movers the guest may move from afar without a reason we see ...
 const FAR_RATE = 0.2;         // ... and so many more a second
 const SET_OFF_REACH = 4096.0; // the guest sets off only what is this near to them
@@ -67,6 +70,15 @@ var byte Last[512];           // see LastKey
 var byte bFollows[512];       // makes a movement the partner's game runs
 var byte FollowKey[512], FollowPrev[512];
 var float AdoptAt[512];       // when we took over the partner's state
+var byte bOnce[512];          // one thing alone moves it, and that once: 1 yes, 2 no, 0 not looked at
+var byte bMovedYet[512];      // has left its first place on this map
+var byte bTaken[512];         // has followed the partner's game
+var byte bAtEnd[512];         // stands at its last place ...
+var float ArriveAt[512];      // ... host: when to look whether what waited for that has moved
+var name ScaleTag[4];         // a pair of scales: its movers,
+var int ScaleA[4], ScaleB[4]; // ... the two platforms,
+var byte ScaleDown[4];        // ... and the place at which A is down (B: at the other end)
+var int NumScales;
 var int NumMovers;
 var float ScanAt;
 var bool bPartnerHere;
@@ -85,6 +97,7 @@ var int LateJumps[16];
 
 var byte bTrigIn[256];        // the partner's figure is in it
 var byte bVisit[256];         // ... or was, while our cutscene ran
+var byte bDoorTrig[256];      // it moves a door
 var int NumTrigs;
 
 function Init(CoopManager m, CoopExtMatch ma)
@@ -99,6 +112,7 @@ function LevelReset()
     ForLevel = None;
     NumMovers = 0;
     NumTrigs = 0;
+    NumScales = 0;
     for (NearNo = 0; NearNo < ArrayCount(NearTag); NearNo++)
         NearTag[NearNo] = '';
     for (NearNo = 0; NearNo < ArrayCount(LateWord); NearNo++)
@@ -142,6 +156,14 @@ function Build()
         Steps[NumMovers] = 0;
         bFollows[NumMovers] = 0;
         AdoptAt[NumMovers] = -100;
+        FollowKey[NumMovers] = 0;
+        bOnce[NumMovers] = 0;
+        bTaken[NumMovers] = 0;
+        bMovedYet[NumMovers] = byte(m.KeyNum != 0);
+        bAtEnd[NumMovers] = byte(AtEnd(NumMovers, m));
+        ArriveAt[NumMovers] = 0;
+        if (OpensForGood(m))
+            m.MoverEncroachType = ME_IgnoreWhenEncroach;
         NumMovers++;
     }
     foreach Mgr.AllActors(class'Triggers', t)
@@ -153,9 +175,37 @@ function Build()
         Kept.Trigs[NumTrigs] = t;
         bTrigIn[NumTrigs] = 0;
         bVisit[NumTrigs] = 0;
+        bDoorTrig[NumTrigs] = 0;
+        foreach Mgr.AllActors(class'Mover', m, t.Event)
+            if (!m.IsA('GridMover'))
+                bDoorTrig[NumTrigs] = 1;
         NumTrigs++;
     }
+    FindScales();
     Mgr.LogMsg("world sync: "$NumMovers$" movers, "$NumTrigs$" triggers the partner can use");
+}
+
+// A secret's wall or another way that opens once: a player standing in its
+// way must not turn it back, nothing opens it a second time.
+function bool OpensForGood(Mover m)
+{
+    local Trigger t;
+
+    if (m.InitialState != 'TriggerOpenTimed' || !m.bTriggerOnceOnly
+        || (m.MoverEncroachType != ME_StopWhenEncroach && m.MoverEncroachType != ME_ReturnWhenEncroach))
+        return false;
+    if (m.NumKeys > 2)
+        return true;
+    if (m.Tag != '')
+        foreach Mgr.AllActors(class'Trigger', t)
+            if (t.Event == m.Tag && (t.IsA('spellTrigger') || t.IsA('LumosTrigger')))
+                return true;
+    return false;
+}
+
+function bool AtEnd(int i, Mover m)
+{
+    return !m.bInterpolating && m.KeyNum != 0 && int(m.KeyNum) == int(Last[i]);
 }
 
 // The partner gets every changed mover again (a gap in the connection: the
@@ -210,6 +260,7 @@ function Tick(float dt)
         Meet();
     bPartnerHere = here;
     LateTick();
+    ScaleTick(here);
     ScanMovers(here);
     if (here && CoopExtMain(Mgr.Ext).Session.PlaceCounts())
         TriggerTick();
@@ -249,6 +300,7 @@ function ScanMovers(bool here)
         m = Kept.MoverAt(i);
         if (m == None || m.bDeleteMe)
             continue;
+        Arriving(i, m);
         if (bSettle[i] != 0)
         {
             // our glide to the partner's place: not a change of ours
@@ -403,10 +455,227 @@ function bool Runs(int i, Mover m)
 // A door that opens and shuts in turn: what moved it in the partner's game
 // (a scene both see, a puzzle both solve) happens here a moment later too,
 // and would shut it again.
+//
+// One that opens once never goes back, however late our own event comes (sent
+// to it at its last place, it would go all the way back and stay there).
 function bool TurnedBack(int i, Mover m)
 {
-    return Mgr.Level.TimeSeconds - AdoptAt[i] < TWICE && m.KeyNum != FollowKey[i]
-        && m.IsInState('TriggerToggle');
+    local float late;
+
+    if (m.InitialState == 'TriggerOpenTimed' && m.bTriggerOnceOnly && !m.IsA('ElevatorMover'))
+        return m.KeyNum < FollowKey[i];
+    if (m.KeyNum == FollowKey[i] || !m.IsInState('TriggerToggle'))
+        return false;
+    late = Mgr.Level.TimeSeconds - AdoptAt[i];
+    return late < TWICE || (late < TWICE_ONCE && MovesOnce(i, m));
+}
+
+// Only one thing on this map moves it, and that works once.
+function bool MovesOnce(int i, Mover m)
+{
+    local Actor a;
+    local int k, n;
+
+    if (bOnce[i] == 0)
+    {
+        foreach Mgr.AllActors(class'Actor', a)
+        {
+            if (Dispatcher(a) != None)
+            {
+                for (k = 0; k < ArrayCount(Dispatcher(a).OutEvents); k++)
+                    if (Dispatcher(a).OutEvents[k] == m.Tag)
+                        n += 2;
+            }
+            else if (RoundRobin(a) != None)
+            {
+                for (k = 0; k < ArrayCount(RoundRobin(a).OutEvents); k++)
+                    if (RoundRobin(a).OutEvents[k] == m.Tag)
+                        n += 2;
+            }
+            else if (a.Event == m.Tag)
+            {
+                n++;
+                if (!(Trigger(a) != None && Trigger(a).bTriggerOnceOnly) && !(Counter(a) != None && !Counter(a).bResetWhenDone))
+                    n++;
+            }
+        }
+        bOnce[i] = 1 + byte(n != 1);
+    }
+    return bOnce[i] == 1;
+}
+
+// A mover that follows the partner's game does not tell what waits for its
+// arrival (cage doors that open once the lift is up); if the partner's game
+// has not done that either, the host does it now.
+function Arriving(int i, Mover m)
+{
+    local Mover o;
+    local int k;
+
+    if (m.KeyNum != 0)
+        bMovedYet[i] = 1;
+    if (!AtEnd(i, m))
+    {
+        bAtEnd[i] = 0;
+        ArriveAt[i] = 0;
+        return;
+    }
+    if (bAtEnd[i] == 0)
+    {
+        bAtEnd[i] = 1;
+        if (Mgr.bIsHost && bTaken[i] != 0 && m.Event != '')
+            ArriveAt[i] = Mgr.Level.TimeSeconds + ARRIVE_TIME;
+        bTaken[i] = 0;
+    }
+    if (ArriveAt[i] == 0 || Mgr.Level.TimeSeconds < ArriveAt[i])
+        return;
+    ArriveAt[i] = 0;
+    foreach Mgr.AllActors(class'Mover', o, m.Event)
+    {
+        k = FindMover(string(o.Name));
+        if (k < 0 || bMovedYet[k] != 0 || o.KeyNum != 0 || o.bInterpolating || o.bDelaying || !o.IsInState(o.InitialState)
+            || (o.InitialState != 'TriggerToggle' && o.InitialState != 'TriggerOpenTimed'))
+            continue;
+        Mgr.LogMsg("world sync: "$MName[i]$" is there, "$MName[k]$" had not followed");
+        o.Trigger(m, Mgr.Player);
+    }
+}
+
+// The lift that carries a (its place on the map is on it), while it still
+// has to go; -1: none.
+function int LiftOf(Actor a)
+{
+    local int i;
+    local Mover m;
+
+    Build();
+    if (a.Tag != '' && a.Tag != a.Class.Name)
+        for (i = 0; i < NumMovers; i++)
+        {
+            m = Kept.MoverAt(i);
+            if (m != None && m.AttachTag == a.Tag && !AtEnd(i, m))
+                return i;
+        }
+    return -1;
+}
+
+function bool LiftIsUp(int i)
+{
+    local Mover m;
+
+    m = Kept.MoverAt(i);
+    return m == None || AtEnd(i, m);
+}
+
+// ---------------------------------------------------------------------------
+// Scales: two platforms, one goes up as the other goes down
+// ---------------------------------------------------------------------------
+
+// On the map the one who stands on the upper platform sends it down. With two
+// players that never ends. So the host looks who stands where: both on one
+// side, it goes down; one on each, it stands level.
+function FindScales()
+{
+    local int i, k;
+    local Mover a, b;
+    local float za, zb;
+
+    for (i = 0; i < NumMovers; i++)
+    {
+        a = Kept.MoverAt(i);
+        if (ElevatorMover(a) == None || a.InitialState != 'TriggerControl' || a.Tag == '' || Last[i] != 2)
+            continue;
+        za = a.KeyPos[2].Z - a.KeyPos[0].Z;
+        for (k = i + 1; k < NumMovers && za != 0; k++)
+        {
+            b = Kept.MoverAt(k);
+            if (ElevatorMover(b) == None || b.Tag != a.Tag || Last[k] != 2)
+                continue;
+            zb = b.KeyPos[2].Z - b.KeyPos[0].Z;
+            if (za * zb >= 0 || NumScales >= ArrayCount(ScaleTag))
+                continue;
+            ScaleTag[NumScales] = a.Tag;
+            ScaleA[NumScales] = i;
+            ScaleB[NumScales] = k;
+            ScaleDown[NumScales] = 2 * byte(za < 0);
+            NumScales++;
+            HoldScale(a.Tag);
+            Mgr.LogMsg("world sync: "$a.Tag$" is a pair of scales");
+            break;
+        }
+    }
+}
+
+// The triggers on the platforms no longer count, but can still be switched
+// off (then the scales are part of a riddle that is solved).
+function HoldScale(name scale)
+{
+    local Trigger t;
+
+    foreach Mgr.AllActors(class'Trigger', t)
+        if (t.TriggerType == TT_PlayerProximity && MovesScale(t, scale))
+            t.TriggerType = TT_EventOnly;
+}
+
+function bool MovesScale(Trigger t, name scale)
+{
+    local ElevatorTrigger e;
+
+    if (t.Event != '')
+        foreach Mgr.AllActors(class'ElevatorTrigger', e, t.Event)
+            if (e.Event == scale)
+                return true;
+    return false;
+}
+
+function ScaleTick(bool here)
+{
+    local int i;
+    local bool bA, bB;
+    local byte want;
+    local Mover a, b;
+    local Trigger t;
+    local ElevatorMover e;
+    local bool bOff;
+
+    if (NumScales == 0 || (here && !Mgr.bIsHost) || Mgr.InCutscene())
+        return;
+    for (i = 0; i < NumScales; i++)
+    {
+        a = Kept.MoverAt(ScaleA[i]);
+        b = Kept.MoverAt(ScaleB[i]);
+        if (a == None || b == None)
+            continue;
+        bA = StandsOn(a, Mgr.Player.Location) || (here && StandsOn(a, Mgr.RLoc));
+        bB = StandsOn(b, Mgr.Player.Location) || (here && StandsOn(b, Mgr.RLoc));
+        if (!bA && !bB)
+            continue;
+        want = 1;
+        if (!bB)
+            want = ScaleDown[i];
+        else if (!bA)
+            want = 2 - ScaleDown[i];
+        if (a.KeyNum == want && b.KeyNum == want)
+            continue;
+        bOff = false;
+        foreach Mgr.AllActors(class'Trigger', t)
+            if (!t.bInitiallyActive && MovesScale(t, ScaleTag[i]))
+                bOff = true;
+        if (bOff)
+            continue;
+        foreach Mgr.AllActors(class'ElevatorMover', e, ScaleTag[i])
+            if (!e.bInterpolating && e.KeyNum != want)
+                e.MoveKeyframe(want, SCALE_TIME);
+    }
+}
+
+function bool StandsOn(Mover m, vector v)
+{
+    local vector d;
+
+    d = v - m.Location;
+    d.Z -= Mgr.Player.CollisionHeight;
+    return Abs(d.Z - 20) < 60 && VSize(d * vect(1,1,0)) < m.CollisionRadius + Mgr.Player.CollisionRadius;
 }
 
 function KeepGoing(int i, Mover m)
@@ -426,6 +695,7 @@ function KeepGoing(int i, Mover m)
     }
     bFollows[i] = 1;
     AdoptAt[i] = -100;
+    bTaken[i] = 1;
     Changed(i, m);
 }
 
@@ -745,6 +1015,7 @@ function Adopt(int i, Mover m, int key, int prev, bool bMoving, float alpha, flo
     FollowKey[i] = key;
     FollowPrev[i] = prev;
     AdoptAt[i] = Mgr.Level.TimeSeconds;
+    bTaken[i] = 1;
     if (bMoving)
     {
         m.OldPos = op;
@@ -1238,6 +1509,10 @@ function TriggerTick()
                 bVisit[i] = 1;   // (after our cutscene)
             continue;
         }
+        // (a door's trigger may reach through that door: whether it counts for
+        // who still stands in front of it, their own game says)
+        if (bIn && bDoorTrig[i] != 0 && !Mgr.Player.FastTrace(t.Location, Mgr.RLoc))
+            continue;
         bTrigIn[i] = byte(bIn);
         bVisit[i] = 0;
         if (!t.bCollideActors)

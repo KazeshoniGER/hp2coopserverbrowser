@@ -1,9 +1,10 @@
 //================================================================================
-// CoopExtMenu - our round buttons on the right of the ESC menu in a co-op
+// CoopExtMenu - our round buttons beside the ESC menu in a co-op
 // session: "Unstuck" and "To <partner>" (CoopExtUnstuck), "Back to the last
 // save" (CoopExtLoadVote), "Quick save" (CoopExtSave), "I play" / "<partner> plays" at the start of
 // a duel or Quidditch match (CoopExtMatch), and for a host
-// whose partner dropped out "Play on alone" (CoopExtRejoin). Their names show
+// whose partner dropped out "Play on alone" (CoopExtRejoin). On the left, for
+// the host: "Finish the nearest task" (CoopExtSolve). Their names show
 // at the bottom like the other buttons'; grey with the seconds left while
 // on cooldown. The buttons are kept by the page (HGame.CoopInGamePage).
 //================================================================================
@@ -25,6 +26,9 @@ class CoopExtMenu extends Object;
 #exec Texture Import File=Textures\CoopIconSave.png GROUP=Icons Name=CoopIconSave COMPRESSION=3 UPSCALE=1 Mips=0 Flags=536870914
 #exec Texture Import File=Textures\CoopIconSaveOff.png GROUP=Icons Name=CoopIconSaveOff COMPRESSION=3 UPSCALE=1 Mips=0 Flags=536870914
 #exec Texture Import File=Textures\CoopIconSaveOver.png GROUP=Icons Name=CoopIconSaveOver COMPRESSION=3 UPSCALE=1 Mips=0 Flags=536870914
+#exec Texture Import File=Textures\CoopIconSolve.png GROUP=Icons Name=CoopIconSolve COMPRESSION=3 UPSCALE=1 Mips=0 Flags=536870914
+#exec Texture Import File=Textures\CoopIconSolveOff.png GROUP=Icons Name=CoopIconSolveOff COMPRESSION=3 UPSCALE=1 Mips=0 Flags=536870914
+#exec Texture Import File=Textures\CoopIconSolveOver.png GROUP=Icons Name=CoopIconSolveOver COMPRESSION=3 UPSCALE=1 Mips=0 Flags=536870914
 
 const BTN_UNSTUCK = 0;
 const BTN_FRIEND = 1;
@@ -33,6 +37,7 @@ const BTN_LOAD = 3;
 const BTN_ME = 4;
 const BTN_PARTNER = 5;
 const BTN_SAVE = 6;
+const BTN_SOLVE = 7;
 
 var CoopManager Mgr;
 var CoopExtUnstuck Unstuck;
@@ -40,7 +45,8 @@ var CoopExtRejoin Rejoin;
 var CoopExtLoadVote LoadVote;
 var CoopExtMatch Match;
 var CoopExtSave Save;
-var Texture IconOn[7], IconOff[7], IconOver[7];
+var CoopExtSolve Solve;
+var Texture IconOn[8], IconOff[8], IconOver[8];
 var string KeyTags[2];         // " (F5)": the keys the player has set for quick save and quick load
 var int KeyTagsAt;             // ... read at (wall clock)
 
@@ -63,6 +69,9 @@ function Init(CoopManager m, CoopExtUnstuck u)
     IconOn[6] = Texture(DynamicLoadObject("HP2CoopExt.Icons.CoopIconSave", class'Texture'));
     IconOff[6] = Texture(DynamicLoadObject("HP2CoopExt.Icons.CoopIconSaveOff", class'Texture'));
     IconOver[6] = Texture(DynamicLoadObject("HP2CoopExt.Icons.CoopIconSaveOver", class'Texture'));
+    IconOn[7] = Texture(DynamicLoadObject("HP2CoopExt.Icons.CoopIconSolve", class'Texture'));
+    IconOff[7] = Texture(DynamicLoadObject("HP2CoopExt.Icons.CoopIconSolveOff", class'Texture'));
+    IconOver[7] = Texture(DynamicLoadObject("HP2CoopExt.Icons.CoopIconSolveOver", class'Texture'));
     // who plays: one figure (me), the partner's figure
     IconOn[4] = IconOn[2];
     IconOff[4] = IconOn[2];
@@ -128,7 +137,7 @@ function float Top(int i)
         return 120.0;
     if (i == BTN_PARTNER)
         return 120.0 + 78.0;
-    if (i == BTN_LOAD || i == BTN_SAVE)
+    if (i == BTN_LOAD || i == BTN_SAVE || i == BTN_SOLVE)
         return 120.0 + 78.0 * 2;
     return 120.0 + 78.0 * i;
 }
@@ -150,6 +159,8 @@ function Place(FEInGamePage P, HGameButton b, int i)
     b.WinLeft = P.SecretsButton.WinLeft + (552.0 - 532.0) * sx;
     if (i == BTN_SAVE)   // left of "Last save"
         b.WinLeft = P.SecretsButton.WinLeft + (474.0 - 532.0) * sx;
+    else if (i == BTN_SOLVE)   // at the left edge, whatever the screen's shape
+        b.WinLeft = P.PotionsButton.WinLeft - 6.0 * sx;
     b.WinTop = P.SecretsButton.WinTop + (Top(i) - 16.0) * sy;
 }
 
@@ -231,6 +242,14 @@ function BeforePaint(FEInGamePage P)
     }
     else if (b != None)
         b.HideWindow();
+    b = Button(P, BTN_SOLVE);
+    if (b != None && !bWait && Solve.MenuShow())
+    {
+        SetButton(P, b, BTN_SOLVE, Solve.Greyed(), Solve.Tip());
+        b.ShowWindow();
+    }
+    else if (b != None)
+        b.HideWindow();
     b = Button(P, BTN_ALONE);
     if (b != None && Rejoin != None && Rejoin.MenuShowAlone())
     {
@@ -293,7 +312,7 @@ function PaintCount(FEInGamePage P, Canvas Canvas, float fScaleFactor)
 function bool Notify(FEInGamePage P, UWindowDialogControl C, int Kind)
 {
     if (C == None || (C != P.CoopButton[BTN_UNSTUCK] && C != P.CoopButton[BTN_FRIEND] && C != P.CoopButton[BTN_ALONE] && C != P.CoopButton[BTN_LOAD]
-        && C != P.CoopButton[BTN_ME] && C != P.CoopButton[BTN_PARTNER] && C != P.CoopButton[BTN_SAVE]))
+        && C != P.CoopButton[BTN_ME] && C != P.CoopButton[BTN_PARTNER] && C != P.CoopButton[BTN_SAVE] && C != P.CoopButton[BTN_SOLVE]))
         return false;
     if (Kind == 1 && (C == P.CoopButton[BTN_ME] || C == P.CoopButton[BTN_PARTNER]))
     {
@@ -309,6 +328,14 @@ function bool Notify(FEInGamePage P, UWindowDialogControl C, int Kind)
         if (LoadVote == None || LoadVote.Greyed() || (Rejoin != None && Rejoin.Waiting()))
             return true;   // grey: nothing happens, the menu stays open
         LoadVote.MenuRequest();
+        FEBook(P.book).CloseBook();
+        return true;
+    }
+    if (Kind == 1 && C == P.CoopButton[BTN_SOLVE])
+    {
+        if (Solve.Greyed())
+            return true;
+        Solve.MenuRequest();
         FEBook(P.book).CloseBook();
         return true;
     }

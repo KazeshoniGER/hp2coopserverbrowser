@@ -815,9 +815,9 @@ func (f *forger) aimMatch() string {
 }
 
 var hostileKinds = []string{"S", "HELLO", "HELLOACK", "PING", "PONG", "SP", "PICK", "LTRIG", "MAP", "MV", "OA", "OB", "OR", "CT", "TM", "TS", "SW", "EN",
-	"ED", "EO", "EB", "ES", "EQ", "EL", "ET", "ER", "EP", "EC", "EH", "PD", "VN", "SG", "CN", "CG", "CB", "GC", "GA", "GB", "GP", "GI", "GN", "GL", "GF", "GX", "GS", "PGL", "PGM", "PGT", "PGC", "WW", "CUTSTART", "CUTGO", "CUTREADY", "CUTWAIT", "CUTDONE", "CUTBUSY", "CUTNO",
-	"CUTWAKE", "SKIP", "SKIPGO", "SKIPALONE", "SPELLS", "PGASK", "PGH", "PGA", "PG", "PGX", "SAVEBOOK", "HQASK", "HQGO", "HQNO", "HQWORLD", "SAFE", "UNSTUCK", "REVIVE", "MSTATE", "MPLAYER", "MSEE",
-	"MOP", "MAIM", "MHT", "MBB", "MDC", "MRF", "MSP", "MQH", "MQA", "MQS", "MQV", "MFH", "MFS", "MRESULT", "BYE", "LOADVOTE", "LOADGO", "LOADFORCE", "LOADSTOP", "GATE", "RJHERE", "RJSAVED",
+	"ED", "EO", "EB", "ES", "EQ", "EL", "ET", "ER", "EP", "EC", "EH", "PD", "VN", "SG", "SH", "CN", "CG", "CB", "GC", "GA", "GB", "GP", "GI", "GN", "GL", "GF", "GX", "GS", "PGL", "PGM", "PGT", "PGC", "WW", "CUTSTART", "CUTGO", "CUTREADY", "CUTWAIT", "CUTDONE", "CUTBUSY", "CUTNO",
+	"CUTWAKE", "SKIP", "SKIPGO", "SKIPALONE", "SPELLS", "PGASK", "PGH", "PGA", "PG", "PGX", "SAVEBOOK", "HQASK", "HQHAVE", "HQGO", "HQNO", "HQWORLD", "SAFE", "UNSTUCK", "REVIVE", "MSTATE", "MPLAYER", "MSEE",
+	"MOP", "MAIM", "MHT", "MBB", "MDC", "MRF", "MSP", "MQH", "MQA", "MQS", "MQV", "MFH", "MFS", "MRESULT", "BYE", "LOADVOTE", "LOADGO", "LOADFORCE", "LOADSTOP", "SOLVE", "GATE", "RJHERE", "RJSAVED",
 	"RJRELOADED", "RJOK", "RJALIVE", "CHK", "CHN", "CHG", "L", "", "NOSUCH"}
 
 var hostileFields = []string{"", "0", "-1", "2147483647", "-2147483648", "99999999999999999999", "1e38", "-1e39", "nan", "inf",

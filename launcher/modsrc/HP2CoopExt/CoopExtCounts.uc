@@ -688,6 +688,46 @@ static function bool SetsOff(Actor a, name ev)
     return false;
 }
 
+// Host, CoopExtSolve: not complete yet (a sequence that starts over never is).
+function bool Unfinished(int c)
+{
+    local CoopCountEar e;
+
+    e = Kept.Ears[c];
+    if (e == None)
+        return false;
+    if (e.Robin != None)
+        return !e.Robin.bLoop && e.Step < StepsOf(e.Robin);
+    return e.Of != None && e.Of.NumToCount > 0 && DoneAt[c] == 0;
+}
+
+// What it sends when it goes on.
+function name NextEvent(int c)
+{
+    if (Kept.Ears[c].Robin != None)
+        return Kept.Ears[c].Robin.OutEvents[Kept.Ears[c].Step];
+    return Kept.Ears[c].Of.Event;
+}
+
+// Host: full, or a step further, though not all has come together.
+function Finish(int c)
+{
+    local CoopCountEar e;
+
+    e = Kept.Ears[c];
+    if (e.Robin != None)
+    {
+        e.Advance(Mgr.Player);
+        if (World.PartnerHere())
+            TellStep(c);
+        return;
+    }
+    e.Of.NumToCount = 1;
+    e.Of.Trigger(Mgr.Player, Mgr.Player);
+    if (World.PartnerHere())
+        Mgr.SendPeer("CT|"$CName[c]$"||0|1");
+}
+
 // CT from the partner. True if it was one of ours.
 function bool PeerMessage(out string parts[24], int n)
 {

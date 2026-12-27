@@ -227,6 +227,9 @@ function Tick(float dt)
     if (Mgr.Player.GetHealthCount() != health)
         Mgr.Player.SetHealth(health);
     Mgr.LogMsg("saved (shared save)");
-    if (!bStart)
+    // (for both only once the guest's is made, too)
+    if (Mgr.bIsHost && Mgr.bConnected)
+        Session.bTellSaved = !bStart;
+    else if (!bStart)
         Mgr.ShowMsg(MsgQuickSaved);
 }

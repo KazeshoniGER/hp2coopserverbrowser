@@ -1,5 +1,5 @@
 diff --git a/a/CoopHarry.uc b/b/CoopHarry.uc
-index 497d859..750f203 100644
+index 497d859..beb8556 100644
 --- a/a/CoopHarry.uc
 +++ b/b/CoopHarry.uc
 @@ -9,7 +9,60 @@
@@ -63,7 +63,7 @@ index 497d859..750f203 100644
  
  function CoopManager GetCoop()
  {
-@@ -31,6 +84,182 @@ function CoopManager GetCoop()
+@@ -31,6 +84,202 @@ function CoopManager GetCoop()
      return coop;
  }
  
@@ -132,10 +132,28 @@ index 497d859..750f203 100644
 +    Super.HandleSpellIncantationSound(SpellType);
 +}
 +
++// The abyss hides the figure for good (the game would load a save then).
++function CoopShowAgain()
++{
++    bHidden = false;
++    bInstantDeath = false;
++    bClubDeath = false;
++    bSlowDeath = false;
++}
++
++// Goyle's look ends: the character's own again, not Harry's.
++function SetNewMesh()
++{
++    Super.SetNewMesh();
++    if (!bIsGoyle && coop != None)
++        coop.ApplyLocalCharacter();
++}
++
 +function CoopRevive(float frac)
 +{
 +    SetHealth(Max(1, int(float(managerStatus.GetHealthPotentialCount()) * frac)));
 +    bHarryKilled = false;   // set by the damage that knocked us out
++    CoopShowAgain();
 +    GotoState('stateCoopGettingUp');
 +}
 +
@@ -172,6 +190,7 @@ index 497d859..750f203 100644
 +{
 +    SetHealth(Max(1, int(float(managerStatus.GetHealthPotentialCount()) * frac)));
 +    bHarryKilled = false;
++    CoopShowAgain();
 +    if (IsInState('stateCoopDowned'))
 +        GotoState('PlayerWalking');
 +}
@@ -234,6 +253,7 @@ index 497d859..750f203 100644
 +    {
 +        Velocity = vect(0,0,0);
 +        Acceleration = vect(0,0,0);
++        CoopShowAgain();
 +        PlayAnim('faint', 1.0, 0.2);
 +    }
 +
@@ -246,7 +266,7 @@ index 497d859..750f203 100644
  event TravelPostAccept()
  {
      Super.TravelPostAccept();
-@@ -40,9 +269,144 @@ event TravelPostAccept()
+@@ -40,9 +289,144 @@ event TravelPostAccept()
  
  event PreClientTravel()
  {
@@ -385,7 +405,7 @@ index 497d859..750f203 100644
 +    if (Level.Pauser == "HP2Coop")
 +        return;
 +    coop = GetCoop();
-+    if (coop != None && coop.GetExt() != None && coop.GetExt().BlockSpells())
++    if (coop != None && coop.GetExt() != None && (coop.GetExt().BlockSpells() || coop.GetExt().MouseTaken()))
 +        return;
 +    Super.AltFire(f);
  }
@@ -1263,7 +1283,7 @@ index 838be1d..3f837ec 100644
 +    bAlwaysTick=True
 +}
 diff --git a/a/CoopManager.uc b/b/CoopManager.uc
-index fde2c92..b03625b 100644
+index fde2c92..951bcbc 100644
 --- a/a/CoopManager.uc
 +++ b/b/CoopManager.uc
 @@ -5,14 +5,14 @@
@@ -2247,8 +2267,7 @@ index fde2c92..b03625b 100644
 +// A map name from the peer is passed to LoadLevel, which takes a URL: only
 +// plain names (letters, digits, _ and -) are accepted, no options/addresses.
 +static function bool SafeMapName(string s)
- {
--    if (peerMap == "")
++{
 +    local int i, c;
 +
 +    if (s == "" || Len(s) > 64)
@@ -2267,7 +2286,8 @@ index fde2c92..b03625b 100644
 +// HP2 Coop Launcher: also sent by HP2CoopExt while our game is paused
 +// waiting for the partner's first join.
 +function SendHello()
-+{
+ {
+-    if (peerMap == "")
 +    if (Link == None || bIsHost || bHelloDone)
          return;
 -    if (Caps(peerMap) == Caps(CurrentMapFile()))
@@ -2354,29 +2374,29 @@ index fde2c92..b03625b 100644
 +function FollowPeerMap(string peerMap, optional bool bAsked, optional bool bAnew, optional int storyState)
 +{
 +    if (!SafeMapName(peerMap))
-+        return;
+         return;
+-    // Anti ping-pong: right after our own travel the host keeps his map.
+-    if (bIsHost && Level.TimeSeconds < JustTraveledUntil)
 +    if (Caps(peerMap) == MapName() && (bIsHost || !bAnew))
-+    {
+     {
+-        DebugLog("ignoring MAP "$peerMap$" (just traveled, host priority)");
 +        // (to start it again may be due already)
 +        if (!(PendingFollowMap ~= peerMap))
 +            PendingFollowMap = "";
-+        return;
-+    }
+         return;
+     }
 +    if (bIsHost)
 +    {
 +        if (MayPeerSay())
 +            SendPeer("MAP|"$MapName());
-         return;
--    // Anti ping-pong: right after our own travel the host keeps his map.
--    if (bIsHost && Level.TimeSeconds < JustTraveledUntil)
++        return;
 +    }
 +    if (!KnownMap(peerMap))
-     {
--        DebugLog("ignoring MAP "$peerMap$" (just traveled, host priority)");
++    {
 +        if (MayPeerSay())
 +            LogMsg("ignoring map "$peerMap$" from "$RemoteName$" (not one of ours)");
-         return;
-     }
++        return;
++    }
 +    bFollowAsked = bAsked || (bFollowAsked && PendingFollowMap ~= peerMap);
 +    if (storyState > 0 || !(PendingFollowMap ~= peerMap))
 +        FollowState = storyState;
@@ -2467,7 +2487,7 @@ index fde2c92..b03625b 100644
  }
  
  // ---------------------------------------------------------------------------
-@@ -460,37 +1224,82 @@ function Actor FindActorByName(string aname)
+@@ -460,37 +1224,90 @@ function Actor FindActorByName(string aname)
  function BroadcastSpell(baseSpell s)
  {
      local string tname;
@@ -2481,8 +2501,14 @@ index fde2c92..b03625b 100644
 +            return;
      tname = "";
      if (s.TargetActor != None)
-         tname = string(s.TargetActor.Name);
+-        tname = string(s.TargetActor.Name);
 -    Link.SendTo(PROTO$"|SP|"$string(s.Class)
++    {
++        if (GetExt() != None)
++            tname = Ext.FoeName(s.TargetActor);
++        if (tname == "")
++            tname = string(s.TargetActor.Name);
++    }
 +    // the sword's own charge: it makes the size and the damage of its fire
 +    charge = s.SpellCharge;
 +    if (spellSwordFire(s) != None && baseWand(Player.Weapon) != None)
@@ -2536,7 +2562,9 @@ index fde2c92..b03625b 100644
 -        DebugLog("ApplyRemoteSpell: cannot load "$clsPath);
 +    // not while we play a duel alone (the partner only watches)
 +    if (GetExt() != None && !GetExt().AllowPeerSpell())
-+        return;
+         return;
+-    }
+-    t = FindActorByName(targetName);
 +    // the spells of a duel only in the one we watch (they need its wand)
 +    if (k >= 7 && k <= 9 && (GetExt() == None || GetExt().RemoteSpellWand() == None))
 +        return;
@@ -2551,15 +2579,17 @@ index fde2c92..b03625b 100644
 +    SpellTokens -= 1;
 +    // only from near the partner's figure
 +    if (VSize(loc - RLoc) > SPELL_REACH)
-         return;
--    }
-     t = FindActorByName(targetName);
++        return;
++    if (GetExt() != None)
++        t = Ext.FoeNamed(targetName);
++    if (t == None)
++        t = FindActorByName(targetName);
 +    if (t == Player)   // never aimed at our own figure
 +        t = None;
      own = Player;
      if (Puppet != None && !Puppet.bHidden)
          own = Puppet;
-@@ -499,48 +1308,91 @@ function ApplyRemoteSpell(string clsPath, vector loc, rotator rrot, float charge
+@@ -499,48 +1316,91 @@ function ApplyRemoteSpell(string clsPath, vector loc, rotator rrot, float charge
      if (s != None)
      {
          s.Instigator = Pawn(own);
@@ -2665,7 +2695,7 @@ index fde2c92..b03625b 100644
                  continue;
              d = VSize(p.Location - loc);
              if (d < bestd)
-@@ -551,20 +1403,106 @@ function ApplyRemotePickup(string aname, string clsPath, vector loc)
+@@ -551,20 +1411,106 @@ function ApplyRemotePickup(string aname, string clsPath, vector loc)
          }
          p = best;
          if (p == None)
@@ -2774,7 +2804,7 @@ index fde2c92..b03625b 100644
  }
  
  function ApplyRemoteLumosTrig(string trigName)
-@@ -574,7 +1512,11 @@ function ApplyRemoteLumosTrig(string trigName)
+@@ -574,7 +1520,11 @@ function ApplyRemoteLumosTrig(string trigName)
      t = LumosTrigger(FindActorByName(trigName));
      if (t == None || t.bFirstEventSent)
          return;
@@ -2786,7 +2816,7 @@ index fde2c92..b03625b 100644
      bApplyingRemote = true;
      t.bFirstEventSent = true;
      t.TriggerEvent(t.Event, t, None);
-@@ -587,7 +1529,7 @@ function ApplyRemoteLumosTrig(string trigName)
+@@ -587,7 +1537,7 @@ function ApplyRemoteLumosTrig(string trigName)
  
  function UpdatePuppet()
  {
@@ -2795,7 +2825,7 @@ index fde2c92..b03625b 100644
      {
          HidePuppet();
          return;
-@@ -600,6 +1542,7 @@ function UpdatePuppet()
+@@ -600,6 +1550,7 @@ function UpdatePuppet()
              LogMsg("failed to spawn puppet!");
              return;
          }
@@ -2803,7 +2833,7 @@ index fde2c92..b03625b 100644
          if (Player != None)
          {
              Puppet.SetOwner(Player);
-@@ -607,11 +1550,297 @@ function UpdatePuppet()
+@@ -607,11 +1558,297 @@ function UpdatePuppet()
          }
          else
              Puppet.PlaceFirstTime(RLoc, RRot, RLoc, RRot);
@@ -3101,7 +3131,7 @@ index fde2c92..b03625b 100644
  }
  
  function HidePuppet()
-@@ -626,17 +1855,67 @@ function HidePuppet()
+@@ -626,17 +1863,70 @@ function HidePuppet()
  
  event Tick(float dt)
  {
@@ -3117,6 +3147,9 @@ index fde2c92..b03625b 100644
 +        return;
 +    }
 +    WandSizeTick();
++    // a trigger may dress our figure as Harry at any time
++    if (Ext != None && Player != None && !Player.bIsGoyle && !Player.IsA('FlyingCarHarry') && Ext.BareLook(Player))
++        LogMsg("look: Harry's skins taken off "$MyChar());
 +    // (a new model costs an actor: not while paused, not again at once)
 +    if (Puppet != None && Puppet.CharId != RemoteChar && Level.TimeSeconds >= CharAt)
 +    {
@@ -3172,7 +3205,7 @@ index fde2c92..b03625b 100644
          }
      }
  
-@@ -645,7 +1924,8 @@ event Tick(float dt)
+@@ -645,7 +1935,8 @@ event Tick(float dt)
          SendAccum += dt;
          if (SendAccum >= SEND_RATE)
          {
@@ -3182,7 +3215,7 @@ index fde2c92..b03625b 100644
              SendState();
          }
  
-@@ -655,16 +1935,16 @@ event Tick(float dt)
+@@ -655,16 +1946,16 @@ event Tick(float dt)
              PingAccum = 0.0;
              PingSeq++;
              PingSentAt = Level.TimeSeconds;
@@ -3203,7 +3236,7 @@ index fde2c92..b03625b 100644
          DebugLog("announced map "$LastAnnouncedMap);
      }
  
-@@ -683,7 +1963,7 @@ event Tick(float dt)
+@@ -683,7 +1974,7 @@ event Tick(float dt)
                  EstLossPct = 100;
          }
          StatsAccum = 0.0;
@@ -3212,7 +3245,7 @@ index fde2c92..b03625b 100644
      }
  
      if (bConnected)
-@@ -691,10 +1971,7 @@ event Tick(float dt)
+@@ -691,10 +1982,7 @@ event Tick(float dt)
          if (Level.TimeSeconds - LastRecvTime > DROP_TIMEOUT)
          {
              LogMsg("connection to "$RemoteName$" timed out");
@@ -3224,7 +3257,7 @@ index fde2c92..b03625b 100644
          }
          else if (Level.TimeSeconds - LastRecvTime > HIDE_TIMEOUT)
          {
-@@ -725,7 +2002,7 @@ function SendState()
+@@ -725,7 +2013,7 @@ function SendState()
              chanLoop = 1;
      }
  
@@ -3233,7 +3266,7 @@ index fde2c92..b03625b 100644
          $"|"$Player.Location.X
          $"|"$Player.Location.Y
          $"|"$Player.Location.Z
-@@ -739,9 +2016,13 @@ function SendState()
+@@ -739,9 +2027,13 @@ function SendState()
          $"|"$Player.Health
          $"|"$chanAnim
          $"|"$chanRate
@@ -3249,7 +3282,7 @@ index fde2c92..b03625b 100644
      SentCount++;
  }
  
-@@ -757,15 +2038,20 @@ function OnPreTravel()
+@@ -757,15 +2049,20 @@ function OnPreTravel()
  
  event Destroyed()
  {

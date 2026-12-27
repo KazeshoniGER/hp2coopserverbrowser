@@ -55,6 +55,11 @@ var SpongifyPad Pads[64];
 var Characters Sellers[16];
 var SleepingGoyle Goyle;
 
+// CoopExtShop
+var Characters ShopSeller[32]; // who sells something here
+var CoopVendor ShopMine;       // our own sale
+var Characters ShopTheirs;     // the seller the partner buys from
+
 // CoopExtMatch
 var Duellist DuelOp;     // the opponent, kept from the start
 var ParticleFX HChargeFX;      // the glow on the partner's wand
@@ -113,7 +118,7 @@ function SetMover(int i, Mover m)
 function NoteSpell(int i, HChar c)
 {
     FoeSpell[i] = c.eVulnerableToSpell;
-    if (firecrab(c) != None || FoeSpell[i] == SPELL_None)
+    if (firecrab(c) != None || orangesnail(c) != None || FoeSpell[i] == SPELL_None)
         FoeSpell[i] = c.default.eVulnerableToSpell;
     if (SpikyPlant(c) != None || Tentacula(c) != None)
         FoeSpell[i] = SPELL_None;
@@ -138,7 +143,7 @@ function SetSpell(int i, bool bSafe, bool bBack)
 {
     if (bSafe)
         Foes[i].eVulnerableToSpell = SPELL_None;
-    else if (bBack && firecrab(Foes[i]) != None)
+    else if (bBack && (firecrab(Foes[i]) != None || orangesnail(Foes[i]) != None))
         Foes[i].eVulnerableToSpell = SPELL_Flipendo;
     else
         Foes[i].eVulnerableToSpell = FoeSpell[i];

@@ -149,10 +149,28 @@ function HandleSpellIncantationSound(ESpellType SpellType)
     Super.HandleSpellIncantationSound(SpellType);
 }
 
+// The abyss hides the figure for good (the game would load a save then).
+function CoopShowAgain()
+{
+    bHidden = false;
+    bInstantDeath = false;
+    bClubDeath = false;
+    bSlowDeath = false;
+}
+
+// Goyle's look ends: the character's own again, not Harry's.
+function SetNewMesh()
+{
+    Super.SetNewMesh();
+    if (!bIsGoyle && coop != None)
+        coop.ApplyLocalCharacter();
+}
+
 function CoopRevive(float frac)
 {
     SetHealth(Max(1, int(float(managerStatus.GetHealthPotentialCount()) * frac)));
     bHarryKilled = false;   // set by the damage that knocked us out
+    CoopShowAgain();
     GotoState('stateCoopGettingUp');
 }
 
@@ -189,6 +207,7 @@ function CoopWakeForCutscene(float frac)
 {
     SetHealth(Max(1, int(float(managerStatus.GetHealthPotentialCount()) * frac)));
     bHarryKilled = false;
+    CoopShowAgain();
     if (IsInState('stateCoopDowned'))
         GotoState('PlayerWalking');
 }
@@ -251,6 +270,7 @@ state stateCoopDowned
     {
         Velocity = vect(0,0,0);
         Acceleration = vect(0,0,0);
+        CoopShowAgain();
         PlayAnim('faint', 1.0, 0.2);
     }
 
@@ -404,7 +424,7 @@ exec function AltFire(optional float f)
     if (Level.Pauser == "HP2Coop")
         return;
     coop = GetCoop();
-    if (coop != None && coop.GetExt() != None && coop.GetExt().BlockSpells())
+    if (coop != None && coop.GetExt() != None && (coop.GetExt().BlockSpells() || coop.GetExt().MouseTaken()))
         return;
     Super.AltFire(f);
 }

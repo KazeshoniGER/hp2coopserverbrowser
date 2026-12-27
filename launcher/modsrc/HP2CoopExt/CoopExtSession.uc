@@ -72,6 +72,9 @@ const CALM_FOR_SAVE = 1200.0; // no enemy this near when the saves are made equa
 const CALM_FOR_QUICK = 600.0; // ... a save one of us asked for: and in sight
 const KEEP_EVERY = 2.0;       // guest: the host's numbers go to the disk at most this often
 const SAVE_JUST_DONE = 5;     // two requests for the same save (both games run the script)
+const SAVE_WAIT = 5;          // a load waits so long for the guest's copy of the save ...
+const SAVE_FRESH = 30;        // ... that was made less than this ago
+const UNPAUSE_WAIT = 3;       // guest: a load waits so long for the end of a pause
 const SAME_SAVE = 30;         // both games save by themselves (cutscene, level start): one save
 const HEAL_AFTER = 30;        // the saves differ this long: a new one for both
 const HEAL_SOON = 3;          // ... we just came into the host's world
@@ -118,6 +121,10 @@ var string DueMap[5];
 var int AdvancedAt;           // host: we load or leave this map already
 var int SavedAt;              // host: our last save, 0: none on this map
 var bool bAutoSave;           // host: that one was made by the game itself, in both games
+var int GuestSave;            // host: the save the guest has said it holds
+var bool bTellSaved;          // host: "saved for both" is still to be said
+var int LoadAt;               // host: our load waits for the guest's save since
+var bool bToldHere;           // guest: the launcher knows that our game is through the load
 var int PendingNo;            // guest: number of the save to be made
 var bool bPendingAuto;
 var int LastNo;               // guest: the last number that came into our slot
@@ -171,6 +178,9 @@ function LevelReset()
         DueAt[i] = 0;
     }
     AdvancedAt = 0;
+    bToldHere = false;
+    LoadAt = 0;
+    bTellSaved = false;
     bExitOwed = false;
     OwedAt = 0;
     // (SavedAt, bAutoSave, AutoNoAt and AutoOpenAt stay: we are new in every
@@ -222,6 +232,24 @@ function LinkReset()
     if (Mgr.bIsHost)
         for (i = 0; i < KINDS; i++)
             DueAt[i] = 0;
+    else if (OwnSave > 0 && !bUnsure)
+        Mgr.SendPeer("HQHAVE|"$OwnSave);
+}
+
+// Guest: a load is due. Until then our game must not stand still: the engine
+// may crash if it loads while paused.
+function bool LoadWaits()
+{
+    return !Mgr.bIsHost && DueAt[K_LOAD] != 0;
+}
+
+// Host: does the guest have our last save by now? (Not one of long ago: it
+// comes no more.)
+function bool BothSaved()
+{
+    if (Mgr.Player.bQueuedToSaveGame)
+        return Mgr.WallPassed(LoadAt, SAVE_WAIT);
+    return !Mgr.bConnected || GuestSave == SaveNo || SavedAt == 0 || Mgr.WallPassed(SavedAt, SAVE_FRESH) || Mgr.WallPassed(LoadAt, SAVE_WAIT);
 }
 
 function Keep()
@@ -260,7 +288,15 @@ function Keep()
 function bool CatchLoad()
 {
     if (Mgr.bIsHost)
+    {
+        // (HostTick does it once the guest's save is there)
+        if (LoadAt == 0)
+            LoadAt = Max(1, Mgr.WallSeconds());
+        if (!BothSaved())
+            return true;
+        LoadAt = 0;
         Advance(K_LOAD, Mgr.MapName());
+    }
     if (Mgr.bIsHost || !Mgr.bConnected)
     {
         if (bHasSave || !Mgr.bSessionActive)
@@ -297,6 +333,14 @@ function bool CatchTravel(string map)
     }
     if (!Mgr.bConnected)
         return false;
+    // the host went there already: after it, no need to ask
+    if (Mgr.PendingFollowMap ~= map)
+    {
+        Mgr.bFollowAsked = true;
+        if (bUnkept)
+            Keep();
+        return true;
+    }
     // (a cutscene plays once: its exit has to work in the end)
     // (some let Harry go before they fire it)
     bExitOwed = bExitOwed || Mgr.InCutscene() || Cut.ExitCutPlays();
@@ -390,6 +434,8 @@ function GuestSaved(bool bNumbered)
 
 function SetOwnSave(int no, optional bool bMaybeOlder)
 {
+    if (no > 0 && !bMaybeOlder && !Mgr.bIsHost)
+        Mgr.SendPeer("HQHAVE|"$no);
     if (no > 0)
     {
         LastNo = no;
@@ -673,6 +719,11 @@ function Tick(float dt)
         HostTick(dt);
     else
     {
+        if (!bToldHere)
+        {
+            bToldHere = true;
+            Mgr.SendLauncher("LOADED");
+        }
         WishTick();
         if (OwedAt != 0 && Mgr.bConnected && Mgr.WallPassed(OwedAt, OWED_EVERY))
         {
@@ -682,7 +733,7 @@ function Tick(float dt)
         if (bUnkept && Mgr.Level.TimeSeconds - KeptAt > KEEP_EVERY)
             Keep();
         // a load the host told us about, once it is not too soon
-        if (LoadDue())
+        if (LoadDue() && ((!Mgr.JustPaused() && !Mgr.Player.bQueuedToSaveGame) || Mgr.WallPassed(DueAt[K_LOAD], UNPAUSE_WAIT)))
         {
             CountLoad(false);
             if (FollowsInSpan > FOLLOWS_MOST)
@@ -704,6 +755,16 @@ function Tick(float dt)
 function HostTick(float dt)
 {
     WatchPeer();
+    if (LoadAt != 0 && BothSaved())
+    {
+        Mgr.Player.ConsoleCommand("LoadGame 0");
+        return;
+    }
+    if (bTellSaved && (GuestSave == SaveNo || !Mgr.bConnected))
+    {
+        bTellSaved = false;
+        Mgr.ShowMsg(Save.MsgQuickSaved);
+    }
     // (the searches in both cost time: not every frame)
     LookIn -= dt;
     if (LookIn <= 0 && (DueAt[K_LOAD] != 0 || DueAt[K_TRAVEL] != 0))
@@ -779,7 +840,7 @@ function bool DoLoad()
             Refuse(K_LOAD);
         return false;
     }
-    if (!LoadDue())
+    if (!LoadDue() || LoadAt != 0)
         return false;
     CountLoad(why == 1);
     Match.MapLeft();
@@ -897,7 +958,11 @@ function LoadNow()
         Mgr.Player.bCoopDeath = true;
         Mgr.Player.bHarryKilled = true;
     }
+    bWorldLoad = true;
+    Keep();
     Mgr.LogMsg("session: loading the last save with the host (world "$WorldNo$")");
+    // (should our game not survive it, the launcher brings us back)
+    Mgr.SendLauncher("LOADING");
     Mgr.bReleased = true;
     Mgr.Player.ConsoleCommand("LoadGame 0");
     Mgr.bReleased = false;
@@ -962,6 +1027,8 @@ function bool PeerMessage(out string parts[24], int n)
     {
         if (parts[2] == "HQASK" && n >= 5)
             Asked(int(parts[3]), parts[4]);
+        else if (parts[2] == "HQHAVE" && n >= 4 && parts[3] == string(SaveNo))
+            GuestSave = SaveNo;
         return true;
     }
     if (parts[2] == "HQGO" && n >= 6)
@@ -1193,7 +1260,10 @@ function Go(int kind, int no, string map, int more, int gs)
         DueMap[K_LOAD] = map;
         // we come from that save this moment
         if (!Mgr.bRejoinPlace)
+        {
             DueAt[K_LOAD] = Max(1, Mgr.WallSeconds());
+            EndPause();
+        }
     }
     else if (kind == K_TRAVEL)
     {
@@ -1208,7 +1278,13 @@ function Go(int kind, int no, string map, int more, int gs)
                 gs = 0;
         }
         if (Mgr.KnownMap(map))
+        {
             Adopt(no);
+            bWorldLoad = false;
+        }
+        // (we go there by our own wish without asking MayFollow)
+        if (WishAt[K_TRAVEL] != 0 && WishMap[K_TRAVEL] ~= map && bUnkept)
+            Keep();
         Mgr.FollowPeerMap(map, WishAt[K_TRAVEL] != 0 && WishMap[K_TRAVEL] ~= map, bNew, gs);
         WishAt[K_TRAVEL] = 0;
     }
@@ -1281,6 +1357,7 @@ function World(int no, bool bLoad, int diff, int gameDiff, int save, string map,
         DueSave = save;
         DueMap[K_LOAD] = Mgr.RemoteMap;
         DueAt[K_LOAD] = Max(1, Mgr.WallSeconds());
+        EndPause();
     }
     else if (WorldNo != 0 && !bLoad && Caps(map) == Mgr.MapName())
     {

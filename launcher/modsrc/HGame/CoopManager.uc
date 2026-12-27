@@ -1234,7 +1234,12 @@ function BroadcastSpell(baseSpell s)
             return;
     tname = "";
     if (s.TargetActor != None)
-        tname = string(s.TargetActor.Name);
+    {
+        if (GetExt() != None)
+            tname = Ext.FoeName(s.TargetActor);
+        if (tname == "")
+            tname = string(s.TargetActor.Name);
+    }
     // the sword's own charge: it makes the size and the damage of its fire
     charge = s.SpellCharge;
     if (spellSwordFire(s) != None && baseWand(Player.Weapon) != None)
@@ -1297,7 +1302,10 @@ function ApplyRemoteSpell(int k, vector loc, rotator rrot, float charge, string 
     // only from near the partner's figure
     if (VSize(loc - RLoc) > SPELL_REACH)
         return;
-    t = FindActorByName(targetName);
+    if (GetExt() != None)
+        t = Ext.FoeNamed(targetName);
+    if (t == None)
+        t = FindActorByName(targetName);
     if (t == Player)   // never aimed at our own figure
         t = None;
     own = Player;
@@ -1867,6 +1875,9 @@ event Tick(float dt)
         return;
     }
     WandSizeTick();
+    // a trigger may dress our figure as Harry at any time
+    if (Ext != None && Player != None && !Player.bIsGoyle && !Player.IsA('FlyingCarHarry') && Ext.BareLook(Player))
+        LogMsg("look: Harry's skins taken off "$MyChar());
     // (a new model costs an actor: not while paused, not again at once)
     if (Puppet != None && Puppet.CharId != RemoteChar && Level.TimeSeconds >= CharAt)
     {

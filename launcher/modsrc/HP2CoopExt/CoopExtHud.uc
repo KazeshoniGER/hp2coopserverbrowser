@@ -90,6 +90,17 @@ function UseNativeFont(baseConsole con)
     log("[HP2Coop] using font "$NativeFont);
 }
 
+// The names beside the buttons of a sale.
+function Font VoteFont(Canvas Canvas, HPHud h)
+{
+    local Font f;
+
+    Hud = h;
+    f = CoopFont(Canvas);
+    Hud = None;
+    return f;
+}
+
 function DrawCoopName(Canvas Canvas, string nm, float x, float yMid, Font f)
 {
     local float xl, yl;

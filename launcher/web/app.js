@@ -127,6 +127,7 @@ function render() {
   renderError();
   renderModBuild();
   renderUpdateBar();
+  renderSaves();
   $("createdBy").textContent = t("footer.createdBy", { name: "Kazeshoni" });
   $("footerVersion").textContent = t("options.version", { version: state.version || "?" });
   $("status").textContent = tMsg(state.status);
@@ -596,6 +597,27 @@ function ask(title, text, no, yes, then) {
   dlg.showModal();
 }
 
+// Our shared saves, each with a button to delete it.
+let savesKey = "";
+function renderSaves() {
+  const saves = state.saves || [];
+  $("roomSavesBtn").hidden = $("optionsSaves").hidden = !saves.length;
+  if (!$("savesDialog").open) { savesKey = ""; return; }
+  const key = JSON.stringify([saves, state.gameRunning, currentLang]);
+  if (key === savesKey) return;
+  savesKey = key;
+  $("savesList").replaceChildren(...saves.map((o) => {
+    const name = startLabel(o.id) + (o.partner ? " · " + o.partner : "");
+    const li = el("li"), del = el("button", t("saves.delete"), "danger small");
+    del.disabled = state.gameRunning;
+    del.addEventListener("click", () => ask(t("saves.ask"), name + ". " + t("saves.askText"),
+      t("btn.cancel"), t("saves.delete"), () => { localError = null; return api("deleteSave", { save: o.id }); }));
+    li.append(el("span", name), del);
+    return li;
+  }));
+  if (!saves.length) $("savesList").append(el("li", t("saves.none"), "hint"));
+}
+
 // The newest versions of CHANGELOG.md, which is built into the launcher.
 const NEWS_VERSIONS = 10;
 
@@ -655,6 +677,8 @@ const actions = {
   closePassword: () => $("pwDialog").close("cancel"),
   showNews,
   closeNews: () => $("newsDialog").close(),
+  showSaves: () => { if (!$("savesDialog").open) $("savesDialog").showModal(); renderSaves(); },
+  closeSaves: () => $("savesDialog").close(),
   openLogs: () => api("openLogs"),
   clearError: () => { localError = null; return api("clearError"); },
   retryModBuild: () => api("retryModBuild"),
