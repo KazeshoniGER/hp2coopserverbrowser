@@ -45,6 +45,44 @@ func RetargetBroom(quidPSK, quidPSA, charPSK, outDir, name string) (mats int, er
 	return mats, nil
 }
 
+// withoutDummyRoot: a model whose figure (bip01) hangs under a "lock dummy"
+// (Nearly Headless Nick) starts with bip01 instead, in the same place.
+func withoutDummyRoot(data []byte, path string) ([]byte, error) {
+	s, err := parseSkeleton(data, path)
+	if err != nil {
+		return nil, err
+	}
+	if len(s.names) < 2 || !strings.EqualFold(s.names[0], "lock dummy") || !strings.EqualFold(s.names[1], "bip01") {
+		return data, nil
+	}
+	ref, rw := s.ch["REFSKELT"], s.ch["RAWWEIGHTS"]
+	if rw.size != 12 {
+		return nil, fmt.Errorf("%s: unexpected model layout", filepath.Base(path))
+	}
+	up := func(b []byte, o int) { // one bone less before this one
+		if i := int32(binary.LittleEndian.Uint32(b[o:])); i > 0 {
+			binary.LittleEndian.PutUint32(b[o:], uint32(i-1))
+		}
+	}
+	out := append([]byte(nil), data[:ref.off]...)
+	binary.LittleEndian.PutUint32(out[ref.off-4:], uint32(ref.count-1))
+	bones := append([]byte(nil), data[ref.off+ref.size:ref.off+ref.size*ref.count]...)
+	q, p := s.rot[1], s.pos[1]
+	for k, v := range []float64{q[0], q[1], q[2], q[3], p[0], p[1], p[2]} {
+		putF32(bones, 76+4*k, v)
+	}
+	for i := 0; i < ref.count-1; i++ {
+		up(bones, i*ref.size+72)
+	}
+	out = append(out, bones...)
+	out = append(out, data[ref.off+ref.size*ref.count:]...)
+	w := readChunks(out)["RAWWEIGHTS"]
+	for i := 0; i < w.count; i++ {
+		up(out, w.off+i*w.size+8)
+	}
+	return out, nil
+}
+
 func retargetBroomData(quidPSK, quidPSA, charPSK string) (psk, psa []byte, mats int, err error) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -63,7 +101,11 @@ func retargetBroomData(quidPSK, quidPSA, charPSK string) (psk, psa []byte, mats 
 	if err != nil {
 		return nil, nil, 0, err
 	}
-	char, err := parseSkeleton(uniqueBoneNames(raw), charPSK)
+	raw, err = withoutDummyRoot(uniqueBoneNames(raw), charPSK)
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	char, err := parseSkeleton(raw, charPSK)
 	if err != nil {
 		return nil, nil, 0, err
 	}
@@ -279,15 +321,15 @@ func retargetBroomData(quidPSK, quidPSA, charPSK string) (psk, psa []byte, mats 
 }
 
 // retargetBroomUC: the import lines of a character's broom model. Its
-// textures are the ones retargetUC imported, the broom has its own.
-func retargetBroomUC(name string, tex []int, mats int) string {
+// textures <skin>Tex<n> are already imported, the broom has its own.
+func retargetBroomUC(name, skin string, tex []int, mats int) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "#exec MESH MODELIMPORT MESH=%sQuidMesh MODELFILE=Models\\%sQuid.psk LODSTYLE=10\n", name, name)
 	fmt.Fprintf(&b, "#exec ANIM IMPORT ANIM=%sQuidAnims ANIMFILE=Models\\%sQuidAnims.psa COMPRESS=1 MAXKEYS=999999 IMPORTSEQS=1\n", name, name)
 	fmt.Fprintf(&b, "#exec ANIM DIGEST ANIM=%sQuidAnims VERBOSE\n", name)
 	fmt.Fprintf(&b, "#exec MESH DEFAULTANIM MESH=%sQuidMesh ANIM=%sQuidAnims\n", name, name)
 	for _, i := range tex {
-		fmt.Fprintf(&b, "#exec MESHMAP SETTEXTURE MESHMAP=%sQuidMesh NUM=%d TEXTURE=%sTex%d\n", name, i, name, i)
+		fmt.Fprintf(&b, "#exec MESHMAP SETTEXTURE MESHMAP=%sQuidMesh NUM=%d TEXTURE=%sTex%d\n", name, i, skin, i)
 	}
 	fmt.Fprintf(&b, "#exec MESHMAP SETTEXTURE MESHMAP=%sQuidMesh NUM=%d TEXTURE=CoopBroomTex\n", name, mats)
 	return b.String()

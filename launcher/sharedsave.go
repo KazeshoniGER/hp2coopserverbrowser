@@ -437,7 +437,7 @@ func (a *App) keepSharedSave(r *room, mapName string) {
 func sharedStarts() []StartOption {
 	var opts []StartOption
 	for _, c := range sharedSaves() {
-		opts = append(opts, StartOption{ID: saveStartID(c), Partner: cleanName(c.PartnerName, 20)})
+		opts = append(opts, StartOption{ID: saveStartID(c), Partner: cleanName(c.PartnerName, 20), PartnerID: c.PartnerPK})
 	}
 	return opts
 }

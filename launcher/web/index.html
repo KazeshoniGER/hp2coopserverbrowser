@@ -208,6 +208,7 @@
       <ul id="players" class="players"></ul>
       <div class="start-kind" id="roomKind">
         <label><input type="radio" name="roomKind" value="campaign" checked> <span data-i18n="start.kind.campaign"></span></label>
+        <label><input type="radio" name="roomKind" value="load"> <span data-i18n="start.kind.load"></span></label>
         <label><input type="radio" name="roomKind" value="custom"> <span data-i18n="start.kind.custom"></span></label>
       </div>
       <div class="row startpoint">
@@ -266,6 +267,9 @@
 <dialog id="savesDialog" class="news">
   <h3 data-i18n="saves.title"></h3>
   <p class="hint" data-i18n="saves.hint"></p>
+  <label id="savesPlayer"><span data-i18n="saves.with"></span>
+    <select id="savesPartner"></select>
+  </label>
   <ul id="savesList" class="saves-list"></ul>
   <div class="row"><button data-action="closeSaves" data-i18n="btn.close"></button></div>
 </dialog>

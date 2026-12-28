@@ -716,9 +716,17 @@ function int DoesOf(int i)
             f += DOES_CARRIED;
         else if (p.IsInState('stateBeingThrown'))
             f += DOES_FLY;
+        else if (p.IsInState('stateDied'))
+            f += DOES_STAY;
     }
     if (Imp(p) != None)
         hits = Imp(p).numAttacks;
+    else if (CornishPixie(p) != None)
+    {
+        hits = CornishPixie(p).numAttacks;
+        if (CornishPixie(p).bStunned)
+            f += DOES_STAY;     // (it falls and bursts where it was beaten)
+    }
     else if (Spider(p) != None)
     {
         hits = Spider(p).numSpells;
@@ -792,6 +800,11 @@ function TakeDoes(int i, int f)
     }
     if (Imp(p) != None)
         Imp(p).numAttacks = hits;
+    else if (CornishPixie(p) != None)
+    {
+        CornishPixie(p).numAttacks = hits;
+        CornishPixie(p).bStunned = (f & DOES_STAY) != 0;
+    }
     else if (Spider(p) != None)
     {
         Spider(p).numSpells = hits;
@@ -829,6 +842,13 @@ static function name GoesOn(HChar p, int f, name was)
             return 'DoFlip';
         if (was == 'stayFlipped' || was == 'DoFlip' || was == 'stateHitBySpell' || was == 'FallOverLedge')
             return 'patrol';
+    }
+    else if (CornishPixie(p) != None)
+    {
+        if ((f & DOES_STAY) != 0)
+            return 'stateDying';
+        if (was == 'stateDying' || was == 'HitGround' || was == 'BlowUpAndDie')
+            return 'stateLoopSplinePath';
     }
     else if (orangesnail(p) != None)
     {

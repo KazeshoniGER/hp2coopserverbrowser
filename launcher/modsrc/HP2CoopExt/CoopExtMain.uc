@@ -430,6 +430,8 @@ function bool LevelsOwn(HProp p)
 function PeerTook(HProp p)
 {
     Progress.PeerTook(p);
+    Cut.PeerCaused(p.Event, p.Location);
+    Cut.PeerCaused(p.EventToSendOnPickup, p.Location);
 }
 
 function bool PeerSettled()

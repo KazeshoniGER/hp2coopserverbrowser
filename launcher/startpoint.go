@@ -174,6 +174,8 @@ type StartOption struct {
 	Chapter int    `json:"chapter,omitempty"`
 	Map     string `json:"map,omitempty"`
 	Partner string `json:"partner,omitempty"` // of a shared save
+	// ... and their key: a name can change or be used twice
+	PartnerID string `json:"partnerId,omitempty"`
 }
 
 func startOptions(gameRoot string) []StartOption {

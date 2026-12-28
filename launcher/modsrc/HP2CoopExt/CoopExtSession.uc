@@ -156,6 +156,7 @@ var int PauseAskedAt;         // our menu's last wish
 var int PauseUntil;           // wall clock, 0: no common pause
 var bool bMenuWas;            // our menu was open a frame ago
 var bool bSceneWas;           // a cutscene ran a frame ago
+var int LooseAt;              // our game goes on in spite of the common pause, or without its menu, since
 var bool bMenuGiven;          // ... opened here for this pause already
 var bool bMenuAsked;          // our menu asked for a pause
 var string PauseHintText;
@@ -386,7 +387,7 @@ function Advance(int kind, string map)
         CoopExtMain(Mgr.Ext).Progress.BookGain();
     Mgr.LogMsg("session: world "$WorldNo$", kind "$kind$" "$map);
     if (Mgr.bConnected)
-        Mgr.SendPeer("HQGO|"$kind$"|"$WorldNo$"|"$map$"|"$SaveNo$"|"$Story());
+        Mgr.SendPeer("HQGO|"$kind$"|"$WorldNo$"|"$map$"|"$SaveNo$"|"$StorySaid());
 }
 
 // Host: a save is made here, the guest makes the same. bAuto: the guest's
@@ -778,7 +779,7 @@ function HostTick(float dt)
     {
         WorldIn = WORLD_EVERY;
         Mgr.SendPeer("HQWORLD|"$WorldNo$"|"$int(bWorldLoad)$"|"$int(Mgr.Player.Difficulty)$"|"$int(Mgr.Level.Game.Difficulty)
-            $"|"$SaveNo$"|"$int(bAutoSave && SavedAt != 0)$"|"$Mgr.MapName()$"|"$Story()$"|"$int(Mgr.InCutscene()));
+            $"|"$SaveNo$"|"$int(bAutoSave && SavedAt != 0)$"|"$Mgr.MapName()$"|"$StorySaid()$"|"$int(Mgr.InCutscene()));
     }
 }
 
@@ -1377,6 +1378,11 @@ function int Story()
     return CoopExtMain(Mgr.Ext).Progress.StateNumber();
 }
 
+function string StorySaid()
+{
+    return CoopExtMain(Mgr.Ext).Progress.StorySaid();
+}
+
 // As CoopManager.FollowState has it.
 static function int StoryOf(string s, bool bGiven)
 {
@@ -1494,6 +1500,22 @@ function MenuTick()
         MenuPause(false);
     }
     bMenuWas = bOpen;
+    LooseCheck(bOpen);
+}
+
+// The common pause without its menu or with our game running: said in the log,
+// once each time.
+function LooseCheck(bool bOpen)
+{
+    if (!Paused() || Mgr.InCutscene() || (bOpen && Mgr.Level.Pauser != ""))
+        LooseAt = 0;
+    else if (LooseAt == 0)
+        LooseAt = Max(1, Mgr.WallSeconds());
+    else if (LooseAt > 0 && Mgr.WallPassed(LooseAt, 2))
+    {
+        LooseAt = -1;
+        Mgr.LogMsg("session: paused, but menu "$bOpen$" (given "$bMenuGiven$", their map "$Mgr.RemoteMap$"), standing still "$(Mgr.Level.Pauser != "")$", save waiting "$Mgr.Player.bQueuedToSaveGame$", state "$Mgr.Player.GetStateName());
+    }
 }
 
 function MenuPause(bool bOn)
@@ -1566,7 +1588,11 @@ function bool HostPause(bool bOn, bool bPeer)
         return true;
     }
     if (Mgr.InCutscene() || (bPeer && !MayPause()) || !CountPause(bPeer, PAUSE_COUNT))
+    {
+        if (!bPeer || Mgr.MayPeerSay())
+            Mgr.LogMsg("session: no common pause (partner "$bPeer$", scene "$Mgr.InCutscene()$", rested "$MayPause()$")");
         return false;
+    }
     StartPause();
     Mgr.SendPeer("HQGO|"$K_PAUSE$"|0|1");
     return true;

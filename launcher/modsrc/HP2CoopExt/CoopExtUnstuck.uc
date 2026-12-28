@@ -397,7 +397,7 @@ function bool ToPartnerSpot(optional bool bBrought)
         PartnerSafeLoc = Mgr.RLoc;
         PartnerSafeRot = Mgr.RRot;
     }
-    spot = Mgr.SpotBeside(PartnerSafeLoc, PartnerSafeRot);
+    spot = CoopExtMain(Mgr.Ext).Cut.SpotBeside(PartnerSafeLoc, PartnerSafeRot);
     if ((Fits(spot, bBrought) && PlaceAt(spot, PartnerSafeRot, bBrought)) || (Fits(PartnerSafeLoc, bBrought) && PlaceAt(PartnerSafeLoc, PartnerSafeRot, bBrought)))
     {
         ApplyHideState(PartnerSafeHide);

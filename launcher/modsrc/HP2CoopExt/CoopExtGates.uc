@@ -220,6 +220,12 @@ function vector ShutPlace(Mover m)
     return m.BasePos + m.KeyPos[World.LastKey(m)];
 }
 
+// m went up or down far, like a lift (many are made like doors).
+function bool Rises(int i, Mover m)
+{
+    return IsLift(m) || Abs(m.KeyPos[m.KeyNum].Z - m.KeyPos[KeyFrom[i]].Z) > LIFT_AWAY;
+}
+
 function bool IsLift(Mover m)
 {
     return m.InitialState == 'ElevatorTriggerGradual' || m.InitialState == 'ElevatorTrigger';
@@ -1191,7 +1197,7 @@ function bool Look(int i, float now)
     m = Kept.MoverAt(Gate[i]);
     if (m == None || m.bDeleteMe || m.bInterpolating)
         return false;
-    if (IsLift(m) && bMoved[i] == 0 && Free() && now - ShutAt[i] > PARTNER_AFTER && now - MovedAt > MOVE_EVERY
+    if (Rises(i, m) && bMoved[i] == 0 && Free() && now - ShutAt[i] > PARTNER_AFTER && now - MovedAt > MOVE_EVERY
         && LeftWithout(m) && ToPartner(m))
     {
         Moved(i, now);
@@ -1290,9 +1296,13 @@ function bool SetsOff(Trigger t, name ev)
 // of that trigger: to that middle.
 function bool BehindTrigger(int i, Mover m)
 {
-    local vector hit;
+    local vector hit, d;
 
-    if (VSize(Mgr.Player.Location - StoodAt[i]) > NEAR_GATE || !Hits(m, StoodAt[i], Mgr.Player.Location, hit)
+    // (we rode on it: the trigger is far below us, not behind a door)
+    d = Mgr.Player.Location - StoodAt[i];
+    if (Mgr.Player.Base == m || Abs(d.Z) > VSize(d * vect(1,1,0)))
+        return false;
+    if (VSize(d) > NEAR_GATE || !Hits(m, StoodAt[i], Mgr.Player.Location, hit)
         || HitBefore(m, KeyFrom[i], StoodAt[i], Mgr.Player.Location))
         return false;
     if (!Unstuck.PlaceAt(StoodAt[i], Mgr.Player.Rotation, true) && !Unstuck.PlaceAt(StoodAt[i] + vect(0,0,40), Mgr.Player.Rotation, true))
@@ -1314,7 +1324,7 @@ function bool ToPartner(Mover m)
     if (!Cut.Ground(Mgr.RLoc, FLOOR))
         return false;
     MovedAt = Mgr.Level.TimeSeconds;   // (not tried every frame)
-    spot = Mgr.SpotBeside(Mgr.RLoc, Mgr.RRot);
+    spot = Cut.SpotBeside(Mgr.RLoc, Mgr.RRot);
     if ((Hits(m, Mgr.RLoc, spot, hit) || !Cut.MayPut(spot, None) || !Unstuck.PlaceAt(spot, Mgr.RRot, true))
         && (!Cut.MayPut(Mgr.RLoc, None) || !Unstuck.PlaceAt(Mgr.RLoc, Mgr.RRot, true)))
         return false;

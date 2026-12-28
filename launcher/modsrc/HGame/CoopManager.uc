@@ -238,7 +238,8 @@ function int MyHudHealth(bool bMax)
 
 function bool InCutscene()
 {
-    return Player != None && HPHud(Player.myHUD) != None && HPHud(Player.myHUD).bCutSceneMode;
+    // (the display alone may still say so after a load, with nobody held)
+    return Player != None && Player.bIsCaptured && HPHud(Player.myHUD) != None && HPHud(Player.myHUD).bCutSceneMode;
 }
 
 function ApplyChapterStart()

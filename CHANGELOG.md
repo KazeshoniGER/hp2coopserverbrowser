@@ -2,6 +2,21 @@
 
 What is new for players in each release. `release.bat` takes the sections of all versions since the last release as the release notes on GitHub, so each section lists only what changed since the version before, in plain words.
 
+## 0.1.19
+
+- **Load game in the lobby.** Shared saves now have their own choice between *Campaign* and *Custom map*. *Manage saves* shows up there once you pick it.
+- **Manage saves by player.** Pick a player in the list and you see only the shared saves you have with them. A long list can be scrolled.
+- **No more figures inside each other.** After a cutscene or the start of a map both players could stand on the very same spot, so that a small character like Dobby vanished inside the other one. The guest now steps aside.
+- **Characters stay whole in Quidditch.** Whoever watched could see the player's character standing upright in the air, and the mouth or the eyes of some characters, such as Draco, sat in the wrong place. Filch, Peeves and the Bloody Baron no longer straighten up when they say an angry line. The glasses of Myrtle, McGonagall and Dumbledore sit on the nose, and you can see through them everywhere. Goyle, Nearly Headless Nick and Draconia now have flying models of their own, too.
+- **ESC is for both, always.** After some scenes the game went on for the other player, without the menu. Whoever presses ESC opens it for both, and whoever closes it closes it for both.
+- **Nobody lands under a lift any more.** In the first challenge the mod took a lift for a door that had shut, and put whoever rode on it back to its start, under the lift. This is fixed for every lift on every map: riders stay on it, and a player left below is brought up. Nobody is placed under a moving lift or off the edge of a small platform.
+- **Short looks are only heard, by both.** In the challenges, walking past something could show a short scene to one player while the other only heard it. Now it plays beside you both, and nobody loses the view or stops walking.
+- **The challenge ends at the star.** When the guest took the last star while the host was elsewhere, the final scene played where the host stood. Now the other player is brought to the star.
+- **You see your own character again after every fall and revival,** whatever had hidden it.
+- **Custom maps show both players the same.** On a map without a story state, the guest could miss scenes and objects after the next change of map.
+- **No more pixies frozen in the air** after they were beaten.
+- Host and guest need this same version.
+
 ## 0.1.18
 
 - **Secrets always open.** A secret's wall could start to open and then slide shut again for good, above all when it opened a moment later in the other game. The same goes for every other way that opens only once.

@@ -309,7 +309,7 @@ func chunkHeader(name string, flags int32, size, count int) []byte {
 
 // retargetUC: the import lines for one retargeted character. The two
 // notifies are the ones Harry's own animations have (spells are cast there).
-func retargetUC(name string, tex []int) string {
+func retargetUC(name string, tex []int, masked map[int]bool) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "#exec MESH MODELIMPORT MESH=%sMesh MODELFILE=Models\\%s.psk LODSTYLE=10\n", name, name)
 	fmt.Fprintf(&b, "#exec ANIM IMPORT ANIM=%sAnims ANIMFILE=Models\\%sAnims.psa COMPRESS=1 MAXKEYS=999999 IMPORTSEQS=1\n", name, name)
@@ -320,9 +320,23 @@ func retargetUC(name string, tex []int) string {
 	// Where the engine draws the pawn's weapon (as on Harry's own model).
 	fmt.Fprintf(&b, "#exec MESH WEAPONATTACH MESH=%sMesh BONE=\"WeaponRight\"\n", name)
 	fmt.Fprintf(&b, "#exec MESH WEAPONPOSITION MESH=%sMesh YAW=0 PITCH=128 ROLL=10 X=0.0 Y=0.0 Z=0.0\n", name)
+	b.WriteString(textureUC(name, tex, masked))
 	for _, i := range tex {
-		fmt.Fprintf(&b, "#exec TEXTURE IMPORT NAME=%sTex%d FILE=Textures\\%sTex%d.bmp GROUP=Skins\n", name, i, name, i)
 		fmt.Fprintf(&b, "#exec MESHMAP SETTEXTURE MESHMAP=%sMesh NUM=%d TEXTURE=%sTex%d\n", name, i, name, i)
+	}
+	return b.String()
+}
+
+// textureUC: the import lines of a character's textures. A masked one
+// (glasses) is a PNG and keeps its see-through parts.
+func textureUC(name string, tex []int, masked map[int]bool) string {
+	var b strings.Builder
+	for _, i := range tex {
+		if masked[i] {
+			fmt.Fprintf(&b, "#exec TEXTURE IMPORT NAME=%sTex%d FILE=Textures\\%sTex%d.png GROUP=Skins COMPRESSION=3 FLAGS=2\n", name, i, name, i)
+			continue
+		}
+		fmt.Fprintf(&b, "#exec TEXTURE IMPORT NAME=%sTex%d FILE=Textures\\%sTex%d.bmp GROUP=Skins\n", name, i, name, i)
 	}
 	return b.String()
 }
@@ -379,9 +393,13 @@ func withoutProps(char *skeleton, faces []byte, size int) ([]byte, int) {
 
 // turnedFace: an eye or brow bone whose rest pose is turned far away from
 // Harry's (Dobby's face is built lying on its side). Harry's blinks would
-// pull such a face inwards: it keeps its own rest pose.
+// pull such a face inwards: it keeps its own rest pose. So do glasses: with
+// the angle of Harry's they sat on the mouth.
 func turnedFace(harry, char *skeleton, name string) bool {
 	n := strings.ToLower(name)
+	if n == "glasses" {
+		return true
+	}
 	if !strings.HasPrefix(n, "eye") && !strings.HasPrefix(n, "brow") {
 		return false
 	}

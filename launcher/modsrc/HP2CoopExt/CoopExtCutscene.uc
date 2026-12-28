@@ -95,9 +95,21 @@ var float OwedLookAt;
 var string WasAtCut;          // host: the guest was at this one when it got ready (ours may have come first and moved them)
 var byte OwedFar[4];          // 1: the guest was not at it, only our own way there starts it
 const MOVE_EVERY = 5.0;
+const CAUSED_NEAR = 300.0;    // the partner we see further off is not there yet: the thing's place counts
+const CAUSED_FOR = 15.0;      // a thing picked up sets its scene off this soon
 const TOUCHES = 50.0;         // our own radius and a bit
+const SAME_FLOOR = 40.0;      // a step or a slope, not another floor
+const LIFT_OVER = 250.0;      // a lift this near above
 const DROP = 250.0;           // no deeper below them may the ground be
 const DOORSTEP = 100.0;       // so near an exit they never put us
+var name Caused[4];           // events the partner's pickups set off here, too
+var float CausedAt[4];
+var vector CausedLoc[4];
+var int CausedNext;
+var float TogetherAt;         // guest: the last scene, or the partner's arrival
+const APART_AFTER = 0.5;      // so long after it ...
+const APART_UNTIL = 5.0;      // ... and no later we make room
+const SAME_SPOT = 25.0;       // so close the figures are inside each other
 const AT_IT = 600.0;          // we stand at what starts a cutscene
 
 function Init(CoopManager m)
@@ -136,11 +148,14 @@ function LevelReset()
     bPeerCutLeads = false;
     bPut = false;
     bCame = false;
+    TogetherAt = Mgr.Level.TimeSeconds;
     ForgetOwed();
     BusyUsed = 0;
     LessonUsed = 0;
     bPutByPeer = false;
     MovedAt = -100;
+    for (i = 0; i < ArrayCount(Caused); i++)
+        Caused[i] = '';
     OwedLookAt = 0;
     WasAtCut = "";
     RestartAt = 0;
@@ -177,10 +192,50 @@ function Tick(float dt)
         bPut = false;   // walked away
         bPutByPeer = false;
     }
+    ApartTick();
     OwedTick();
     BarrierTick();
     Talk.Tick();
     SyncTick();
+}
+
+// A scene, or the start of a map, puts both of us on the very same spot, one
+// figure inside the other: the guest steps aside, once, if both still stand
+// there. Only onto the same floor, and to no exit.
+function ApartTick()
+{
+    local vector d, spot, floor;
+    local rotator r;
+    local int i;
+
+    if (Mgr.bIsHost || Mgr.Player == None)
+        return;
+    if (Mgr.InCutscene() || Mgr.bDowned || Kept.BarrierCut != None || !Mgr.PartnerOnMap())
+    {
+        TogetherAt = Mgr.Level.TimeSeconds;
+        return;
+    }
+    if (Mgr.Level.TimeSeconds - TogetherAt < APART_AFTER || Mgr.Level.TimeSeconds - TogetherAt > APART_UNTIL)
+        return;
+    d = Mgr.RLoc - Mgr.Player.Location;
+    if (VSize(d * vect(1,1,0)) > SAME_SPOT || Abs(d.Z) > 2 * Mgr.Player.CollisionHeight
+        || VSize(Mgr.RVel) > 10 || VSize(Mgr.Player.Velocity) > 10
+        || Mgr.Player.Physics != PHYS_Walking || !Mgr.Player.IsInState('PlayerWalking'))
+        return;
+    TogetherAt = -100;
+    r = Mgr.Player.Rotation;
+    for (i = 0; i < 4; i++)
+    {
+        spot = SpotBeside(Mgr.Player.Location, r);
+        if (spot != Mgr.Player.Location && Ground(spot, Mgr.Player.CollisionHeight + 30, floor)
+            && !ExitAt(spot, None) && PutThere(spot))
+        {
+            Mgr.LogMsg("stepped aside from "$Mgr.RemoteName);
+            return;
+        }
+        r.Yaw += 16384;
+    }
+    Mgr.LogMsg("no room to step aside from "$Mgr.RemoteName);
 }
 
 // CUTSTART / CUTREADY / CUTGO / CUTNO / CUTWAKE from the partner. True if it was one of ours.
@@ -518,6 +573,7 @@ function PlayCutNow(CutScene c)
 function bool HoldCutscene(CutScene c)
 {
     local bool bLoading;
+    local vector L;
 
     if (bCutPlayNow || c.bPlaying || (c.bPlayOnce && c.nPlayedCount > 0) || OwnOutcome(c))
         return false;
@@ -533,6 +589,11 @@ function bool HoldCutscene(CutScene c)
     {
         if (Talk.WaitsForAside(c))
             return true;
+        if (Talk.OnlyLook(c))
+        {
+            Talk.PlayAside(c, true);
+            return true;
+        }
         Talk.OwnStart(c);
         return false;
     }
@@ -576,6 +637,8 @@ function bool HoldCutscene(CutScene c)
         Defer(c);
         return true;
     }
+    if (!bLoading && Mgr.Player != None && CausedByPeer(c, L) && VSize(L - Mgr.Player.Location) > CUT_NEAR)
+        PutBeside(L, c);
     StartBarrier(c, bLoading);
     return true;
 }
@@ -692,6 +755,42 @@ function PeerReady(string map, string cutName)
     JoinPeerCut(c);
 }
 
+// The partner picked something up; ours will set ev off in a moment, too. Its
+// scene then belongs where they are (the star at the end of a challenge), not
+// where we happen to stand.
+function PeerCaused(name ev, vector L)
+{
+    if (ev == '' || ev == 'None')
+        return;
+    CausedNext = (CausedNext + 1) % ArrayCount(Caused);
+    Caused[CausedNext] = ev;
+    CausedAt[CausedNext] = Mgr.Level.TimeSeconds;
+    CausedLoc[CausedNext] = L;
+}
+
+function bool CausedByPeer(CutScene c, out vector L)
+{
+    local int i;
+    local FinalStar f;
+
+    for (i = 0; i < ArrayCount(Caused); i++)
+        if (Caused[i] != '' && Caused[i] == c.Tag && Mgr.Level.TimeSeconds - CausedAt[i] < CAUSED_FOR)
+        {
+            L = CausedLoc[i];
+            if (VSize(Mgr.RLoc - L) < CAUSED_NEAR)
+                L = Mgr.RLoc;
+            return true;
+        }
+    // (their pickup is not here yet: where our own star is)
+    foreach Mgr.AllActors(class'FinalStar', f)
+        if (f.Event == c.Tag && c.Tag != '')
+        {
+            L = f.Location;
+            return true;
+        }
+    return false;
+}
+
 // c plays. (The game sets bPlaying a frame after it has started one.)
 static function bool Runs(CutScene c)
 {
@@ -706,6 +805,8 @@ function bool CannotPlay(CutScene c)
 // Get ready at the partner's cutscene (now, or once ours has ended).
 function JoinPeerCut(CutScene c)
 {
+    local vector L;
+
     if (Kept.BarrierCut == c)
         return;
     if (Kept.BarrierCut != None)
@@ -733,14 +834,29 @@ function JoinPeerCut(CutScene c)
     }
     // the cutscene expects to start where the partner triggered it
     // (a camera cut does not move anybody)
-    if (!QuickCut(c) && !SoftCut(c) && Mgr.Player != None && Mgr.Puppet != None && !Mgr.Puppet.bHidden && Mgr.RemoteMap == Mgr.MapName() && !PartnerNear())
-        GoToPartner(c);
+    // (at the star that ends a challenge: the star's place counts, what we
+    // see of the partner may still be a moment behind)
+    if (!QuickCut(c) && !SoftCut(c) && Mgr.Player != None && Mgr.RemoteMap == Mgr.MapName())
+    {
+        if (CausedByPeer(c, L))
+        {
+            if (VSize(L - Mgr.Player.Location) > CUT_NEAR)
+                PutBeside(L, c);
+        }
+        else if (Mgr.Puppet != None && !Mgr.Puppet.bHidden && !PartnerNear())
+            GoToPartner(c);
+    }
     StartBarrier(c);
 }
 
 // Beside the partner, for their cutscene c. Where that is, is their word:
 // nobody is put in the air by it, nor the host at an exit (see MayPut).
 function GoToPartner(CutScene c)
+{
+    PutBeside(Mgr.RLoc, c);
+}
+
+function PutBeside(vector L, CutScene c)
 {
     local vector spot;
     local bool bCounted;
@@ -749,10 +865,10 @@ function GoToPartner(CutScene c)
         return;
     // (refused: looked at again in a second, they may only be jumping)
     MovedAt = Mgr.Level.TimeSeconds - MOVE_EVERY + 1.0;
-    spot = Mgr.SpotBeside(Mgr.RLoc, Mgr.RRot);
+    spot = SpotBeside(L, Mgr.RRot);
     bCounted = c != None && (Facts(c) & FIRES_EXIT) != 0 && (!Mgr.bIsHost || ExitCounted ~= string(c.Name));
     if ((!MayPut(spot, c, bCounted) || !PutThere(spot))
-        && (!MayPut(Mgr.RLoc, c, bCounted) || !PutThere(Mgr.RLoc)))
+        && (!MayPut(L, c, bCounted) || !PutThere(L)))
         return;
     MovedAt = Mgr.Level.TimeSeconds;
     Mgr.Player.Velocity = vect(0,0,0);
@@ -761,6 +877,18 @@ function GoToPartner(CutScene c)
         Mgr.LogMsg("cutscene: put beside "$Mgr.RemoteName);
     if (bCounted)
         bPutByPeer = false;
+}
+
+// Beside L, on the same floor: not off a lift or a ledge they stand on.
+// L itself if there is no such place.
+function vector SpotBeside(vector L, rotator R)
+{
+    local vector spot, floor, theirs;
+
+    spot = Mgr.SpotBeside(L, R);
+    if (spot != L && Ground(L, DROP, theirs) && (!Ground(spot, DROP, floor) || Abs(floor.Z - theirs.Z) > SAME_FLOOR))
+        return L;
+    return spot;
 }
 
 // We go to L, or onto the ground below it; not where it hurts.
@@ -804,6 +932,8 @@ function bool MayPut(vector L, CutScene c, optional bool bCounted)
 
     if (!Ground(L, DROP))
         why = "no ground";
+    else if (UnderLift(L))
+        why = "a lift is above";
     else if (Mgr.bIsHost && ExitAt(L, c, bCounted))
         why = "an exit is there";
     else
@@ -839,6 +969,19 @@ function bool Ground(vector L, float depth, optional out vector floor)
         }
     }
     return bFound;
+}
+
+// A lift moves over L: they ride on it and their word is a little old, or it
+// comes down there.
+function bool UnderLift(vector L)
+{
+    local Mover m;
+    local vector hit, n;
+
+    foreach Mgr.TraceActors(class'Mover', m, hit, n, L + vect(0,0,1) * LIFT_OVER, L)
+        if (m.bInterpolating && Abs(m.KeyPos[m.KeyNum].Z - m.OldPos.Z + m.BasePos.Z) > SAME_FLOOR)
+            return true;
+    return false;
 }
 
 // Something to stand on, not the wall or rock L itself is in.
@@ -1806,10 +1949,7 @@ function PlayPeerCutscene(string cutName)
                 return;
             if (!PeerMayExit(c))
                 return;
-            // (a short look at a door that opens both see, each skips it alone)
-            if (SmallTalk(c) && Mgr.Player != None && Talk.BothLook(c))
-                Talk.OwnStart(c);
-            else if (SmallTalk(c) && Mgr.Player != None)
+            if (SmallTalk(c) && Mgr.Player != None)
             {
                 Mgr.LogMsg("playing "$Mgr.RemoteName$"'s small talk "$cutName$" beside us");
                 Talk.PlayAside(c, false);

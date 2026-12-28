@@ -9,12 +9,14 @@
 class CoopExtRevive extends Object;
 
 const REVIVE_TIME = 4.0;      // seconds you must hold a spell on the partner
+const HIDDEN_FOR = 0.3;       // our figure hidden this long without a reason is shown
 
 var CoopManager Mgr;
 var float ReviveCharge;       // how long we have held a spell on the partner
 var float ReviveSeenAt;
 var bool bReviveCharged;      // fully charged: the next spell that hits revives
 var bool bReviveSent;
+var float HiddenSince;        // 0: seen, or hidden for a reason
 var string DownSelfText, DownPartnerText, ReviveText, MsgRevivedYou, MsgYouRevived;
 var string DownSelfWaitText, DownPartnerWaitText, ReviveReadyText;
 
@@ -43,6 +45,7 @@ function Tick(float dt)
 {
     local harry p;
 
+    ShowSelf();
     if (!Mgr.bRemoteDowned)
     {
         LevelReset();
@@ -85,6 +88,28 @@ function Tick(float dt)
     }
     else if (Mgr.Level.TimeSeconds - ReviveSeenAt > 0.3)
         ReviveCharge = 0;
+}
+
+// The abyss hides our figure (harry.TakeDamage). On its feet or unconscious
+// it is seen again, whatever hid it and whenever.
+function ShowSelf()
+{
+    local CoopExtMatch m;
+
+    m = CoopExtMain(Mgr.Ext).Match;
+    if (Mgr.Player == None || !Mgr.Player.bHidden || Mgr.InCutscene() || (m != None && m.Watching())
+        || (!Mgr.bDowned && (Mgr.MyHudHealth(false) <= 0 || !(Mgr.Player.IsInState('PlayerWalking') || Mgr.Player.IsInState('stateCoopGettingUp')))))
+    {
+        HiddenSince = 0;
+        return;
+    }
+    if (HiddenSince == 0 || HiddenSince > Mgr.Level.TimeSeconds)
+        HiddenSince = Mgr.Level.TimeSeconds;
+    if (Mgr.Level.TimeSeconds - HiddenSince < HIDDEN_FOR)
+        return;
+    HiddenSince = 0;
+    Mgr.Player.CoopShowAgain();
+    Mgr.LogMsg("figure shown again ("$Mgr.Player.GetStateName()$", unconscious "$Mgr.bDowned$")");
 }
 
 function LinkReset()

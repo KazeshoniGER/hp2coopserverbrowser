@@ -332,6 +332,19 @@ func servePreview(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, "", fi.ModTime(), f)
 }
 
+// seeThrough: a 32-bit BMP with see-through parts (glasses).
+func seeThrough(d []byte) bool {
+	if len(d) < 54 || d[0] != 'B' || d[1] != 'M' || binary.LittleEndian.Uint16(d[28:]) != 32 {
+		return false
+	}
+	for i := int(binary.LittleEndian.Uint32(d[10:])) + 3; i > 0 && i < len(d); i += 4 {
+		if d[i] == 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // maskedPNG turns a 32-bit BMP into a PNG that keeps its alpha channel.
 func maskedPNG(f io.Reader, size int64) ([]byte, error) {
 	d, err := io.ReadAll(io.LimitReader(f, size))

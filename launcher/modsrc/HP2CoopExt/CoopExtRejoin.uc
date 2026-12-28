@@ -79,6 +79,7 @@ var float AliveIn;
 var bool bRejoinPending;  // host: the partner is back after a wait; tell them where we are
 var int HereSent;
 var float HereIn;         // real time to the next RJHERE
+var int SaveSince;        // a save has been waiting to be written since
 var bool bAwaitPlaced;    // host: the partner is back, paused until they stand beside us
 var float BackFor;
 var float PlaceWait;      // joiner: paused waiting to be placed (real time)
@@ -92,6 +93,7 @@ var CoopExtProgress Progress;
 var CoopExtMatch Match;   // also holds the game: choosing who plays, watching
 var string SavedPausedMessage;
 const PAUSER = "HP2Coop";
+const SAVE_TIME = 2;             // a save is written within this time, or not at all
 
 var config string StartPartner; // from the launcher: shown before the partner has joined
 var float FirstWait;       // real time waited for the partner's first join
@@ -564,7 +566,7 @@ function PlaceBesidePartner(string sx, string sy, string sz, string syaw)
     L.Z = class'CoopManager'.static.PeerFloat(sz, 1000000);
     R.Yaw = int(syaw) & 65535;
     Cut = CoopExtMain(Mgr.Ext).Cut;
-    spot = Mgr.SpotBeside(L, R);
+    spot = Cut.SpotBeside(L, R);
     if ((Cut.MayPut(spot, None) && Cut.PutThere(spot)) || (Cut.MayPut(L, None) && Cut.PutThere(L)))
     {
         Mgr.Player.Velocity = vect(0,0,0);
@@ -625,8 +627,13 @@ function PauseTick()
     // stands still hang the game, and the partner could cause that)
     if (Waiting() || (Session.Paused() && !Mgr.InCutscene()) || (Match != None && Match.Pauses()))
     {
-        // (a save already asked for is written first, see JustPaused)
-        if (Mgr.Level.Pauser == "" && !Mgr.Player.bQueuedToSaveGame)
+        // (a save already asked for is written first, see JustPaused; one that
+        // is never written does not keep our game running)
+        if (!Mgr.Player.bQueuedToSaveGame)
+            SaveSince = 0;
+        else if (SaveSince == 0)
+            SaveSince = Max(1, Mgr.WallSeconds());
+        if (Mgr.Level.Pauser == "" && (SaveSince == 0 || Mgr.WallPassed(SaveSince, SAVE_TIME)))
         {
             Mgr.Level.Pauser = PAUSER;
             if (!bPausedByUs)

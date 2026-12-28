@@ -119,6 +119,44 @@ static function bool Bare(Actor A)
     return true;
 }
 
+// The channels for eyes, eyebrows, mouth and upper body know their bones by
+// number. Every model counts them differently: kept over a change of the model
+// they would move the wrong ones (a figure upright on its broom, a mouth on
+// the forehead). The game makes the mouth's and the eyebrows' again with the
+// next spoken line; the upper body's: CoopRebindAnimChannel,
+// CoopPuppet.ClearSpineChan.
+static function Rechannel(Actor A)
+{
+    local Pawn p;
+    local bool bBlinks;
+
+    if (A.MouthChannel != None)
+    {
+        A.MouthChannel.Destroy();
+        A.MouthChannel = None;
+    }
+    p = Pawn(A);
+    if (p == None)
+        return;
+    if (p.FacialAnimChannel != None)
+    {
+        p.FacialAnimChannel.Destroy();
+        p.FacialAnimChannel = None;
+    }
+    bBlinks = p.bDoEyeBlinks;
+    if (p.EyeBlinkAnimChannel != None)
+    {
+        bBlinks = p.EyeBlinkAnimChannel.bBlinksEnabled;
+        p.EyeBlinkAnimChannel.Destroy();
+        p.EyeBlinkAnimChannel = None;
+    }
+    // (not every model has eyelids)
+    if (p.bDoEyeBlinks && p.BoneNumber(p.EyeRootBoneName) > 0 && p.HasAnim(p.EyeCloseAnimName))
+        p.EnableEyeBlinks(true);
+    if (p.EyeBlinkAnimChannel != None)
+        p.EyeBlinkAnimChannel.bBlinksEnabled = bBlinks;
+}
+
 // Quidditch: the broom figure takes the character's broom model: the
 // character's own model with Harry's broom (launcher/broom.go), or one of
 // the game's broom models. All of them have Harry's broom animations, so
@@ -153,6 +191,9 @@ static function bool ApplyBroom(Actor A, string id)
         ClearSkins(A);
     A.Mesh = M;
     A.LinkSkelAnim(None);
+    Rechannel(A);
+    if (harry(A) != None)
+        harry(A).CoopRebindAnimChannel(None);
     A.MultiSkins[0] = T0;
     A.MultiSkins[1] = T1;
     A.DrawScale = 1.0;
@@ -192,6 +233,7 @@ static function bool Apply(Actor A, string id, Mesh HarryMesh, optional bool bFo
                 ClearSkins(A);
             A.Mesh = HarryMesh;
             A.LinkSkelAnim(None);
+            Rechannel(A);
             A.MultiSkins[0] = None;
             A.MultiSkins[1] = None;
             A.DrawScale = 1.0;
@@ -231,6 +273,7 @@ static function bool Apply(Actor A, string id, Mesh HarryMesh, optional bool bFo
 
     A.Mesh = M;
     A.LinkSkelAnim(AnimsFor(M));
+    Rechannel(A);
     A.DrawScale = scale;
     pivot = A.PrePivot;
     pivot.Z = height - HARRY_HEIGHT;

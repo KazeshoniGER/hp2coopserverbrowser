@@ -764,11 +764,26 @@ function TakePoints(out string parts[24], int n)
     SeenPoints = Stock(FIRST_POINTS).nCount;
 }
 
+// (without one the game says "None")
+function bool HasState()
+{
+    return Left(Caps(Mgr.Player.CurrentGameState), 6) == "GSTATE";
+}
+
 function int StateNumber()
 {
-    if (Left(Caps(Mgr.Player.CurrentGameState), 6) != "GSTATE")
+    if (!HasState())
         return 0;
     return int(Mid(Mgr.Player.CurrentGameState, 6));
+}
+
+// ... for the partner. A game started on a map of its own may have no state at
+// all: state 0 would switch things off there that we see (scenes of a level).
+function string StorySaid()
+{
+    if (!HasState())
+        return "";
+    return string(StateNumber());
 }
 
 function Answer()
@@ -792,7 +807,7 @@ function Answer()
     s = "";
     for (i = 0; Stock(i) != None; i++)
         s = s$Stock(i).nCount$",";
-    Mgr.SendPeer("PG|"$StateNumber()$CardBits(false)$CardBits(true)$"|"$s$"|"$OwnSpells());
+    Mgr.SendPeer("PG|"$StorySaid()$CardBits(false)$CardBits(true)$"|"$s$"|"$OwnSpells());
     Mgr.LogMsg("progress: sent to "$Mgr.RemoteName);
 }
 
@@ -875,6 +890,8 @@ function TakeAll(out string parts[24], int n)
     Keep();
     story = Num(parts[3], 0, 180);
     Mgr.LogMsg("progress: from "$Mgr.RemoteName$", "$cards$" cards more, "$Stock(0).nCount$" beans, state "$story$" (ours "$StateNumber()$")");
+    if (parts[3] == "" && !HasState())
+        return;
     // (a new game has no state until the end of Privet Drive, we started without one)
     if (story == StateNumber() && (story != 0 || Mgr.Player.CurrentGameState ~= "GSTATE000" || Mgr.MapName() == "PRIVETDR"))
         return;

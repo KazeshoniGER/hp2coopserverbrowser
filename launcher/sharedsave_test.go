@@ -48,7 +48,7 @@ func TestMatchSharedSave(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := func(m string, at int64) string { return "save:" + m + ":" + strconv.FormatInt(at, 10) }
-	if ids := sharedStarts(); len(ids) != 1 || ids[0].ID != id("Adv1Willow", now) || ids[0].Partner != "Kaze" {
+	if ids := sharedStarts(); len(ids) != 1 || ids[0].ID != id("Adv1Willow", now) || ids[0].Partner != "Kaze" || ids[0].PartnerID != "partner" {
 		t.Errorf("start ids %v", ids)
 	}
 	cases := []struct {

@@ -4,8 +4,8 @@
 // a bridge!"). Nobody waits for them, and nobody is held by them: both games
 // play the scene at the same moment beside the players. The figures speak and
 // walk and the doors open, but the lines for Harry go to the stand-ins
-// (CoopStandIn) and the camera stays. Two kinds are played as they are: a short
-// look (both see it, BothLook), and one that sends its player back (SendsBack).
+// (CoopStandIn) and the camera stays. One kind is played as it is: a scene that
+// sends its player back (SendsBack).
 //================================================================================
 
 class CoopExtTalk extends Object;
@@ -92,7 +92,7 @@ function OwnStart(CutScene c)
 // c, a small one of ours, starts now.
 function Begin(CutScene c)
 {
-    if (Cut.QuickCut(c) || Cut.SoftCut(c) || SendsBack(c))
+    if ((Cut.QuickCut(c) && !OnlyLook(c)) || Cut.SoftCut(c) || SendsBack(c))
     {
         OwnStart(c);
         Cut.PlayCutNow(c);
@@ -101,12 +101,11 @@ function Begin(CutScene c)
         PlayAside(c, true);
 }
 
-// c only shows something, and once: both see it. (Not who lies unconscious: a
-// scene that takes the view would wake them. One that can come again would let
-// the partner take our view as often as they like.)
-function bool BothLook(CutScene c)
+// c only shows something: it takes nobody's view, neither that of who walks
+// into it nor the partner's.
+function bool OnlyLook(CutScene c)
 {
-    return c.bPlayOnce && Cut.QuickCut(c) && !Mgr.bDowned;
+    return Mgr.bConnected && Cut.QuickCut(c) && Cut.SmallTalk(c) && !SendsBack(c);
 }
 
 // c puts its player back to where they came from (caught by somebody).

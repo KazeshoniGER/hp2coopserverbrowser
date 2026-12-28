@@ -193,6 +193,13 @@ function FreeSpine()
     ClearSpineChan();
 }
 
+// (as our own figure: no eyebrows, no move of them; CoopHarry)
+function PlayFacialAnim(name AnimName, bool bDefaultAnim, float TweenTime, float HoldTime)
+{
+    if (BoneNumber(BrowRootBoneName) > 0)
+        Super.PlayFacialAnim(AnimName, bDefaultAnim, TweenTime, HoldTime);
+}
+
 function ClearSpineChan()
 {
     if (SpineChan != None)

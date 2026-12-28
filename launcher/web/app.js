@@ -453,9 +453,13 @@ function startLabel(id) {
   return id;
 }
 
-// Start points come in two kinds, chosen with the radio buttons above the
-// list: the campaign (new game, chapters) and custom maps ("map:...").
-function startKind(id) { return id && id.startsWith("map:") ? "custom" : "campaign"; }
+// Start points come in three kinds, chosen with the radio buttons above the
+// list: the campaign (new game, chapters), shared saves ("save:...", lobby
+// only) and custom maps ("map:...").
+function startKind(id) {
+  if (id && id.startsWith("save:")) return "load";
+  return id && id.startsWith("map:") ? "custom" : "campaign";
+}
 
 function kindChoice(name) {
   const r = document.querySelector('input[name="' + name + 'Kind"]:checked');
@@ -468,10 +472,13 @@ function setKindChoice(name, kind) {
 
 // Fills sel with the options of the chosen kind; keeps value if possible.
 function fillStartSelect(sel, kindName, options, value, disabled) {
+  const has = (k) => options.some((o) => startKind(o.id) === k);
+  // (its last save was deleted)
+  if (kindChoice(kindName) === "load" && !has("load")) setKindChoice(kindName, startKind(value));
   const kind = kindChoice(kindName);
-  const hasCustom = options.some((o) => startKind(o.id) === "custom");
   for (const r of document.querySelectorAll('input[name="' + kindName + 'Kind"]')) {
-    r.disabled = disabled || (r.value === "custom" && !hasCustom);
+    r.disabled = disabled || (r.value !== "campaign" && !has(r.value));
+    if (r.value === "load") r.parentElement.title = has("load") ? "" : t("saves.none");
   }
   const list = options.filter((o) => startKind(o.id) === kind);
   const key = kind + "|" + list.map((o) => o.id).join("|") + "|" + currentLang;
@@ -500,6 +507,7 @@ function renderStart(r) {
   const sel = $("startSel");
   sel.hidden = !r.isHost;
   $("roomKind").hidden = !r.isHost;
+  $("roomSavesBtn").hidden = startKind(r.start) !== "load";
   $("startText").hidden = r.isHost;
   $("startText").textContent = startLabel(r.start);
   if (r.isHost) {
@@ -597,26 +605,50 @@ function ask(title, text, no, yes, then) {
   dlg.showModal();
 }
 
-// Our shared saves, each with a button to delete it.
+// Our shared saves with one player, each with a button to delete it.
 let savesKey = "";
 function renderSaves() {
   const saves = state.saves || [];
-  $("roomSavesBtn").hidden = $("optionsSaves").hidden = !saves.length;
+  $("optionsSaves").hidden = !saves.length;
   if (!$("savesDialog").open) { savesKey = ""; return; }
+  const sel = $("savesPartner");
   const key = JSON.stringify([saves, state.gameRunning, currentLang]);
   if (key === savesKey) return;
   savesKey = key;
+  // (newest first, so each player's newest name counts)
+  const players = new Map();
+  for (const o of saves) {
+    const p = players.get(o.partnerId) || { id: o.partnerId, name: o.partner || "?", n: 0 };
+    p.n++;
+    players.set(o.partnerId, p);
+  }
+  const list = [...players.values()].sort((a, b) => a.name.localeCompare(b.name, currentLang));
+  const peer = state.room && state.room.peerName;
+  const pick = list.find((p) => p.id === sel.value) || list.find((p) => p.name === peer) || players.get((saves[0] || {}).partnerId);
+  sel.replaceChildren(...list.map((p) => {
+    const twice = list.some((q) => q !== p && q.name === p.name);
+    const opt = el("option", p.name + (twice ? " #" + shortId(p.id).slice(0, 4) : "") + " (" + p.n + ")");
+    opt.value = p.id;
+    return opt;
+  }));
+  if (pick) sel.value = pick.id;
+  $("savesPlayer").hidden = !list.length;
+  listSaves(saves.filter((o) => o.partnerId === sel.value));
+}
+
+function listSaves(saves) {
   $("savesList").replaceChildren(...saves.map((o) => {
-    const name = startLabel(o.id) + (o.partner ? " · " + o.partner : "");
     const li = el("li"), del = el("button", t("saves.delete"), "danger small");
     del.disabled = state.gameRunning;
-    del.addEventListener("click", () => ask(t("saves.ask"), name + ". " + t("saves.askText"),
+    del.addEventListener("click", () => ask(t("saves.ask"), startLabel(o.id) + " · " + (o.partner || "?") + ". " + t("saves.askText"),
       t("btn.cancel"), t("saves.delete"), () => { localError = null; return api("deleteSave", { save: o.id }); }));
-    li.append(el("span", name), del);
+    li.append(el("span", startLabel(o.id)), del);
     return li;
   }));
   if (!saves.length) $("savesList").append(el("li", t("saves.none"), "hint"));
 }
+
+$("savesPartner").addEventListener("change", () => { savesKey = ""; renderSaves(); });
 
 // The newest versions of CHANGELOG.md, which is built into the launcher.
 const NEWS_VERSIONS = 10;

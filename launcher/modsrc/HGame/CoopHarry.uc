@@ -102,6 +102,15 @@ function CoopRebindAnimChannel(Animation harryAnims)
     log("[HP2Coop] anim channel rebuilt: hasCast="$HarryAnimChannel.HasAnim('Cast')$" hasKnockBack="$HarryAnimChannel.HasAnim('KnockBack'));
 }
 
+// An angry line moves the eyebrows. A figure without any (Filch, Peeves, the
+// Bloody Baron) would play it with its whole body: it stood upright on its
+// broom.
+function PlayFacialAnim(name AnimName, bool bDefaultAnim, float TweenTime, float HoldTime)
+{
+    if (BoneNumber(BrowRootBoneName) > 0)
+        Super.PlayFacialAnim(AnimName, bDefaultAnim, TweenTime, HoldTime);
+}
+
 // A scene moves our figure while the partner plays on: what he sets off can
 // roll over it, crush it or drop it. Then the scene never ends here. The game
 // itself only keeps ordinary hits away from a figure in a scene.
