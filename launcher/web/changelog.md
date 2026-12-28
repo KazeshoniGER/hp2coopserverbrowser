@@ -2,6 +2,12 @@
 
 What is new for players in each release. `release.bat` takes the sections of all versions since the last release as the release notes on GitHub, so each section lists only what changed since the version before, in plain words.
 
+## 0.1.20
+
+- **The crab lift in the first dungeon always opens.** If both games set the lift going almost at the same moment, the sides of the cage came up but did not fold down, and the crabs stayed locked in for both of you. Now they always fold down. The same goes for everything else that moves in several steps.
+- **Already stuck there?** Load that save with this version: the cage opens by itself.
+- Host and guest need this same version.
+
 ## 0.1.19
 
 - **Load game in the lobby.** Shared saves now have their own choice between *Campaign* and *Custom map*. *Manage saves* shows up there once you pick it.

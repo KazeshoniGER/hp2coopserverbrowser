@@ -322,6 +322,7 @@ function ScanMovers(bool here)
         }
         if (bRestDue[i] != 0 && StillDue(i, m))
             continue;
+        RunOn(i, m);
         if (Changed(i, m) && (bFollows[i] == 0 || !Runs(i, m)))
         {
             if (TurnedBack(i, m))
@@ -430,6 +431,39 @@ function bool OneStep(int i, GridMover g, bool bMoving, vector op, vector loc, v
 static function bool StepFrom(GridMover g, vector at, vector v)
 {
     return v.Z - at.Z < 64.0 && VSize((v - at) * vect(1,1,0)) < 2.0 * Abs(g.MoveIncrement) + 64.0;
+}
+
+// A mover that waits a moment before it starts (DelayTime) starts even if the
+// partner's game has set it going meanwhile: from the first keyframe to the
+// first keyframe. The game takes that for its last one and never goes on to
+// the next (the crab lift in the first dungeon: its sides went up and did not
+// fold down). So it gets back where it came from.
+//
+// One that rests on its way all the same (a save made then) goes on, too: the
+// game itself never leaves such a mover there.
+function RunOn(int i, Mover m)
+{
+    if (m.KeyNum == 0 || m.KeyNum != m.PrevKeyNum || int(m.KeyNum) >= int(m.NumKeys) - 1)
+        return;
+    if (m.bInterpolating)
+    {
+        if (bFollows[i] != 0 && m.KeyNum == FollowKey[i] && FollowPrev[i] < FollowKey[i])
+        {
+            Mgr.DebugLog("world sync: "$MName[i]$" started twice, goes on after this");
+            m.PrevKeyNum = FollowPrev[i];
+        }
+        return;
+    }
+    if (!Mgr.bIsHost || m.Class != class'Mover' || !m.IsInState('TriggerToggle') || m.bDelaying)
+        return;
+    Mgr.LogMsg("world sync: "$MName[i]$" had stopped on its way, goes on");
+    bFollows[i] = 0;
+    AdoptAt[i] = -100;
+    bTaken[i] = 1;
+    if (m.MoveTimes[m.KeyNum] > 0)
+        m.InterpolateTo(m.KeyNum + 1, m.MoveTimes[m.KeyNum]);
+    else
+        m.InterpolateTo(m.KeyNum + 1, m.MoveTime);
 }
 
 // It only follows a movement of the partner's game, and this is that movement
