@@ -98,6 +98,7 @@ func TestNoNewClassesWithStatesReplaced(t *testing.T) {
 	ok := map[string]bool{
 		"hprop": true, "lumostrigger": true, // (ModFolder without the Extended Mod)
 		"harry": true, "cutscene": true, "hphud": true, "feingamepage": true, "savepoint": true,
+		"fequidpage": true, // no states, and no save names it
 		"basespell": true, "whompwrcontroller": true,
 		"quidditchcommentator": true, "quidditchcrowddialogmgr": true,
 		"quidditchplayerdialogmgr": true, "quidditchtauntmgr": true, // no states

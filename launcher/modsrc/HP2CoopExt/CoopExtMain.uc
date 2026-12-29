@@ -38,6 +38,7 @@ var CoopExtPlayTest PlayTest;
 var CoopExtSession Session;
 var CoopExtProgress Progress;
 var CoopExtShop Shop;
+var CoopExtBoard Board;
 
 function string Describe()
 {
@@ -210,6 +211,8 @@ function Init(CoopManager m)
     Shop = new class'CoopExtShop';
     Shop.Kept = Keep;
     Shop.Init(m);
+    Board = new class'CoopExtBoard';
+    Board.Init(m);
     Progress = new class'CoopExtProgress';
     Progress.Init(m);
     Session = new class'CoopExtSession';
@@ -293,6 +296,7 @@ function LevelReset()
     Foes.LevelReset();
     Crowd.LevelReset();
     Shop.LevelReset();
+    Board.LinkReset();
     Check.LevelReset();
     Session.LevelReset();
 }
@@ -313,6 +317,7 @@ function LinkReset()
     Odds.LinkReset();
     Goodies.LinkReset();
     Shop.LinkReset();
+    Board.LinkReset();
     LoadVote.LinkReset();
     Session.LinkReset();
     Progress.LinkReset();
@@ -324,7 +329,7 @@ function bool PeerMessage(out string parts[24], int n)
         || Cut.PeerMessage(parts, n) || Save.PeerMessage(parts, n) || LoadVote.PeerMessage(parts, n) || Solve.PeerMessage(parts, n)
         || Match.PeerMessage(parts, n) || World.ThingMessage(parts, n) || World.PeerMessage(parts, n) || Obstacles.PeerMessage(parts, n) || Counts.PeerMessage(parts, n) || Timers.PeerMessage(parts, n) || Spawns.PeerMessage(parts, n) || Gates.PeerMessage(parts, n) || Foes.PeerMessage(parts, n)
         || Hazards.PeerMessage(parts, n) || Shots.PeerMessage(parts, n) || Heads.PeerMessage(parts, n) || Odds.PeerMessage(parts, n)
-        || Goodies.PeerMessage(parts, n) || Crowd.PeerMessage(parts, n) || Shop.PeerMessage(parts, n) || Check.PeerMessage(parts, n);
+        || Goodies.PeerMessage(parts, n) || Crowd.PeerMessage(parts, n) || Shop.PeerMessage(parts, n) || Board.PeerMessage(parts, n) || Check.PeerMessage(parts, n);
 }
 
 function ThingSaid(out string parts[24], int n)
@@ -503,6 +508,21 @@ function MenuPaintCount(FEInGamePage P, Canvas C, float fScaleFactor)
 function bool MenuNotify(FEInGamePage P, UWindowDialogControl C, int Kind)
 {
     return Menu.Notify(P, C, Kind);
+}
+
+function BoardTick(FEQuidPage P, float dt)
+{
+    Board.Tick(P, dt);
+}
+
+function BoardPaint(FEQuidPage P, Canvas C)
+{
+    Board.Paint(P, C);
+}
+
+function BoardClick(FEQuidPage P, UWindowDialogControl C)
+{
+    Board.Click(P, C);
 }
 
 function ReviveTick(float dt)

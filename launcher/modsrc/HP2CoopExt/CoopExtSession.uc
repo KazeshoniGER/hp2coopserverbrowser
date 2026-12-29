@@ -53,6 +53,7 @@ const MANY = 6;
 const FOLLOWS_IN = 1800;      // a host that makes us load more often than FOLLOWS_MOST in this time ...
 const FOLLOWS_MOST = 50;      // ... plays on alone
 const MANY_WAIT = 30;         // ... and each one waits this long: no endless reloading
+const AGREED_FOR = 60;        // seconds: our vote for a duel counts
 const WORDS = 3;              // loads (and map changes) on the guest's word alone, in MANY_IN
 const CUT_WAIT_MAX = 120;     // a map change asked for waits for our cutscene; dropped after this
 const EXIT_CUT_WAIT = 20;     // ... for one that leads out, at most this long
@@ -118,6 +119,8 @@ var bool bExitOwed;           // guest: a cutscene of ours ended at an exit
 var int OwedAt;               // ... and the host said no then: asked again later
 var int DueAt[5];             // host: requests to be done; guest: a load to be done
 var string DueMap[5];
+var string AgreedMap;         // host: the duel we voted for ...
+var int AgreedAt;             // ... then
 var int AdvancedAt;           // host: we load or leave this map already
 var int SavedAt;              // host: our last save, 0: none on this map
 var bool bAutoSave;           // host: that one was made by the game itself, in both games
@@ -178,6 +181,7 @@ function LevelReset()
         WishAt[i] = 0;
         DueAt[i] = 0;
     }
+    AgreedAt = 0;
     AdvancedAt = 0;
     bToldHere = false;
     LoadAt = 0;
@@ -319,6 +323,9 @@ function bool CatchTravel(string map)
     // the main menu: we leave the game, the partner stays
     if (!Mgr.KnownMap(map))
         return false;
+    // (which match: both games go to the same one)
+    if (map ~= "Quidditch" && (Mgr.bIsHost || !(Mgr.PendingFollowMap ~= map)))
+        CoopExtMain(Mgr.Ext).Progress.TellMatch();
     if (Mgr.bIsHost)
     {
         // the guest's refused cutscene to this very exit first: it changes
@@ -879,6 +886,27 @@ function bool MayGoOnWord()
     return true;
 }
 
+// Host: our own yes to the duel the guest buys: as if we went there ourselves.
+function Agree(int rank)
+{
+    if (!Mgr.bIsHost || rank < 1 || rank > 10)
+        return;
+    AgreeTo("Duel"$Right("0"$rank, 2));
+}
+
+function AgreeTo(string map)
+{
+    if (!Mgr.bIsHost)
+        return;
+    AgreedMap = map;
+    AgreedAt = Max(1, Mgr.WallSeconds());
+}
+
+function bool Agreed(string map)
+{
+    return AgreedAt != 0 && map ~= AgreedMap && !Mgr.WallPassed(AgreedAt, AGREED_FOR);
+}
+
 // Host: the map change the guest asked for. True: done.
 function bool DoTravel()
 {
@@ -893,7 +921,19 @@ function bool DoTravel()
             Refuse(K_TRAVEL);
         return false;
     }
+    if (Agreed(DueMap[K_TRAVEL]) && !Cut.Owes())
+    {
+        AgreedAt = 0;
+        DueAt[K_TRAVEL] = 0;
+        Mgr.LogMsg("session: to "$DueMap[K_TRAVEL]$", we voted for it");
+        Cut.Settled();
+        Mgr.ShowMsg(Mgr.MsgFollowing, Mgr.RemoteName, DueMap[K_TRAVEL]);
+        Mgr.Player.LoadLevel(DueMap[K_TRAVEL]$".unr");
+        return true;
+    }
     why = HasExit(DueMap[K_TRAVEL], true);
+    if (Agreed(DueMap[K_TRAVEL]))
+        why = 2;
     if (why != 2 && !OnWord(TravelWords, TravelSpanAt))
     {
         if (Mgr.MayPeerSay())
@@ -1093,7 +1133,7 @@ function Asked(int kind, string map)
         if (DueAt[kind] != 0 || (Mgr.Level.TimeSeconds < ExitLookAt && ExitLookAt - Mgr.Level.TimeSeconds < 1))
             return;
         ExitLookAt = Mgr.Level.TimeSeconds + 0.3;
-        ok = Mgr.KnownMap(map) && HasExit(map, false) != 0;
+        ok = Mgr.KnownMap(map) && (Agreed(map) || HasExit(map, false) != 0);
     }
     else
         return;
@@ -1473,6 +1513,7 @@ function MenuTick()
     local CoopExtMatch m;
 
     bOpen = MenuOpen();
+    CoopExtMain(Mgr.Ext).Board.Watch();
     if ((bMenuWas && !bOpen) || (bSceneWas && !Mgr.InCutscene()))
         LetGoOfKeys();
     bSceneWas = Mgr.InCutscene();
@@ -1482,7 +1523,10 @@ function MenuTick()
         bMenuAsked = false;
     else if (Paused() && !bOpen && !bMenuWas && !bMenuGiven && !Mgr.InCutscene())
     {
-        m.OpenMenu();
+        if (CoopExtMain(Mgr.Ext).Board.bTheirs)
+            m.OpenMenu("QUID");
+        else
+            m.OpenMenu();
         bOpen = MenuOpen();
         bMenuGiven = bOpen;
     }
@@ -1563,7 +1607,8 @@ function bool MayPause()
 // still reading (options, map) stays.
 function EndPause()
 {
-    if (Paused() && MenuOpen() && Book().curPage == Book().InGamePage && Mgr.bConnected)
+    if (Paused() && MenuOpen() && Mgr.bConnected && (Book().curPage == Book().InGamePage
+        || (bMenuGiven && Book().curPage == Book().QuidPage && FEQuidPage(Book().QuidPage).ConfirmReplay == None)))
     {
         CoopExtMain(Mgr.Ext).Match.CloseMenu();
         LetGoOfKeys();

@@ -1292,7 +1292,7 @@ index 838be1d..3f837ec 100644
 +    bAlwaysTick=True
 +}
 diff --git a/a/CoopManager.uc b/b/CoopManager.uc
-index fde2c92..8520a37 100644
+index fde2c92..b4d5825 100644
 --- a/a/CoopManager.uc
 +++ b/b/CoopManager.uc
 @@ -5,14 +5,14 @@
@@ -2843,7 +2843,7 @@ index fde2c92..8520a37 100644
          if (Player != None)
          {
              Puppet.SetOwner(Player);
-@@ -607,11 +1559,297 @@ function UpdatePuppet()
+@@ -607,11 +1559,298 @@ function UpdatePuppet()
          }
          else
              Puppet.PlaceFirstTime(RLoc, RRot, RLoc, RRot);
@@ -2956,6 +2956,7 @@ index fde2c92..8520a37 100644
 +      case "MOP":
 +      case "MQA":
 +      case "RJALIVE":
++      case "QBM":
 +        return 1;
 +      case "EN":
 +      case "CN":
@@ -3141,7 +3142,7 @@ index fde2c92..8520a37 100644
  }
  
  function HidePuppet()
-@@ -626,17 +1864,70 @@ function HidePuppet()
+@@ -626,17 +1865,70 @@ function HidePuppet()
  
  event Tick(float dt)
  {
@@ -3215,7 +3216,7 @@ index fde2c92..8520a37 100644
          }
      }
  
-@@ -645,7 +1936,8 @@ event Tick(float dt)
+@@ -645,7 +1937,8 @@ event Tick(float dt)
          SendAccum += dt;
          if (SendAccum >= SEND_RATE)
          {
@@ -3225,7 +3226,7 @@ index fde2c92..8520a37 100644
              SendState();
          }
  
-@@ -655,16 +1947,16 @@ event Tick(float dt)
+@@ -655,16 +1948,16 @@ event Tick(float dt)
              PingAccum = 0.0;
              PingSeq++;
              PingSentAt = Level.TimeSeconds;
@@ -3246,7 +3247,7 @@ index fde2c92..8520a37 100644
          DebugLog("announced map "$LastAnnouncedMap);
      }
  
-@@ -683,7 +1975,7 @@ event Tick(float dt)
+@@ -683,7 +1976,7 @@ event Tick(float dt)
                  EstLossPct = 100;
          }
          StatsAccum = 0.0;
@@ -3255,7 +3256,7 @@ index fde2c92..8520a37 100644
      }
  
      if (bConnected)
-@@ -691,10 +1983,7 @@ event Tick(float dt)
+@@ -691,10 +1984,7 @@ event Tick(float dt)
          if (Level.TimeSeconds - LastRecvTime > DROP_TIMEOUT)
          {
              LogMsg("connection to "$RemoteName$" timed out");
@@ -3267,7 +3268,7 @@ index fde2c92..8520a37 100644
          }
          else if (Level.TimeSeconds - LastRecvTime > HIDE_TIMEOUT)
          {
-@@ -725,7 +2014,7 @@ function SendState()
+@@ -725,7 +2015,7 @@ function SendState()
              chanLoop = 1;
      }
  
@@ -3276,7 +3277,7 @@ index fde2c92..8520a37 100644
          $"|"$Player.Location.X
          $"|"$Player.Location.Y
          $"|"$Player.Location.Z
-@@ -739,9 +2028,13 @@ function SendState()
+@@ -739,9 +2029,13 @@ function SendState()
          $"|"$Player.Health
          $"|"$chanAnim
          $"|"$chanRate
@@ -3292,7 +3293,7 @@ index fde2c92..8520a37 100644
      SentCount++;
  }
  
-@@ -757,15 +2050,20 @@ function OnPreTravel()
+@@ -757,15 +2051,20 @@ function OnPreTravel()
  
  event Destroyed()
  {

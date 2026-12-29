@@ -11,6 +11,7 @@ const SOLD_TIME = 15.0;
 
 var CoopManager Mgr;
 var float SoldAt;             // 0: nothing yet
+var int SoldRank;             // a duel: which one
 
 function CoopExtShop Shop()
 {
@@ -164,6 +165,8 @@ state MakePurchase
     {
         Super.BeginState();
         SoldAt = Level.TimeSeconds;
+        if (Vendor.IsDuelVendor())
+            SoldRank = Vendor.DuelRank;
         if (Shop() != None)
             Shop().Sold(self);
     }

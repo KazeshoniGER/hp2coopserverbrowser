@@ -2,6 +2,16 @@
 
 What is new for players in each release. `release.bat` takes the sections of all versions since the last release as the release notes on GitHub, so each section lists only what changed since the version before, in plain words.
 
+## 0.1.21
+
+- **Duels with the students are one duel for both.** No matter who talks to the student: you both vote. If the host says yes, or you both do, the duel starts for both of you at once. Without the host's yes there is no duel and no beans are spent. The vote reaches the host anywhere on the map.
+- **A won duel counts for both.** The next student is free in both games, whoever won. Saves in which one of you was ahead catch up by themselves.
+- **No more dead end after a few duels.** The host's game refused to go along when the guest had started several, while the guest had already paid and the student was gone.
+- **Throwing a spell back glows properly.** Hold the mouse button with the third duel spell and a golden glow grows at the wand, for the one who duels and the one who watches. Before it was only a small yellow dot.
+- **The same Quidditch match for both.** One of you could see Slytherin while the other saw Hufflepuff. Now both games play the match that was picked, and matches one of you has won count for both.
+- **Read the Quidditch board together.** When one of you walks up to the board, the other sees the same page instead of the ESC menu, with your partner's mouse and a frame around the match they click.
+- Host and guest need this same version.
+
 ## 0.1.20
 
 - **The crab lift in the first dungeon always opens.** If both games set the lift going almost at the same moment, the sides of the cage came up but did not fold down, and the crabs stayed locked in for both of you. Now they always fold down. The same goes for everything else that moves in several steps.

@@ -5,6 +5,9 @@
 // vote: agree with a click, as in the game. Two votes against each other are a
 // tie, and then the host's counts, so the host's click settles it at once and
 // the guest's waits for the host's for a moment.
+// A duel with a student is one for both and takes both to another map: it needs
+// the host's yes, wherever the host is on the map, and then nobody has to agree
+// a second time on the way (CoopExtSession.Agree).
 //
 // SH|map|sub|...    from the buyer (the sale runs in the buyer's game):
 //   T|seller|line               a line is said (LINE_...)
@@ -31,7 +34,12 @@ const LINE_LAST = 8;
 const AT_SELLER = 600.0;      // where the partner stands who buys
 const NEAR = 1500.0;          // who is no farther from the seller has a vote
 const VOTE_TIME = 10.0;       // ... for so long: the buttons take the mouse
+const DUEL_TIME = 15.0;       // ... for a duel
+const DUEL_SLEEPY = 10.0;
+const UNSOLD_AFTER = 30.0;    // still here so long after a duel was bought: it can be bought again
 const HEAR_TIME = 1.5;        // the other game answers an offer by then, or has no vote
+const HEAR_DUEL = 5.0;         // ... an offer for a duel, said again until then
+const AGAIN = 0.7;
 const GRAB_EVERY = 1.0;
 const SLEEPY = 60.0;          // no vote for so long after one was not used
 const SPELL_WAIT = 0.4;       // the click on a button is no spell
@@ -47,16 +55,18 @@ var float ScanAt;
 // our own sale
 var int Round, MyPick, PeerPick;
 var bool bPeerHeard;
-var float OfferAt, PickAt;
+var float OfferAt, PickAt, ToldAt;
 // the partner's
 var bool bBar;                // their offer stands
 var bool bGrab;               // ... and we can click
+var bool bAwait;              // ... or could, once we are free (a duel)
+var float PeerOfferAt;
 var int PeerRound, OurVote, BuyerPick;
 var float GrabAt, SleepyUntil, NoSpellUntil;
 var bool bLoose;              // the mouse button was up since the bar came
 var int GrabHealth;
 var float Tokens, TokensAt;
-var string MsgBought, MsgWait, MsgHostSays, MsgVote;
+var string MsgBought, MsgWait, MsgHostSays, MsgVote, MsgDuelHost;
 
 function Init(CoopManager m)
 {
@@ -65,6 +75,7 @@ function Init(CoopManager m)
     MsgWait = Mgr.Text("MsgShopWait");
     MsgHostSays = Mgr.Text("MsgShopHost");
     MsgVote = Mgr.Text("MsgShopVote");
+    MsgDuelHost = Mgr.Text("MsgDuelHost");
 }
 
 function LevelReset()
@@ -119,6 +130,32 @@ function Equip()
     }
 }
 
+// A duel that was paid, and we did not get there: its student offers it again.
+function Unsold()
+{
+    local int i;
+    local CoopVendor v;
+
+    for (i = 0; i < NumSellers; i++)
+    {
+        if (Kept.ShopSeller[i] == None || Kept.ShopSeller[i].bDeleteMe)
+            continue;
+        v = CoopVendor(Kept.ShopSeller[i].managerVendor);
+        if (v == None || v.SoldRank == 0 || v == Kept.ShopMine || Mgr.Level.TimeSeconds - v.SoldAt < UNSOLD_AFTER)
+            continue;
+        if (Kept.ShopSeller[i].DuelRank == 0)
+            Kept.ShopSeller[i].DuelRank = v.SoldRank;
+        v.SoldRank = 0;
+    }
+}
+
+function float VoteTime(Characters c)
+{
+    if (c != None && c.IsDuelVendor())
+        return DUEL_TIME;
+    return VOTE_TIME;
+}
+
 function Characters Seller(string nm)
 {
     local int i;
@@ -145,11 +182,18 @@ function Tick(float dt)
     {
         ScanAt = Mgr.Level.TimeSeconds + 1;
         Equip();
+        Unsold();
     }
     if (Kept.ShopMine != None)
+    {
+        if (OfferAt != 0 && !bPeerHeard && Kept.ShopMine.Vendor.IsDuelVendor() && Mgr.Level.TimeSeconds - ToldAt > AGAIN)
+            TellOffer(Kept.ShopMine);
         Settle();
+    }
     if (bGrab)
         VoteTick();
+    else if (bAwait)
+        AwaitTick();
     if (Kept.ShopTheirs != None && (!Mgr.bConnected || Mgr.RemoteMap != Mgr.MapName()))
         ClosePeer();
 }
@@ -211,6 +255,12 @@ function Offer(CoopVendor v)
     PeerPick = VOTE_THINKS;
     bPeerHeard = false;
     OfferAt = Mgr.Level.TimeSeconds;
+    TellOffer(v);
+}
+
+function TellOffer(CoopVendor v)
+{
+    ToldAt = Mgr.Level.TimeSeconds;
     Tell("O|"$v.Vendor.Name$"|"$Round$"|"$v.nCurrPrice);
 }
 
@@ -243,7 +293,13 @@ function Settle()
         k = MyPick;
     if (k == 0)
         return;
-    if (MyPick != VOTE_NONE && k != MyPick)
+    // (a duel takes the host along: never without their yes)
+    if (k == VOTE_YES && PeerPick != VOTE_YES && !Mgr.bIsHost && Mgr.bConnected && v.Vendor.IsDuelVendor())
+    {
+        k = VOTE_NO;
+        Mgr.ShowMsg(MsgDuelHost, Mgr.RemoteName);
+    }
+    else if (MyPick != VOTE_NONE && k != MyPick)
         Mgr.ShowMsg(MsgHostSays, Mgr.RemoteName);
     OfferAt = 0;                // (once)
     v.Decide(k == VOTE_YES);
@@ -253,9 +309,11 @@ function bool PeerStillVotes()
 {
     if (PeerPick != VOTE_THINKS || Mgr.RemoteMap != Mgr.MapName())
         return false;
+    if (!bPeerHeard && Kept.ShopMine.Vendor.IsDuelVendor())
+        return Mgr.Level.TimeSeconds - OfferAt < HEAR_DUEL;
     if (!bPeerHeard)
         return Mgr.Level.TimeSeconds - OfferAt < HEAR_TIME;
-    return Mgr.Level.TimeSeconds - OfferAt < VOTE_TIME + HEAR_TIME;
+    return Mgr.Level.TimeSeconds - OfferAt < VoteTime(Kept.ShopMine.Vendor) + HEAR_TIME;
 }
 
 function Sold(CoopVendor v)
@@ -289,6 +347,8 @@ function bool PeerMessage(out string parts[24], int n)
     {
         if (Kept.ShopMine != None && OfferAt != 0 && int(parts[5]) == Round)
         {
+            if (!bPeerHeard && MyPick != VOTE_NONE)
+                Tell("P|"$Round$"|"$MyPick);
             bPeerHeard = true;
             PeerPick = Clamp(int(parts[6]), VOTE_NONE, VOTE_THINKS);
             Settle();
@@ -310,7 +370,11 @@ function bool PeerMessage(out string parts[24], int n)
     }
     c = Seller(parts[5]);
     if (c == None || CoopVendor(c.managerVendor) == None || Mgr.Puppet == None || VSize(Mgr.Puppet.Location - c.Location) > AT_SELLER)
+    {
+        if (parts[4] == "O" && Mgr.MayPeerSay())
+            Mgr.LogMsg("shop: no offer from "$parts[5]$" for us, seller here "$(c != None)$", partner here "$(Mgr.Puppet != None));
         return true;
+    }
     if (parts[4] == "T")
     {
         k = Clamp(int(parts[6]), 1, LINE_LAST);
@@ -325,16 +389,31 @@ function bool PeerMessage(out string parts[24], int n)
         Mgr.ShowMsg(Mgr.StrReplace(Mgr.StrReplace(MsgBought, "{item}", Mgr.Text("ShopItem"$int(c.CharacterSells))), "{n}",
             string(Clamp(int(parts[6]), 0, MOST_PRICE))), Mgr.RemoteName);
     }
+    // (said again: they have not heard our answer yet)
+    else if (parts[4] == "O" && n >= 8 && bBar && Kept.ShopTheirs == c && int(parts[6]) == PeerRound)
+    {
+        if (bGrab || bAwait)
+            Tell("V|"$PeerRound$"|"$VOTE_THINKS);
+        else
+            Tell("V|"$PeerRound$"|"$OurVote);
+    }
     else if (parts[4] == "O" && n >= 8)
     {
         OpenPeer(c);
         PeerRound = int(parts[6]);
+        PeerOfferAt = Mgr.Level.TimeSeconds;
+        bAwait = false;
         BuyerPick = VOTE_NONE;
         OurVote = VOTE_NONE;
         bBar = true;
         CoopVendor(c.managerVendor).LoadBar(Clamp(int(parts[7]), 0, MOST_PRICE));
         if (MayVote(c))
             Grab();
+        else if (c.IsDuelVendor())
+        {
+            bAwait = true;
+            Tell("V|"$PeerRound$"|"$VOTE_THINKS);
+        }
         else
             Tell("V|"$PeerRound$"|"$VOTE_NONE);
     }
@@ -365,6 +444,7 @@ function CloseBar()
 {
     Release();
     bBar = false;
+    bAwait = false;
 }
 
 // What they hear: the seller speaks, and the partner's own question.
@@ -404,10 +484,12 @@ function Speak(Characters c, int k)
 
 function bool MayVote(Characters c)
 {
-    local harry h;
+    local float wait;
 
-    h = Mgr.Player;
-    return Mgr.Level.TimeSeconds >= SleepyUntil && Mgr.Level.TimeSeconds - GrabAt >= GRAB_EVERY && VSize(h.Location - c.Location) < NEAR && Free();
+    if (c.IsDuelVendor())
+        wait = SLEEPY - DUEL_SLEEPY;
+    return Mgr.Level.TimeSeconds >= SleepyUntil - wait && Mgr.Level.TimeSeconds - GrabAt >= GRAB_EVERY
+        && (c.IsDuelVendor() || VSize(Mgr.Player.Location - c.Location) < NEAR) && Free();
 }
 
 function bool Free()
@@ -419,8 +501,21 @@ function bool Free()
         && !CoopExtMain(Mgr.Ext).Match.Running() && !HPHud(h.myHUD).bCutSceneMode && !HPConsole(h.Player.Console).menuBook.bIsOpen;
 }
 
+// In the air, in a book, hurt: the buttons come as soon as we are free.
+function AwaitTick()
+{
+    if (Kept.ShopTheirs == None || Kept.ShopTheirs.bDeleteMe || Mgr.Level.TimeSeconds - PeerOfferAt > DUEL_TIME)
+    {
+        bAwait = false;
+        Tell("V|"$PeerRound$"|"$VOTE_NONE);
+    }
+    else if (MayVote(Kept.ShopTheirs))
+        Grab();
+}
+
 function Grab()
 {
+    bAwait = false;
     bGrab = true;
     bLoose = false;
     GrabAt = Mgr.Level.TimeSeconds;
@@ -457,13 +552,15 @@ function VoteTick()
 {
     local CoopVendor v;
     local int k;
+    local bool bLate;
 
+    bLate = Mgr.Level.TimeSeconds - PeerOfferAt > VoteTime(Kept.ShopTheirs);
     if (Kept.ShopTheirs != None && !Kept.ShopTheirs.bDeleteMe)
         v = CoopVendor(Kept.ShopTheirs.managerVendor);
     // hurt, caught by a scene, too late: we go on, without a vote
-    if (v == None || !Free() || Mgr.Player.GetHealthCount() < GrabHealth || Mgr.Level.TimeSeconds - GrabAt > VOTE_TIME)
+    if (v == None || !Free() || Mgr.Player.GetHealthCount() < GrabHealth || bLate)
     {
-        if (Mgr.Level.TimeSeconds - GrabAt > VOTE_TIME)
+        if (bLate)
             SleepyUntil = Mgr.Level.TimeSeconds + SLEEPY;
         Release();
         Tell("V|"$PeerRound$"|"$VOTE_NONE);
@@ -478,6 +575,8 @@ function VoteTick()
         return;
     v.ClickSound(k == VOTE_YES);
     OurVote = k;
+    if (k == VOTE_YES && v.Vendor.IsDuelVendor())
+        CoopExtMain(Mgr.Ext).Session.Agree(v.Vendor.DuelRank);
     Release();
     Tell("V|"$PeerRound$"|"$k);
 }

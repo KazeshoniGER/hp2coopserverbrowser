@@ -105,6 +105,8 @@ var int OwnSel;                // our own choice while we watch, -1: none kept
 var name OpAnim, OpChanAnim;
 var float OpCharge, HCharge;   // -1 = no glow
 var int HGlowSpell, OpGlowSpell;  // the spell the shown glow is for
+var float GuardCharge;        // we hold the spell that throws back: so far has its glow grown
+var int DuelPrize[10];        // beans the game gives for a duel
 var bool bOverSet;             // we set bDuelIsOver ourselves
 var bool bFrozen;                  // our figure is off the stage, the next three are its own values
 var bool bOldCollide, bOldBlockActors, bOldBlockPlayers;
@@ -336,10 +338,44 @@ function bool Playing()
     return Phase == ST_PLAY;
 }
 
+// The spell that throws back glows like the other two and grows while its
+// button is held. (The game shows a small dot that never changes.)
+function GuardGlow(float dt)
+{
+    local baseWand w;
+    local harry h;
+
+    h = Mgr.Player;
+    if (h == None || !h.bInDuelingMode || h.CurrentDuelSpell != 2)
+    {
+        GuardCharge = 0;
+        return;
+    }
+    w = baseWand(h.Weapon);
+    if (w == None || w.fxChargeParticles == None || w.fxChargeParticles.bDeleteMe)
+        return;
+    // (not the shield it shows as a spell bounces off)
+    if (w.fxChargeParticles.Class == class'duelExpelliarmus_fly')
+    {
+        w.FlashChargeParticles(class'CoopGuardGlow');
+        if (w.fxChargeParticles == None)
+            return;
+        w.fxChargeParticles.SetLocation(w.GetWandEndPoint());
+        w.fxChargeParticles.EnableEmission(true);
+    }
+    if (h.bIsAiming)
+        GuardCharge = FMin(1.0, GuardCharge + dt / FMax(0.1, w.fSpellChargeTimeSpan));
+    else
+        GuardCharge = 0;
+    if (w.fxChargeParticles.Class == class'CoopGuardGlow')
+        w.ScaleParticles(w.fxChargeParticles, w.GetChargeParticleFXScale(GuardCharge));
+}
+
 function Tick(float dt)
 {
     local int k;
 
+    GuardGlow(dt);
     // the partner left and we play on alone: the match is ours again
     if (!Mgr.bConnected)
     {
@@ -425,6 +461,8 @@ function Open(int k)
     MatchMap = Mgr.MapName();
     if (Mgr.Player != None)
         Kept.DuelOp = Duellist(Mgr.Player.DuelOpponent);
+    if (k == KIND_DUEL)
+        KnowDuel();
     WonName = '';
     LostName = '';
     if (Kept.DuelOp != None)
@@ -449,6 +487,19 @@ function Open(int k)
     SendState();
     if (bPeerOpen && BothOpenAt == 0)
         BothOpenAt = Mgr.WallSeconds();
+}
+
+// Which duel this is, the same in both games: the game itself knows it only
+// where it was bought, and there alone it would count as won.
+function KnowDuel()
+{
+    local int n;
+
+    n = int(Mid(MatchMap, 4));
+    if (Mgr.Player == None || Left(MatchMap, 4) != "DUEL" || n < 1 || n > 10 || Mgr.Player.DuelRankOppon == n)
+        return;
+    Mgr.Player.DuelRankOppon = n;
+    Mgr.Player.DuelRankBeans = DuelPrize[n - 1];
 }
 
 function string KindName()
@@ -607,7 +658,7 @@ function SendState()
 }
 
 // Opens the ESC menu with our two buttons, as the game does for its kiosks.
-function OpenMenu()
+function OpenMenu(optional string page)
 {
     local HPConsole c;
 
@@ -618,7 +669,9 @@ function OpenMenu()
         return;
     c.bQuickKeyEnable = False;
     c.LaunchUWindow(True);
-    c.menuBook.OpenBook("INGAME");
+    if (page == "")
+        page = "INGAME";
+    c.menuBook.OpenBook(page);
 }
 
 // From the ESC menu: 1 = me, 2 = the partner.
@@ -1403,6 +1456,8 @@ function PartnerGlow()
     if (Kept.HChargeFX == None)
     {
         c = hw.GetChargeParticleClass(SpellClass(HSpell));
+        if (HSpell == 3)
+            c = class'CoopGuardGlow';
         if (c == None || !MayShow(4))
             return;
         Kept.HChargeFX = Mgr.Spawn(c, , , loc);
@@ -1469,6 +1524,8 @@ function string Charge(baseWand w)
 {
     if (w == None || w.fxChargeParticles == None || !w.fxChargeParticles.bEmit)
         return "-1";
+    if (w.Owner == Mgr.Player && Mgr.Player.CurrentDuelSpell == 2)
+        return string(GuardCharge);
     return string(w.fSpellCharge);
 }
 
@@ -2151,4 +2208,14 @@ function string HintText()
 defaultproperties
 {
     OwnSel=-1
+    DuelPrize(0)=10
+    DuelPrize(1)=15
+    DuelPrize(2)=20
+    DuelPrize(3)=25
+    DuelPrize(4)=35
+    DuelPrize(5)=50
+    DuelPrize(6)=70
+    DuelPrize(7)=100
+    DuelPrize(8)=150
+    DuelPrize(9)=200
 }

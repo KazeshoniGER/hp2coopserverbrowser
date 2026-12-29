@@ -2,6 +2,9 @@
 // CoopExtProgress - what the players have achieved: spells, cards, beans,
 // ingredients, points, results, and the state of the story.
 //
+//  - Duels: the next student is there for both. The game counts a won duel
+//    only where it was bought (CoopExtMatch.KnowDuel), so older saves differ:
+//    each tells how far it is (PGD), and the other catches up.
 //  - Chapter start (co-op and solo): the launcher writes what lies in levels
 //    that are closed by then; it is given once, before the map loads anew.
 //  - Spells: known to one, known to both (lessons).
@@ -49,6 +52,10 @@ var float StockAt, OweAt, TotalAt, CardsAt;
 var string TotalSaid;
 var int PeerCards[4];           // the partner's cards as last told
 var float PeerCardsAt;
+var float DuelsAt;
+var int SaidDuels;
+var string SaidQuid;
+var float QuidAt;              // our duel rank as last told
 var int SentSpells;             // our spell book as last told to the partner
 var float SpellsSentAt;
 var string SentPoints;          // host: house points as last told
@@ -79,6 +86,8 @@ const TOTAL_EVERY = 5.0;
 const DIFF_AFTER = 5.0;         // a difference that stays this long is one
 const STOCK_SPAN = 600;         // seconds
 const CARDS_EVERY = 8.0;
+const DUELS_EVERY = 5.0;
+const DUELS_MOST = 11;          // all ten won
 const CARDS_MAX = 12;           // cards the guest may bring in STOCK_SPAN
 const NUM_CARDS = 101;
 const CARD_BITS = 26;           // cards in one number of a message
@@ -122,6 +131,7 @@ function LinkReset()
     SeenPoints = -1;
     TotalSaid = "";
     PeerCardsAt = 0;
+    DuelsAt = -100;
     ForgetStock();
 }
 
@@ -131,6 +141,8 @@ function Tick(float dt)
     PointsTick();
     StockTick();
     CardsTick();
+    DuelsTick();
+    QuidTick();
     AskTick();
 }
 
@@ -608,6 +620,93 @@ function CardsTick()
     Mgr.SendPeer("PGC"$CardBits(false));
 }
 
+// Quidditch: the matches we have won, so the board is the same in both games.
+function QuidTick()
+{
+    local string s;
+    local harry p;
+    local int i;
+
+    p = Mgr.Player;
+    if (!Mgr.bConnected || p == None || Mgr.Level.TimeSeconds - QuidAt < 1 || Pending() || Mgr.bChapterReload || Mgr.bRejoinLoad
+        || Mgr.RemoteMap != Mgr.MapName() || Mgr.MapName() == "QUIDDITCH" || !CoopExtMain(Mgr.Ext).Session.SameWorld())
+        return;
+    s = "PGQ";
+    for (i = 0; i < 6; i++)
+        s = s$"|"$p.quidGameResults[i].myScore$","$p.quidGameResults[i].OpponentScore$","$int(p.quidGameResults[i].bWon);
+    if (s == SaidQuid && Mgr.Level.TimeSeconds - QuidAt < DUELS_EVERY)
+        return;
+    QuidAt = Mgr.Level.TimeSeconds;
+    SaidQuid = s;
+    Mgr.SendPeer(s);
+}
+
+function TakeQuid(out string parts[24])
+{
+    local harry p;
+    local string f[24];
+    local int i;
+
+    p = Mgr.Player;
+    if (Pending() || p == None || Mgr.RemoteMap != Mgr.MapName() || Mgr.MapName() == "QUIDDITCH" || CoopExtMain(Mgr.Ext).Session.OldWorld())
+        return;
+    for (i = 0; i < 6; i++)
+    {
+        if (p.quidGameResults[i].bWon || class'CoopManager'.static.StrSplit(parts[3 + i], ",", f) < 3 || f[2] != "1")
+            continue;
+        p.quidGameResults[i].myScore = Num(f[0], 0, 9999);
+        p.quidGameResults[i].OpponentScore = Num(f[1], 0, 9999);
+        p.quidGameResults[i].HousePoints = Max(p.quidGameResults[i].myScore - p.quidGameResults[i].OpponentScore, 0);
+        p.quidGameResults[i].bWon = true;
+        p.quidGameResults[i].bLocked = false;
+        Mgr.LogMsg("quidditch: "$Mgr.RemoteName$" has won match "$i);
+    }
+}
+
+// Who starts a match says which: the game chooses the opponent by it.
+function TellMatch()
+{
+    if (Mgr.bConnected && Mgr.Player != None)
+        Mgr.SendPeer("PGN|"$Mgr.Player.curQuidMatchNum);
+}
+
+function TakeMatch(int i)
+{
+    if (Pending() || Mgr.Player == None || Mgr.MapName() == "QUIDDITCH")
+        return;
+    if (Mgr.Player.curQuidMatchNum != i)
+        Mgr.LogMsg("quidditch: match "$i$" as "$Mgr.RemoteName$", ours was "$Mgr.Player.curQuidMatchNum);
+    Mgr.Player.curQuidMatchNum = i;
+}
+
+function DuelsTick()
+{
+    if (!Mgr.bConnected || Mgr.Player == None || Pending() || Mgr.bChapterReload || Mgr.bRejoinLoad || Mgr.RemoteMap != Mgr.MapName()
+        || !CoopExtMain(Mgr.Ext).Session.SameWorld()
+        || (Mgr.Player.DuelRankHarry == SaidDuels && Mgr.Level.TimeSeconds - DuelsAt < DUELS_EVERY))
+        return;
+    DuelsAt = Mgr.Level.TimeSeconds;
+    SaidDuels = Mgr.Player.DuelRankHarry;
+    Mgr.SendPeer("PGD|"$SaidDuels);
+}
+
+// The partner has won more duels: their next student waits for us, too.
+function TakeDuels(int rank)
+{
+    local Characters c;
+    local harry p;
+
+    p = Mgr.Player;
+    if (Pending() || Mgr.RemoteMap != Mgr.MapName() || CoopExtMain(Mgr.Ext).Session.OldWorld() || rank <= p.DuelRankHarry)
+        return;
+    Mgr.LogMsg("duels: "$Mgr.RemoteName$" is at "$rank$", we were at "$p.DuelRankHarry);
+    p.curWizardDuelRank = Max(0, p.curWizardDuelRank - (rank - p.DuelRankHarry));
+    p.DuelRankHarry = rank;
+    foreach Mgr.AllActors(class'Characters', c)
+        if (c.DuelRank > 0 && c.DuelLevelTrigger == None)
+            c.SetEverythingForTheDuel();
+}
+
 // A card the partner picked up is ours at the same moment. (It lay in our own
 // world: no limit as for those they only name, or it would be lost.)
 function PeerTook(HProp p)
@@ -828,9 +927,9 @@ function TakeResults(out string parts[24], int n)
     if (class'CoopManager'.static.StrSplit(parts[3], ",", f) >= 7)
     {
         p.curWizardDuel = Num(f[0], 0, 9);
-        p.curWizardDuelRank = Num(f[1], 0, 9);
+        p.curWizardDuelRank = Num(f[1], 0, 10);
         p.lastUnlockedDuelist = Num(f[2], 0, 9);
-        p.DuelRankHarry = Num(f[3], 0, 10);
+        p.DuelRankHarry = Num(f[3], 0, DUELS_MOST);
         p.DuelRankOppon = Num(f[4], 0, 10);
         p.DuelRankBeans = Num(f[5], 0, 999);
         p.curQuidMatchNum = Num(f[6], 0, 5);
@@ -940,6 +1039,21 @@ function bool PeerMessage(out string parts[24], int n)
     {
         if (n >= 4 && !Pending())
             TakeTotal(parts[3]);
+    }
+    else if (parts[2] == "PGD")
+    {
+        if (n >= 4)
+            TakeDuels(Num(parts[3], 0, DUELS_MOST));
+    }
+    else if (parts[2] == "PGQ")
+    {
+        if (n >= 9)
+            TakeQuid(parts);
+    }
+    else if (parts[2] == "PGN")
+    {
+        if (n >= 4)
+            TakeMatch(Num(parts[3], 0, 5));
     }
     else if (parts[2] == "PGC")
         TakeCards(parts, n);

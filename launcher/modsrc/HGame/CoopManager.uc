@@ -1668,6 +1668,7 @@ function int StreamFields(string kind)
       case "MOP":
       case "MQA":
       case "RJALIVE":
+      case "QBM":
         return 1;
       case "EN":
       case "CN":

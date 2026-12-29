@@ -117,6 +117,12 @@ function bool MenuNotify(FEInGamePage P, UWindowDialogControl C, int Kind)
     return false;
 }
 
+// ---- the Quidditch board's page (CoopQuidPage) ------------------------------
+
+function BoardTick(FEQuidPage P, float dt);
+function BoardPaint(FEQuidPage P, Canvas C);
+function BoardClick(FEQuidPage P, UWindowDialogControl C);
+
 // The skip key in a co-op cutscene (CoopHarry): only the extension skips.
 function SkipPressed();
 
