@@ -35,6 +35,7 @@ const MAX_TRIGS = 256;
 const SCAN_EVERY = 0.1;
 const SEND_BATCH = 10;        // movers one scan sends at most (below MV_RATE)
 const SETTLE_TIME = 0.25;     // a mover at rest glides this long to the partner's place
+const STEP_ASIDE = 32.0;     // a lift held up by our player tries again once they have moved this far
 const PATH_MARGIN = 96.0;     // a mover's place from the partner: this near its own path
 const CRATE_REACH = 4096.0;   // ... a crate: this near where it started
 const CRATE_GLIDE = 24.0;     // a crate further off (or 8 higher or lower) is put there: what lies between would stop it
@@ -63,6 +64,7 @@ var byte bSettle[512];        // gliding to the partner's place at rest
 var vector RestAt[512];       // a crate: where it stands in the partner's game
 var byte bRestDue[512];       // ... and must still get here
 var float RetryAt[512];
+var vector HeldUpAt[512];     // where our player was as it last set off to its place at rest
 var float StepAt[512];        // host: the second in which the guest moved it ...
 var byte Steps[512];          // ... and how often
 var byte SettleKey[512], SettlePrev[512];
@@ -306,6 +308,8 @@ function ScanMovers(bool here)
             // our glide to the partner's place: not a change of ours
             if (m.bInterpolating && m.KeyNum == SettleKey[i] && m.PrevKeyNum == SettleKey[i])
                 continue;
+            if (HeldUp(i, m))
+                continue;
             bSettle[i] = 0;
             // (another keyframe: something moved it on within our glide, and
             // one that takes no time is there already)
@@ -336,6 +340,35 @@ function ScanMovers(bool here)
             sent++;
         }
     }
+}
+
+// A lift that comes down on our player stops there, while it is down in the
+// partner's game. It goes on once our player has stepped aside.
+function bool HeldUp(int i, Mover m)
+{
+    if (m.bInterpolating || m.KeyNum != SettleKey[i] || m.IsA('GridMover')
+        || VSize(m.BasePos + m.KeyPos[m.KeyNum] - m.Location) < 2.0)
+        return false;
+    if (VSize(Mgr.Player.Location - HeldUpAt[i]) > STEP_ASIDE)
+        Settle(i, m, SettleKey[i], SettlePrev[i]);
+    return true;
+}
+
+// Glides to its keyframe key in SETTLE_TIME.
+function Settle(int i, Mover m, int key, int prev)
+{
+    m.OldPos = m.Location;
+    m.OldRot = m.Rotation;
+    m.KeyNum = key;
+    m.PrevKeyNum = key;   // no chaining on to the next keyframe
+    m.PhysAlpha = 0;
+    m.PhysRate = 1.0 / SETTLE_TIME;
+    m.SetPhysics(PHYS_MovingBrush);
+    m.bInterpolating = true;
+    bSettle[i] = 1;
+    SettleKey[i] = key;
+    SettlePrev[i] = prev;
+    HeldUpAt[i] = Mgr.Player.Location;
 }
 
 // A crate that could not be put where the partner has it, because our player
@@ -1071,17 +1104,7 @@ function Adopt(int i, Mover m, int key, int prev, bool bMoving, float alpha, flo
     }
     if (!bFar && VSize(m.BasePos + m.KeyPos[key] - loc) < 4.0)
     {
-        m.OldPos = m.Location;
-        m.OldRot = m.Rotation;
-        m.KeyNum = key;
-        m.PrevKeyNum = key;   // no chaining on to the next keyframe
-        m.PhysAlpha = 0;
-        m.PhysRate = 1.0 / SETTLE_TIME;
-        m.SetPhysics(PHYS_MovingBrush);
-        m.bInterpolating = true;
-        bSettle[i] = 1;
-        SettleKey[i] = key;
-        SettlePrev[i] = prev;
+        Settle(i, m, key, prev);
         return;
     }
     // stopped between keyframes, or a crate that is far off

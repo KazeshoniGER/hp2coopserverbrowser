@@ -448,6 +448,7 @@ function bool ShutsDoorway(Trigger t, out vector c, out vector d)
     local bool bRises, bNear;
 
     c = vect(0,0,0);
+    d = vect(0,0,0);
     foreach Mgr.AllActors(class'Actor', a, t.Event)
     {
         if (a.IsA('Sound_FX'))

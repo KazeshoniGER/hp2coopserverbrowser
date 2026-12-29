@@ -10,6 +10,8 @@ What is new for players in each release. `release.bat` takes the sections of all
 - **Throwing a spell back glows properly.** Hold the mouse button with the third duel spell and a golden glow grows at the wand, for the one who duels and the one who watches. Before it was only a small yellow dot.
 - **The same Quidditch match for both.** One of you could see Slytherin while the other saw Hufflepuff. Now both games play the match that was picked, and matches one of you has won count for both.
 - **Read the Quidditch board together.** When one of you walks up to the board, the other sees the same page instead of the ESC menu, with your partner's mouse and a frame around the match they click.
+- **Doors that come down behind you judge the way through correctly.** For some of them the mod took a slanted direction, so it could be wrong about whether you were both through. This affected at least one door each in the Spongify challenge, the way to the Slytherin common room and the Whomping Willow.
+- **Lifts end up at the same height for both.** If a lift came down on one of you, it stayed on your head in your game while it was down in your partner's. Now it goes on as soon as you step aside.
 - Host and guest need this same version.
 
 ## 0.1.20
