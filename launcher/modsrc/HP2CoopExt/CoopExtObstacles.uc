@@ -40,6 +40,8 @@ const REARM = 10.0;
 const RATE = 100.0;           // messages a second we take from the partner
 const BURST = 300.0;
 const ASK_RATE = 2.0;         // plants and padlocks long gone: answers a second
+const TURNS_EVERY = 0.5;
+const TURNS_REST = 2.0;       // unchanged for so long
 const SWITCH_AFTER = 4.0;     // the partner is here: the switched triggers are told then
 const SEEN = 2000.0;          // the guest sees a chest open from this near
 
@@ -65,6 +67,9 @@ var bool bPartnerHere, bMet;
 var string SwitchWas;          // guest: SwitchList when we met
 var bool bSwitched;           // guest: heard which triggers work
 var float SwitchAt;           // host: tell it then (0: done)
+var byte TurnWas[8];          // CoopKeep.TurnTrig: how it and its door were (0: not looked yet)
+var float TurnAt[8];          // ... since when
+var float TurnsLook;
 var float Tokens, TokensAt, AskTokens;
 
 function Init(CoopManager m, CoopExtWorld w)
@@ -92,6 +97,10 @@ function LevelReset()
     Tokens = BURST;
     AskTokens = MAX_OBST;
     SwitchWas = "";
+    TurnsLook = 0;
+    for (NumObst = 0; NumObst < ArrayCount(TurnWas); NumObst++)
+        TurnWas[NumObst] = 0;
+    NumObst = 0;
 }
 
 function LinkReset()
@@ -130,6 +139,7 @@ function Build()
     LevelReset();
     ForLevel = Mgr.Level;
     Kept.Roller = None;
+    FindTurns();
     foreach Mgr.AllActors(class'Actor', a)
     {
         if (BoulderChase(a) != None)
@@ -159,7 +169,7 @@ static function byte StateOf(Actor a)
     if (a == None || a.bDeleteMe)
         return 1;
     if (a.IsA('Trigger'))
-        return byte(!a.bCollideActors);
+        return byte(!a.bCollideActors && a.Group != 'CoopHeld');   // (that: asleep, see CoopExtGates)
     if (LumosTrigger(a) != None)
         return byte(LumosTrigger(a).bFirstEventSent);
     if (chestbronze(a) != None)
@@ -197,6 +207,7 @@ function Tick(float dt)
     bPartnerHere = here;
     if (SwitchAt > 0 && here && Mgr.Level.TimeSeconds > SwitchAt && Mgr.LinkHasRoom())
         TellSwitched();
+    TurnsTick(Mgr.Level.TimeSeconds);
     if (here && !Mgr.bIsHost)
         AskTick();
     Scan(here);
@@ -290,6 +301,89 @@ function string SwitchList()
     return s;
 }
 
+// A door whose two triggers switch each other in turn: with a player at each,
+// both games may have set them off in a different order. The door itself is the
+// same in both, so at rest it says which of them works.
+function TurnsTick(float now)
+{
+    local int i, k;
+    local Trigger t;
+    local bool on;
+
+    if (now < TurnsLook)
+        return;
+    TurnsLook = now + TURNS_EVERY;
+    for (i = 0; i < ArrayCount(Kept.TurnTrig); i++)
+    {
+        t = Kept.TurnTrig[i];
+        if (t == None || Kept.TurnDoor[i] == None)
+            continue;
+        k = 1 + int(Kept.TurnDoor[i].KeyNum != 0) + 2 * int(t.bInitiallyActive);
+        if (k != TurnWas[i] || Kept.TurnDoor[i].bInterpolating || Mgr.InCutscene())
+        {
+            TurnWas[i] = k;
+            TurnAt[i] = now;
+            continue;
+        }
+        on = (Kept.TurnDoor[i].KeyNum != 0) == (Kept.TurnOpen[i] != 0);
+        if (on == t.bInitiallyActive || now - TurnAt[i] < TURNS_REST)
+            continue;
+        t.bInitiallyActive = on;
+        World.Learn(t);
+        Mgr.LogMsg("trigger "$t.Name$" goes by its door again: "$on);
+    }
+}
+
+// Finds them, once: a save remembers them.
+function FindTurns()
+{
+    local Trigger t;
+    local Mover m;
+    local int n;
+
+    if (Kept.bTurns)
+        return;
+    Kept.bTurns = true;
+    foreach Mgr.AllActors(class'Trigger', t)
+    {
+        if (n >= ArrayCount(Kept.TurnTrig))
+            return;
+        if (t.InitialState != 'OtherTriggerToggles' || t.bTriggerOnceOnly || t.Event == '')
+            continue;
+        m = TurnsDoor(t);
+        if (m == None)
+            continue;
+        Kept.TurnTrig[n] = t;
+        Kept.TurnDoor[n] = m;
+        Kept.TurnOpen[n] = byte(t.bInitiallyActive == (m.KeyNum != 0));
+        n++;
+    }
+}
+
+// The door it moves through a dispatcher that switches the trigger itself too.
+function Mover TurnsDoor(Trigger t)
+{
+    local Dispatcher d;
+    local Mover m, found;
+    local int i;
+    local bool bSelf;
+
+    foreach Mgr.AllActors(class'Dispatcher', d, t.Event)
+        for (i = 0; i < ArrayCount(d.OutEvents); i++)
+        {
+            if (d.OutEvents[i] == '')
+                continue;
+            if (d.OutEvents[i] == t.Tag)
+                bSelf = true;
+            foreach Mgr.AllActors(class'Mover', m, d.OutEvents[i])
+                if (m.InitialState == 'TriggerToggle' && m.NumKeys == 2)
+                    found = m;
+        }
+    if (bSelf)
+        return found;
+    return None;
+}
+
 // Guest: ours are the same. (Set, not set off: what followed from the switch
 // has its own sync.)
 function PeerSwitched(string s)
@@ -312,6 +406,7 @@ function PeerSwitched(string s)
             continue;
         Mgr.LogMsg("trigger "$t.Name$" works as in "$Mgr.RemoteName$"'s game: "$on);
         t.bInitiallyActive = on;
+        World.Learn(t);
         if (t.IsA('spellTrigger'))
             t.bProjTarget = on;
     }
@@ -336,6 +431,7 @@ function Scan(bool here)
         if (now != bCleared[i])
         {
             bCleared[i] = now;
+            Regrown(i);
             if (WantAt[i] == 0 || bWant[i] != now)
                 Gen[i]++;
         }
@@ -355,6 +451,7 @@ function Scan(bool here)
                 WantAt[i] = 0;
                 Change(Kept.Obst[i], bWant[i] != 0, i);
                 bCleared[i] = StateOf(Kept.Obst[i]);
+                Regrown(i);
             }
         }
         if (here && Gen[i] != SentGen[i] && sent < SEND_BATCH && Mgr.LinkHasRoom())
@@ -364,6 +461,13 @@ function Scan(bool here)
             sent++;
         }
     }
+}
+
+// Slime that is there again: what follows when it goes follows once more.
+function Regrown(int i)
+{
+    if (bCleared[i] == 0 && ComesBack(Kept.Obst[i]))
+        bSetOff[i] = 0;
 }
 
 // As the game does it when a spell hits, but what starts a cutscene or
@@ -393,6 +497,7 @@ function Change(Actor a, bool bClear, int i)
         {
             a.SetCollision(true);
             a.bProjTarget = a.default.bProjTarget;
+            World.Learn(Trigger(a));
         }
         return;
     }
@@ -639,7 +744,10 @@ function ArmRoller(bool bOn)
         return;
     foreach Mgr.AllActors(class'Trigger', t)
         if (t.Event == Kept.Roller.Tag && !t.bTriggerOnceOnly)
+        {
             t.SetCollision(bOn);
+            World.Learn(t);
+        }
 }
 
 // v is on the way to p.

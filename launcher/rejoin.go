@@ -67,6 +67,7 @@ type rejoinRecord struct {
 	LobbyName string `json:"lobby"`
 	Token     string `json:"token"`
 	Character string `json:"character"`
+	Voice     int    `json:"voice,omitempty"`
 	At        int64  `json:"at"`    // last time the session was known to run
 	Since     int64  `json:"since"` // when the host started the game
 }
@@ -101,7 +102,7 @@ func (a *App) noteSession(r *room) {
 		return
 	}
 	saveRejoin(rejoinRecord{HostPK: r.hostPK, HostName: r.peerName, LobbyName: r.info.Name,
-		Token: r.token, Character: r.myChar, At: time.Now().Unix(), Since: r.startedAt.Unix()})
+		Token: r.token, Character: r.myChar, Voice: r.myVoice, At: time.Now().Unix(), Since: r.startedAt.Unix()})
 }
 
 // offerTag names an offer in its answer: one to an earlier offer of ours does
@@ -298,14 +299,14 @@ func (a *App) reconnect(r *room, until time.Duration) {
 			}
 			old := r.pending
 			r.pending, r.pendingOffer, r.answered = link, offer, false
-			token, char := r.token, r.myChar
+			token, char, voice := r.token, r.myChar, r.myVoice
 			a.mu.Unlock()
 			if old != nil {
 				go old.Close()
 			}
 			log.Println("rejoin: asking the host, attempt", attempt)
 			_ = a.nc.SendSignal(r.hostPK, Signal{Type: "resume", Token: token, SDP: offer,
-				Name: a.settings.Get().PlayerName, Character: char})
+				Name: a.settings.Get().PlayerName, Character: char, Voice: voice})
 		}
 		select {
 		case <-a.ctx.Done():
@@ -396,10 +397,10 @@ func (a *App) handleResume(from string, sig Signal) {
 	}
 	if r.pending != nil && sig.SDP == r.offer && r.answer != "" {
 		// the same request again: the answer got lost
-		answer, m, char, noRevive := r.answer, r.br.LastMap(), r.myChar, r.noRevive
+		answer, m, char, voice, noRevive := r.answer, r.br.LastMap(), r.myChar, r.myVoice, r.noRevive
 		a.mu.Unlock()
 		go a.nc.SendSignal(from, Signal{Type: "resume-ok", SDP: answer, Map: m, Name: a.settings.Get().PlayerName,
-			Character: char, NoRevive: noRevive, Re: offerTag(sig.SDP)})
+			Character: char, Voice: voice, NoRevive: noRevive, Re: offerTag(sig.SDP)})
 		return
 	}
 	// The partner is back before we noticed the old link was gone (their
@@ -448,15 +449,13 @@ func (a *App) answerResume(r *room, from string, sig Signal) {
 	if n := cleanName(sig.Name, 20); n != "" {
 		r.peerName = n
 	}
-	if validCharacter(sig.Character) {
-		r.peerChar = sig.Character
-	}
-	m, char, noRevive := r.br.LastMap(), r.myChar, r.noRevive
+	r.setPeerChar(sig.Character, sig.Voice)
+	m, char, voice, noRevive := r.br.LastMap(), r.myChar, r.myVoice, r.noRevive
 	a.status = M("status.peerRejoining", "name", r.peerName)
 	a.mu.Unlock()
 	log.Println("rejoin: partner is coming back")
 	_ = a.nc.SendSignal(from, Signal{Type: "resume-ok", SDP: answer, Map: m, Name: a.settings.Get().PlayerName,
-		Character: char, NoRevive: noRevive, Re: offerTag(sig.SDP)})
+		Character: char, Voice: voice, NoRevive: noRevive, Re: offerTag(sig.SDP)})
 }
 
 // onResumeAnswer (joiner): the host's answer to a resume request.
@@ -481,9 +480,7 @@ func (a *App) onResumeAnswer(from string, sig Signal) {
 	if n := cleanName(sig.Name, 20); n != "" {
 		r.peerName = n
 	}
-	if validCharacter(sig.Character) {
-		r.peerChar = sig.Character
-	}
+	r.setPeerChar(sig.Character, sig.Voice)
 	r.noRevive = sig.NoRevive
 	link := r.pending
 	a.mu.Unlock()
@@ -583,7 +580,7 @@ func (a *App) Rejoin() error {
 		return E("err.alreadyInLobby")
 	}
 	r := &room{info: LobbyInfo{ID: rec.HostPK, Name: rec.LobbyName, HostName: rec.HostName}, hostPK: rec.HostPK,
-		peerPK: rec.HostPK, peerName: cleanName(rec.HostName, 20), myChar: rec.Character,
+		peerPK: rec.HostPK, peerName: cleanName(rec.HostName, 20), myChar: rec.Character, myVoice: cleanVoice(rec.Voice),
 		token: rec.Token, started: true, lost: true, rejoin: true, myReady: true, peerReady: true,
 		startedAt: time.Unix(rec.Since, 0)}
 	if !validCharacter(r.myChar) {

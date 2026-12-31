@@ -449,10 +449,15 @@ function Say(string snd)
     local Sound s;
     local float pitch;
 
-    s = Sound(DynamicLoadObject("AllDialog."$snd, class'Sound'));
     pitch = 1.0;
-    if (Mgr != None && Mgr.GetExt() != None && !Mgr.Player.bIsGoyle)
-        pitch = Mgr.Ext.VoicePitch(Mgr.RemoteChar);
+    if (Mgr != None && !Mgr.Player.bIsGoyle)
+    {
+        s = Mgr.VoiceSound(snd, True);
+        if (s == None)
+            pitch = Mgr.EnginePitch(True);
+    }
+    if (s == None)
+        s = Sound(DynamicLoadObject("AllDialog."$snd, class'Sound'));
     if (s != None && !bHidden)
         PlaySound(s, SLOT_Talk, 0.75, True, , pitch);
 }
@@ -553,6 +558,7 @@ function CastSounds(ESpellType t)
 // The partner got hurt.
 function Ouch()
 {
+    local Sound s, v;
     local float pitch;
 
     if (bHidden || Mgr == None || Mgr.Player == None || Level.TimeSeconds - OuchAt < OUCH_GAP)
@@ -563,10 +569,13 @@ function Ouch()
         SayGoyle("26", "13");
         return;
     }
-    pitch = 1.0;
-    if (Mgr.GetExt() != None)
-        pitch = Mgr.Ext.VoicePitch(Mgr.RemoteChar);
-    PlaySound(Mgr.Player.HurtSound[Rand(15)], SLOT_Talk, , , , pitch);
+    pitch = Mgr.EnginePitch(True);
+    s = Mgr.Player.HurtSound[Rand(15)];
+    if (s != None)
+        v = Mgr.VoiceSound(string(s.Name), True);
+    if (v != None)
+        s = v;
+    PlaySound(s, SLOT_Talk, , , , pitch);
 }
 
 function SetWandFX(bool bOn)

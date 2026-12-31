@@ -18,6 +18,8 @@ var bool bMerged;              // the level start and the partner's one were the
 var int BookAt;               // host: wall clock, the guest took a save book; 0: no
 var bool bQuick;               // quick save asked for (key or ESC menu): done when the game runs
 var int QuickAt;               // ... and waits for a safe moment since (wall clock), 0: no
+var int LookedAt;              // the last look whether it is possible (wall clock)
+var bool bLikely;
 var int QuickRestAt;           // the last one made
 var string QuickButtonText, QuickTipText, MsgQuickSaved, MsgQuickBlocked;
 const QUICK_WAIT = 10;         // seconds a quick save waits for that moment
@@ -25,8 +27,8 @@ const QUICK_REST = 20;         // between two of ours
 var float UnsafeAt;            // last moment without firm ground
 const BOOK_REACH = 2500.0;    // so near the guest is to a book it has taken (it may have run on)
 const BOOK_COUNTS = 30;       // the save that goes with a book comes within this time
-const PEER_SAVE_EVERY = 20.0;  // the partner's saves: a few at once, then one in this time (the
 const FIRM_FOR = 1.0;          // on firm ground this long: a fall is never saved
+const PEER_SAVE_EVERY = 20.0;  // the partner's saves: a few at once, then one in this time (the
 const PEER_SAVE_BURST = 3.0;   // others come later: both games should have the same last save)
 
 function Init(CoopManager m, CoopExtCutscene c)
@@ -127,8 +129,18 @@ function int QuickLeft()
 // unconscious, a scene, one of us on another map.
 function bool QuickPossible()
 {
-    return !Mgr.InCutscene() && !Session.Match.NoSaveNow() && Session.Calm(true)
+    LookedAt = Mgr.WallSeconds();
+    bLikely = !Mgr.InCutscene() && !Session.Match.NoSaveNow() && Session.Calm(true)
         && (!Mgr.bConnected || Mgr.RemoteMap == Mgr.MapName());
+    return bLikely;
+}
+
+// ... looked at once a second.
+function bool QuickLikely()
+{
+    if (LookedAt != Mgr.WallSeconds())
+        QuickPossible();
+    return bLikely;
 }
 
 function QuickTick()
@@ -189,7 +201,7 @@ function Tick(float dt)
         || !Mgr.Player.IsInState('PlayerWalking'))
         return;
     // (a quick save of ours: still a good moment?)
-    if (QuickAt != 0 && !bPeerSave && !bLevelStart && !QuickPossible())
+    if (QuickAt != 0 && !bPeerSave && !bLevelStart && !(QuickLikely() && QuickPossible()))
         return;
     // a level start is saved for both; a loaded save is that place already
     // (known only now: while a level starts the URL is still the old one)

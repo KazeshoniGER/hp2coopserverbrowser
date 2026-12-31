@@ -48,6 +48,9 @@ const BEAT_AGAIN = 60.0;      // a boss beaten so long ago at most is told again
 const BEAT_LATE = 10.0;       // ... and the host takes the word for so long
 const MAX_FOES = 128;
 const SEND_EVERY = 0.15;
+const LEAD = 0.1;             // a copy trails its goal by this (MoveCopies) ...
+const LEAD_MOST = 0.4;        // ... and goes on without word for so long
+const FLIES_AT_MOST = 800.0;
 const KEEPALIVE = 1.0;        // an enemy of ours goes again at least this often
 const OWN_MARGIN = 150.0;     // nearer by this much before an enemy changes sides
 const TOGETHER = 300.0;       // the players this near to each other: neither is nearer to an enemy ...
@@ -92,6 +95,7 @@ const DOES_HEAD = 128;        // a gnome with a Horklump's head
 const HEAD_REACH = 1200.0;    // ... it aims at a player this near
 const HITS_AT = 256;
 const MOST_HITS = 20;
+const END_AFTER = 5.0;        // together this long: a defeat is a new one, shown as in the game
 const GONE_KEEP = 3.0;        // a dead enemy's place still counts this long (CoopExtShots)
 
 var CoopManager Mgr;
@@ -117,9 +121,13 @@ var name SentAnim[128];
 var name CopyState[128];      // the game's name for "no state" (class name)
 var vector GoalLoc[128];      // where the partner's game has it
 var byte bGoal[128];
+var vector GoalSpeed[128];    // one that flies: how fast it goes there
+var float GoalAt[128];
 var vector LastLoc[128];
 var float GoneAt[128];
 var string KnownAnims[255];   // animation names from the partner (bounded)
+var float SpellsAt;            // looked at when for any player's spell in the air
+var bool bSpells;
 var int NumKnownAnims;
 var int NumFoes;
 var int FShots[128];          // what it can shoot: bits of CoopExtShots.Kind
@@ -768,6 +776,26 @@ function bool Stays(int i)
     return VSize(L - Kept.Foes[i].Location) < HEAD_REACH;
 }
 
+// What of DOES_... there is for its kind (DoesOf); the partner's word counts
+// for nothing else.
+static function int CanDo(HChar p)
+{
+    local int f;
+
+    f = 0x7FFFFF00 + DOES_SAFE;
+    if (GNOME(p) != None)
+        return f + DOES_BEAN + DOES_HEAD + DOES_LIE + DOES_CARRIED + DOES_FLY + DOES_STAY;
+    if (Imp(p) != None)
+        return f + DOES_LIE + DOES_CARRIED + DOES_FLY + DOES_STAY;
+    if (firecrab(p) != None)
+        return f + DOES_BACK + DOES_STAY;
+    if (CornishPixie(p) != None || Spider(p) != None)
+        return f + DOES_STAY;
+    if (orangesnail(p) != None)
+        return f + DOES_BACK;
+    return f;
+}
+
 // Our copy is as the partner's game says: what works on it, whether we can
 // pick it up, the hits it still takes, and how it goes on when we run it.
 function TakeDoes(int i, int f)
@@ -779,7 +807,7 @@ function TakeDoes(int i, int f)
 
     p = Kept.Foes[i];
     bDead = Kept.LiesDead(p);
-    f = Clamp(f, 0, HITS_AT * (MOST_HITS + 1) - 1);
+    f = Clamp(f, 0, HITS_AT * (MOST_HITS + 1) - 1) & CanDo(p);
     if ((Does[i] & DOES_CARRIED) != 0 && (f & DOES_CARRIED) == 0)
         OutOfHand(p);
     hits = f / HITS_AT;
@@ -814,7 +842,11 @@ function TakeDoes(int i, int f)
     else if (firecrab(p) != None)
         firecrab(p).iNumSpellHitsToFlip = hits;
     else if (orangesnail(p) != None)
+    {
+        if ((f & DOES_BACK) != 0 && orangesnail(p).bLeaveTrail)
+            DryTrail(orangesnail(p));
         orangesnail(p).bLeaveTrail = (f & DOES_BACK) == 0;
+    }
     if (Kept.HasSpell(i))
         Kept.SetSpell(i, (f & DOES_SAFE) != 0, (f & DOES_BACK) != 0);
     Does[i] = f;
@@ -874,6 +906,53 @@ static function name GoesOn(HChar p, int f, name was)
             return 'stateRunAway';
     }
     return was;
+}
+
+// How the game itself lets an enemy end: what falls, bursts or crumbles.
+static function ShowEnd(HChar p)
+{
+    local CoopEndFx fx;
+
+    if (Bowtruckle(p) != None)
+    {
+        Bowtruckle(p).PlaySoundOuch();
+        p.Spawn(Bowtruckle(p).Particles.Hit, , , p.Location, rot(0,0,0));
+        p.Spawn(Bowtruckle(p).Particles.Died, , , p.Location, rot(0,0,0));
+    }
+    else if (GNOME(p) != None || Imp(p) != None)
+    {
+        if (GNOME(p) != None)
+            GNOME(p).PlaySoundCrash();
+        else
+            p.PlaySound(Sound'horklump_mushroom_head_explode', SLOT_None, 0.8, , 70000.0, 1.0, , false);
+        if (Rand(2) == 0)
+            p.Spawn(class'DustCloud01_tiny', , , p.Location, p.Rotation);
+        else
+            p.Spawn(class'DustCloud02_small', , , p.Location, p.Rotation);
+    }
+    else if (CornishPixie(p) != None || SpiderLarge(p) != None)
+    {
+        fx = p.Spawn(class'CoopEndFx');
+        if (fx == None)
+            return;
+        if (CornishPixie(p) != None)
+        {
+            p.PlaySound(Sound'horklump_mushroom_head_explode', SLOT_None, 0.8, , 70000.0, 1.0, , false);
+            fx.Begin(class'PixieExplode', None);
+        }
+        else
+            fx.Begin(class'WebFx', class'WebDust');
+    }
+}
+
+// Stunned: its trail is gone at once (orangesnail.EndTrail).
+static function DryTrail(orangesnail s)
+{
+    local int k;
+
+    for (k = 0; k < ArrayCount(s.arrayTrail); k++)
+        if (s.arrayTrail[k] != None)
+            s.arrayTrail[k].StopUsing();
 }
 
 static function OutOfHand(HChar p)
@@ -1173,6 +1252,7 @@ function Tick(float dt)
     for (i = 0; i < NumFoes; i++)
         if (bToGo[i] != 0)
         {
+            k = bToGo[i];
             bToGo[i] = 0;
             if (Kept.Foes[i] != None && !Kept.Foes[i].bDeleteMe)
             {
@@ -1180,6 +1260,8 @@ function Tick(float dt)
                     class'CoopExtLimbs'.static.Wither(SpikyPlant(Kept.Foes[i]));
                 else if (Tentacula(Kept.Foes[i]) != None)
                     class'CoopExtLimbs'.static.TakeAway(Tentacula(Kept.Foes[i]));
+                if (k == 2 && !Kept.Foes[i].bHidden)
+                    ShowEnd(Kept.Foes[i]);
                 Kept.Foes[i].Destroy();
             }
         }
@@ -1247,7 +1329,8 @@ function Tick(float dt)
             SwitchAt[i] = now;
         }
         p = Kept.Foes[i];
-        if (bGone[i] == 0 && (p == None || p.bDeleteMe))
+        // (a Bowtruckle that falls apart is only hidden until its cry has ended)
+        if (bGone[i] == 0 && (p == None || p.bDeleteMe || (bMine[i] != 0 && Bowtruckle(p) != None && p.IsInState('stateHitBySpell'))))
         {
             bGone[i] = 1;
             GoneAt[i] = now;
@@ -1626,7 +1709,7 @@ function bool PeerMessage(out string parts[24], int n)
         GoneAt[i] = Mgr.Level.TimeSeconds;
         LastLoc[i] = p.Location;
         Mgr.LogMsg("enemy "$FName[i]$" defeated in "$Mgr.RemoteName$"'s game");
-        bToGo[i] = 1;
+        bToGo[i] = 1 + byte(bPartnerHere && Mgr.Level.TimeSeconds - MetAt > END_AFTER);
         return true;
     }
     if (n < 13 || bMine[i] != 0 || Kept.FoeAsleep[i] == 0 || InBigScene())
@@ -1651,6 +1734,7 @@ function bool PeerMessage(out string parts[24], int n)
         TakeDoes(i, int(parts[14]));
     if (d > SNAP_DIST && (IsBoss(p) || (Does[i] & DOES_CARRIED) == 0))
         Place(i, L);
+    NoteSpeed(i, L);
     GoalLoc[i] = L;
     bGoal[i] = 1;
     R = p.Rotation;
@@ -1772,6 +1856,16 @@ function bool Aimed(HChar p)
 {
     local baseSpell s;
 
+    // (mostly none flies at all: one look for all of them)
+    if (SpellsAt != Mgr.Level.TimeSeconds)
+    {
+        SpellsAt = Mgr.Level.TimeSeconds;
+        bSpells = false;
+        foreach Mgr.DynamicActors(class'baseSpell', s)
+            bSpells = true;
+    }
+    if (!bSpells)
+        return false;
     foreach Mgr.DynamicActors(class'baseSpell', s)
         if (!s.bDeleteMe && s.TargetActor == p && (s.Owner == Mgr.Player || s.Owner == Mgr.Puppet))
             return true;
@@ -1852,13 +1946,49 @@ function vector FoePlace(int i)
     return LastLoc[i];
 }
 
+// One that flies is somewhere else by the time its place gets here.
+function NoteSpeed(int i, vector L)
+{
+    local float since;
+    local vector v;
+
+    since = Mgr.Level.TimeSeconds - GoalAt[i];
+    GoalAt[i] = Mgr.Level.TimeSeconds;
+    if (bGoal[i] != 0 && since > 0 && since < LEAD_MOST && Kept.FoePhys[i] > 2 && !IsBoss(Kept.Foes[i])
+        && (Does[i] & (DOES_CARRIED + DOES_FLY + DOES_STAY)) == 0)
+    {
+        v = (L - GoalLoc[i]) / FMax(since, SEND_EVERY);
+        if (VSize(v) < FLIES_AT_MOST)
+        {
+            GoalSpeed[i] = (GoalSpeed[i] + v) * 0.5;
+            return;
+        }
+    }
+    GoalSpeed[i] = vect(0,0,0);
+}
+
+// Where it should be now (never beyond a wall).
+function vector GoalNow(int i)
+{
+    local float since;
+    local vector L;
+
+    since = Mgr.Level.TimeSeconds - GoalAt[i];
+    if (GoalSpeed[i] == vect(0,0,0) || since > LEAD_MOST)
+        return GoalLoc[i];
+    L = GoalLoc[i] + GoalSpeed[i] * (since + LEAD);
+    if (!Kept.Foes[i].FastTrace(L, GoalLoc[i]))
+        return GoalLoc[i];
+    return L;
+}
+
 // Copies glide to where the partner's game has them; a snail's copy leaves
 // its trail as the game does (stepping on it hurts, as there).
 function MoveCopies(float dt)
 {
     local int i;
     local HChar p;
-    local vector d, was;
+    local vector d, was, goal;
 
     for (i = 0; i < NumFoes; i++)
     {
@@ -1875,25 +2005,26 @@ function MoveCopies(float dt)
         }
         if (bGoal[i] != 0)
         {
-            d = GoalLoc[i] - p.Location;
+            goal = GoalNow(i);
+            d = goal - p.Location;
             if (VSize(d) > 1.0)
             {
                 was = p.Location;
                 Place(i, was + d * FMin(1.0, dt * 10.0));
                 // (it stands on something our floor is below of: no nearer
                 // however often it tries)
-                if (VSize(GoalLoc[i] - p.Location) > VSize(d) * (1.0 - FMin(1.0, dt * 10.0) * 0.25)
+                if (VSize(goal - p.Location) > VSize(d) * (1.0 - FMin(1.0, dt * 10.0) * 0.25)
                     && !IsBoss(p) && !AtPlayer(p))
                     PutThere(p, was + d * FMin(1.0, dt * 10.0));
                 // (a corner of a wall between: past it at once)
                 if (VSize(p.Location - was) < 0.1 && !AtPlayer(p))
-                    PutThere(p, GoalLoc[i]);
+                    PutThere(p, goal);
                 // (our own player stands in its way: past them at once; on
                 // the very place: it waits)
                 if (VSize(d) > BLOCKED_OFF && VSize(p.Location - was) < 1.0 && !IsBoss(p))
                 {
-                    Place(i, GoalLoc[i]);
-                    if (VSize(p.Location - GoalLoc[i]) > VSize(d) * 0.5)
+                    Place(i, goal);
+                    if (VSize(p.Location - goal) > VSize(d) * 0.5)
                         p.SetLocation(was);
                 }
             }

@@ -25,9 +25,11 @@ func TestNoActorsKeptInPlainObjects(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// (our own actor classes are no exception)
+	// (our own actor classes are no exception; a struct of a plain object is
+	// one, its fields are checked below like all others)
 	own := map[string]bool{}
 	name := regexp.MustCompile(`(?mi)^class\s+(\w+)`)
+	structs := regexp.MustCompile(`(?mi)^struct\s+(\w+)`)
 	for _, f := range files {
 		b, err := modFS.ReadFile(path.Join("modsrc/HP2CoopExt", f.Name()))
 		if err != nil {
@@ -35,6 +37,9 @@ func TestNoActorsKeptInPlainObjects(t *testing.T) {
 		}
 		if plain.Match(b) {
 			own[strings.ToLower(string(name.FindSubmatch(b)[1]))] = true
+			for _, m := range structs.FindAllSubmatch(b, -1) {
+				own[strings.ToLower(string(m[1]))] = true
+			}
 		}
 	}
 	checked := 0

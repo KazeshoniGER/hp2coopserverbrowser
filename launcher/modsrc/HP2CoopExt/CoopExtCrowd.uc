@@ -11,6 +11,7 @@
 //   CN|who|kind|x|y|z|point of the path|share of the way
 //   CG|generator|places in use (bits)
 //   CB|who|line     one of them was run into and says this
+//   CP|who          a pig of the Extended Mod was hit and stands stunned
 // who: the name, or generator:place for a generated one. Nothing here makes
 // anything the guest's own map does not make at that generator.
 //================================================================================
@@ -32,6 +33,7 @@ const TALK_MAX = 30.0;
 const FAR_PAUSE = 4.0;      // how long one stands who talks out of our hearing
 const DEALT = -77;          // lastRandomBumpLine of one whose next line we have chosen
 const MAX_TALKS = 16;
+const PIG_REACH = 4096.0;   // the partner's spell flies this far at most
 
 var CoopManager Mgr;
 var CoopKeep Kept;
@@ -39,6 +41,7 @@ var LevelInfo ForLevel;
 var int NumWalkers, NumGens, NextOne;
 var string Who[256];
 var vector Owed[256];       // guest: how far this one still has to catch up
+var byte bStunned[256];     // a pig that was stunned at the last look
 var float ListAt, SendAt, TalkAt, LookAt, Makes, MakesAt, Steps, StepsAt;
 // who is talking to a player
 var name Talk[16];
@@ -108,7 +111,7 @@ function List()
     {
         if (NumWalkers >= MAX_WALKERS)
             break;
-        if (class'CoopExtFoes'.static.IsFoe(h) || !(h.bUseBumpLine || Walks(h)) || Listed(h, i))
+        if (class'CoopExtFoes'.static.IsFoe(h) || !(h.bUseBumpLine || Walks(h) || h.IsA('DD39Pig')) || Listed(h, i))
             continue;
         Add(h, string(h.Name));
     }
@@ -129,7 +132,10 @@ function bool Listed(HChar h, int n)
 function Add(HChar h, string id)
 {
     if (Kept.Walkers[NumWalkers] != h)
+    {
         Owed[NumWalkers] = vect(0,0,0);
+        bStunned[NumWalkers] = byte(h.IsInState('stateStun'));
+    }
     Kept.Walkers[NumWalkers] = h;
     Who[NumWalkers] = id;
     NumWalkers++;
@@ -160,6 +166,7 @@ function Tick(float dt)
     {
         LookAt = now + TALK_LOOK;
         LookForTalks();
+        LookForPigs();
     }
     if (!Mgr.bIsHost)
         CatchUp(dt);
@@ -268,16 +275,53 @@ function CatchUp(float dt)
     }
 }
 
+// Each game's pigs see only their own player: one stunned in one game went on
+// squealing at the other player, and woke the sleeper.
+function LookForPigs()
+{
+    local int i;
+    local byte b;
+
+    for (i = 0; i < NumWalkers; i++)
+    {
+        if (Kept.Walkers[i] == None || !Kept.Walkers[i].IsA('DD39Pig'))
+            continue;
+        b = byte(Kept.Walkers[i].IsInState('stateStun'));
+        if (b != 0 && bStunned[i] == 0)
+            Mgr.SendPeer("CP|"$Who[i]);
+        bStunned[i] = b;
+    }
+}
+
+function PeerPig(string id)
+{
+    local int i;
+    local HChar h;
+
+    i = Find(id);
+    if (i < 0)
+        return;
+    h = Kept.Walkers[i];
+    // (as the game does it when a spell hits: not one that eats or sleeps)
+    if (!h.IsA('DD39Pig') || h.eVulnerableToSpell != SPELL_Rictusempra || h.IsInState('stateStun') || h.IsInState('stateEat')
+        || VSize(h.Location - Mgr.RLoc) > PIG_REACH)
+        return;
+    bStunned[i] = 1;
+    h.HandleSpellRictusempra();
+}
+
 function bool PeerMessage(out string parts[24], int n)
 {
-    if (parts[2] != "CN" && parts[2] != "CG" && parts[2] != "CB")
+    if (parts[2] != "CN" && parts[2] != "CG" && parts[2] != "CB" && parts[2] != "CP")
         return false;
     if (Kept == None || ForLevel != Mgr.Level || !Mgr.PartnerOnMap() || CoopExtMain(Mgr.Ext).Cut.BigScene())
         return true;
     // (while the game stands still nobody comes or goes)
     if (parts[2] != "CB" && Mgr.Level.Pauser != "")
         return true;
-    if (parts[2] == "CB" && n >= 5)
+    if (parts[2] == "CP" && n >= 4)
+        PeerPig(parts[3]);
+    else if (parts[2] == "CB" && n >= 5)
         PeerBump(parts[3], int(parts[4]));
     else if (parts[2] == "CN" && n >= 10 && !Mgr.bIsHost)
         PeerWalks(parts);

@@ -39,6 +39,7 @@ var CoopExtSession Session;
 var CoopExtProgress Progress;
 var CoopExtShop Shop;
 var CoopExtBoard Board;
+var CoopExtPages Pages;
 
 function string Describe()
 {
@@ -213,6 +214,8 @@ function Init(CoopManager m)
     Shop.Init(m);
     Board = new class'CoopExtBoard';
     Board.Init(m);
+    Pages = new class'CoopExtPages';
+    Pages.Init(m);
     Progress = new class'CoopExtProgress';
     Progress.Init(m);
     Session = new class'CoopExtSession';
@@ -297,6 +300,7 @@ function LevelReset()
     Crowd.LevelReset();
     Shop.LevelReset();
     Board.LinkReset();
+    Pages.LinkReset();
     Check.LevelReset();
     Session.LevelReset();
 }
@@ -318,6 +322,7 @@ function LinkReset()
     Goodies.LinkReset();
     Shop.LinkReset();
     Board.LinkReset();
+    Pages.LinkReset();
     LoadVote.LinkReset();
     Session.LinkReset();
     Progress.LinkReset();
@@ -329,7 +334,7 @@ function bool PeerMessage(out string parts[24], int n)
         || Cut.PeerMessage(parts, n) || Save.PeerMessage(parts, n) || LoadVote.PeerMessage(parts, n) || Solve.PeerMessage(parts, n)
         || Match.PeerMessage(parts, n) || World.ThingMessage(parts, n) || World.PeerMessage(parts, n) || Obstacles.PeerMessage(parts, n) || Counts.PeerMessage(parts, n) || Timers.PeerMessage(parts, n) || Spawns.PeerMessage(parts, n) || Gates.PeerMessage(parts, n) || Foes.PeerMessage(parts, n)
         || Hazards.PeerMessage(parts, n) || Shots.PeerMessage(parts, n) || Heads.PeerMessage(parts, n) || Odds.PeerMessage(parts, n)
-        || Goodies.PeerMessage(parts, n) || Crowd.PeerMessage(parts, n) || Shop.PeerMessage(parts, n) || Board.PeerMessage(parts, n) || Check.PeerMessage(parts, n);
+        || Goodies.PeerMessage(parts, n) || Crowd.PeerMessage(parts, n) || Shop.PeerMessage(parts, n) || Board.PeerMessage(parts, n) || Pages.PeerMessage(parts, n) || Check.PeerMessage(parts, n);
 }
 
 function ThingSaid(out string parts[24], int n)
@@ -584,6 +589,11 @@ function ChapterStart()
     Progress.ChapterStart();
 }
 
+function LevelStayed()
+{
+    Session.LevelStayed();
+}
+
 function bool CatchLoad()
 {
     return Session.CatchLoad();
@@ -607,6 +617,9 @@ function bool QuickKey(bool bLoad)
         Save.QuickRequest();
     else if (Mgr.bConnected)
         LoadVote.MenuRequest();
+    // (the engine may crash if it loads while paused)
+    else if (Mgr.Level.Pauser != "")
+        Mgr.ShowMsg(LoadVote.MsgLoadBlocked);
     else
         Mgr.Player.ConsoleCommand("LoadGame 0");
     return true;

@@ -67,6 +67,7 @@ type Signal struct {
 	Type      string `json:"type"` // join | answer | reject | resume | resume-ok | resume-no | probe | probe-state | resume-bye
 	Name      string `json:"name,omitempty"`
 	Character string `json:"character,omitempty"`
+	Voice     int    `json:"voice,omitempty"` // with Character
 	Password  string `json:"password,omitempty"`
 	SDP       string `json:"sdp,omitempty"`
 	Reason    string `json:"reason,omitempty"`

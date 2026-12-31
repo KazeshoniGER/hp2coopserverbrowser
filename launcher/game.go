@@ -102,9 +102,13 @@ type coopIni struct {
 	// PeerCharacter is the other player's lobby choice, for showing their
 	// puppet with the right model.
 	PeerCharacter string
-	PeerName      string // shown while the game waits for the partner's first join
-	Solo          bool   // no co-op session: normal single-player game
-	Rejoin        bool   // back into a running game: the mod gets the progress from the host
+	// Voice, PeerVoice: half tones above or below the character's own voice.
+	Voice, PeerVoice int
+	// VoiceMe, VoiceMate: the sound packages for them are there (voices.go).
+	VoiceMe, VoiceMate bool
+	PeerName           string // shown while the game waits for the partner's first join
+	Solo               bool   // no co-op session: normal single-player game
+	Rejoin             bool   // back into a running game: the mod gets the progress from the host
 	// The mod sets state and progress once, then reloads the map so that the
 	// level matches the chapter.
 	gameStart
@@ -162,8 +166,8 @@ func writeCoopIni(path string, c coopIni) error {
 	if c.Rejoin {
 		world, ownSave = 0, -1
 	}
-	content := fmt.Sprintf("[HGame.CoopManager]\r\nLastHost=%s\r\nLastPort=%d\r\nPlayerName=%s\r\nbSessionActive=%s\r\nbWasHost=%s\r\nbShowDebug=False\r\nCharacter=%s\r\nRemoteCharacter=%s\r\nStartGState=%s\r\nStartSpells=%s\r\nbLoopbackOnly=True\r\nbAllowRevive=%s\r\nFollowMaps=%s\r\n[HP2CoopExt.CoopExtProgress]\r\nStartCards=%s\r\nStartBeans=%d\r\nStartPoints=%d\r\nbStartBicorn=%s\r\nbFetch=%s\r\n[HP2CoopExt.CoopExtSession]\r\nWorldNo=%d\r\nOwnSave=%d\r\nbHasSave=%s\r\n[HP2CoopExt.CoopExtRejoin]\r\nbNoSave=%s\r\nStartPartner=%s\r\n[HP2CoopExt.CoopExtHud]\r\nNativeFont=%s\r\n[HP2CoopExt.CoopExtCheck]\r\nbOn=%s\r\nSlowFps=%d\r\nbBreakLink=%s\r\n[HP2CoopExt.CoopExtPlayTest]\r\nbOn=%s\r\n",
-		c.Host, c.Port, c.PlayerName, boolStr(!c.Solo), boolStr(c.WasHost), c.Character, c.PeerCharacter, c.GState, strings.Join(c.Spells, ","), boolStr(!c.NoRevive), c.FollowMaps,
+	content := fmt.Sprintf("[HGame.CoopManager]\r\nLastHost=%s\r\nLastPort=%d\r\nPlayerName=%s\r\nbSessionActive=%s\r\nbWasHost=%s\r\nbShowDebug=False\r\nCharacter=%s\r\nRemoteCharacter=%s\r\nVoice=%d\r\nRemoteVoice=%d\r\nbVoiceMe=%s\r\nbVoiceMate=%s\r\nStartGState=%s\r\nStartSpells=%s\r\nbLoopbackOnly=True\r\nbAllowRevive=%s\r\nFollowMaps=%s\r\n[HP2CoopExt.CoopExtProgress]\r\nStartCards=%s\r\nStartBeans=%d\r\nStartPoints=%d\r\nbStartBicorn=%s\r\nbFetch=%s\r\n[HP2CoopExt.CoopExtSession]\r\nWorldNo=%d\r\nOwnSave=%d\r\nbHasSave=%s\r\n[HP2CoopExt.CoopExtRejoin]\r\nbNoSave=%s\r\nStartPartner=%s\r\n[HP2CoopExt.CoopExtHud]\r\nNativeFont=%s\r\n[HP2CoopExt.CoopExtCheck]\r\nbOn=%s\r\nSlowFps=%d\r\nbBreakLink=%s\r\n[HP2CoopExt.CoopExtPlayTest]\r\nbOn=%s\r\n",
+		c.Host, c.Port, c.PlayerName, boolStr(!c.Solo), boolStr(c.WasHost), c.Character, c.PeerCharacter, c.Voice, c.PeerVoice, boolStr(c.VoiceMe), boolStr(c.VoiceMate), c.GState, strings.Join(c.Spells, ","), boolStr(!c.NoRevive), c.FollowMaps,
 		cardList(c.Cards), c.Beans, c.Points, boolStr(c.Bicorn), boolStr(c.Rejoin), world, ownSave, boolStr(c.GState == "LOADSAVE"), boolStr(c.Rejoin && c.GState == ""), cleanName(c.PeerName, 20), nativeFont[c.Lang], boolStr(syncCheck), slowFPS, boolStr(breakLink), boolStr(playTest))
 	return writeGameFile(path, content)
 }
@@ -410,9 +414,6 @@ func (g *gameRunner) Start(gameRoot, player string, ini coopIni, onExit func()) 
 	if _, err := os.Stat(exe); err != nil {
 		return E("err.gameExeMissing", "path", exe)
 	}
-	if err := writeCoopIni(filepath.Join(sysDir, "HP2Coop.ini"), ini); err != nil {
-		return err
-	}
 	ext := gameLanguage(sysDir, ini.Lang)
 	if ext != "" {
 		if err := setGameLanguage(sysDir, ext, speechFor(sysDir, ext)); err != nil {
@@ -422,6 +423,10 @@ func (g *gameRunner) Start(gameRoot, player string, ini coopIni, onExit func()) 
 	}
 	if ext == "" {
 		ext = configuredLanguage(sysDir)
+	}
+	ini.makeVoices(sysDir, ext)
+	if err := writeCoopIni(filepath.Join(sysDir, "HP2Coop.ini"), ini); err != nil {
+		return err
 	}
 	// The mod's texts go into the file of the language the game really uses.
 	if err := writeGameTexts(sysDir, ext, ini.Lang); err != nil {

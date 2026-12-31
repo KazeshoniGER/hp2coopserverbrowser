@@ -16,7 +16,8 @@ type Settings struct {
 	PlayerName string `json:"playerName"`
 	GamePath   string `json:"gamePath"`
 	Character  string `json:"character"`
-	Language   string `json:"language"` // UI language, default English
+	Voice      int    `json:"voice,omitempty"` // half tones above or below the character's own voice
+	Language   string `json:"language"`        // UI language, default English
 	// Nostr identity of this launcher. Only used to sign lobby/signaling
 	// messages; it is not tied to any account.
 	SecretKey string `json:"secretKey"`
@@ -70,6 +71,7 @@ func loadSettings() (*settingsStore, error) {
 		st.s.Character = "harry"
 		changed = true
 	}
+	st.s.Voice = cleanVoice(st.s.Voice)
 	if st.s.GamePath == "" {
 		if p := detectGamePath(); p != "" {
 			st.s.GamePath = p

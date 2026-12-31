@@ -40,12 +40,14 @@ type room struct {
 	named      bool      // the partner has said their name
 	peerName   string
 	peerChar   string
+	peerVoice  int
 	connected  bool
 	inGame     bool
 
 	// Per-lobby choice: starts with the profile character, can be changed
 	// for this round without touching the profile. Locked while ready.
 	myChar    string
+	myVoice   int
 	myReady   bool
 	peerReady bool
 
@@ -231,6 +233,7 @@ func (a *App) Host(name, password string) error {
 		isHost:   true,
 		password: password,
 		myChar:   s.Character,
+		myVoice:  s.Voice,
 		info: LobbyInfo{
 			Name: name, HostName: s.PlayerName, Locked: password != "",
 			Players: 1, Max: 2, Version: protoVersion, App: version,
@@ -348,7 +351,7 @@ func (a *App) Join(hostPK, password string) error {
 			}
 			return
 		}
-		r := &room{info: info, hostPK: hostPK, peer: link, peerPK: hostPK, peerName: info.HostName, myChar: s.Character, pendingOffer: offer}
+		r := &room{info: info, hostPK: hostPK, peer: link, peerPK: hostPK, peerName: info.HostName, myChar: s.Character, myVoice: s.Voice, pendingOffer: offer}
 		a.setupLinkHandlers(r, link)
 		a.mu.Lock()
 		if a.mode != "joining" || a.joinNo != no { // cancelled meanwhile (and another one begun)
@@ -368,7 +371,7 @@ func (a *App) Join(hostPK, password string) error {
 		})
 		a.mu.Unlock()
 		req := Signal{
-			Type: "join", Name: s.PlayerName, Character: s.Character,
+			Type: "join", Name: s.PlayerName, Character: s.Character, Voice: s.Voice,
 			Password: password, SDP: offer,
 		}
 		if err := a.nc.SendSignal(hostPK, req); err != nil {
@@ -597,10 +600,8 @@ func (a *App) answerJoin(r *room, from string, sig Signal) {
 	r.peerPK = from
 	r.offer, r.answer, r.repeats, r.named = sig.SDP, answer, 0, false
 	r.peerName = cleanName(sig.Name, 20)
-	r.peerChar = sig.Character
-	if !validCharacter(r.peerChar) {
-		r.peerChar = "harry"
-	}
+	r.peerChar, r.peerVoice = "harry", 0
+	r.setPeerChar(sig.Character, sig.Voice)
 	a.status = M("status.peerConnecting", "name", r.peerName)
 	a.mu.Unlock()
 	// who takes the seat and never gets through does not keep it (the host
@@ -670,7 +671,7 @@ func (a *App) onConnected(r *room, l *peerLink) {
 		a.status = M("status.waitingForHost")
 	}
 	peer := r.peer
-	hello := CtlMsg{Type: "hello", Character: r.myChar, Ready: r.myReady}
+	hello := CtlMsg{Type: "hello", Character: r.myChar, Voice: r.myVoice, Ready: r.myReady}
 	words := r.settingsWords()
 	a.mu.Unlock()
 	hello.Name = a.settings.Get().PlayerName
@@ -772,14 +773,10 @@ func (a *App) onCtl(r *room, m CtlMsg) {
 		if n := cleanName(m.Name, 20); n != "" && !r.named {
 			r.peerName, r.named = n, true
 		}
-		if validCharacter(m.Character) {
-			r.peerChar = m.Character
-		}
+		r.setPeerChar(m.Character, m.Voice)
 		r.peerReady = m.Ready
 	case "character":
-		if validCharacter(m.Character) {
-			r.peerChar = m.Character
-		}
+		r.setPeerChar(m.Character, m.Voice)
 	case "ready":
 		r.peerReady = m.Ready
 	case "session": // the host's game is being started; ours follows at "start"
@@ -887,8 +884,15 @@ func (a *App) onCtl(r *room, m CtlMsg) {
 
 // ---------- lobby actions ----------
 
-// SetLobbyCharacter changes the character for this lobby only.
-func (a *App) SetLobbyCharacter(id string) error {
+// setPeerChar takes the partner's character and voice if they are possible.
+func (r *room) setPeerChar(id string, voice int) {
+	if validCharacter(id) {
+		r.peerChar, r.peerVoice = id, cleanVoice(voice)
+	}
+}
+
+// SetLobbyCharacter changes the character and voice for this lobby only.
+func (a *App) SetLobbyCharacter(id string, voice int) error {
 	if !validCharacter(id) {
 		return E("err.unknownCharacter")
 	}
@@ -902,11 +906,12 @@ func (a *App) SetLobbyCharacter(id string) error {
 		a.mu.Unlock()
 		return E("err.unreadyFirst")
 	}
-	r.myChar = id
+	voice = cleanVoice(voice)
+	r.myChar, r.myVoice = id, voice
 	peer := r.peer
 	a.mu.Unlock()
 	if peer != nil {
-		peer.SendCtl(CtlMsg{Type: "character", Character: id})
+		peer.SendCtl(CtlMsg{Type: "character", Character: id, Voice: voice})
 	}
 	return nil
 }
@@ -940,8 +945,15 @@ func (a *App) SetReady(ready bool) error {
 		}
 	}
 	r.myReady = ready
-	peer := r.peer
+	peer, id, voice := r.peer, r.myChar, r.myVoice
+	player := "P2"
+	if r.isHost {
+		player = "P1"
+	}
 	a.mu.Unlock()
+	if s := a.settings.Get(); ready {
+		go prepareVoice(s.GamePath, player, s.Language, id, voice)
+	}
 	if peer != nil {
 		peer.SendCtl(CtlMsg{Type: "ready", Ready: ready})
 	}
@@ -1092,12 +1104,12 @@ func (a *App) Kick() error {
 	return nil
 }
 
-func (a *App) SetCharacter(id string) error {
+func (a *App) SetCharacter(id string, voice int) error {
 	if !validCharacter(id) {
 		return E("err.unknownCharacter")
 	}
 	// Profile character only; a running lobby has its own choice.
-	return a.settings.Update(func(s *Settings) { s.Character = id })
+	return a.settings.Update(func(s *Settings) { s.Character, s.Voice = id, cleanVoice(voice) })
 }
 
 func (a *App) Start() error {
@@ -1175,7 +1187,7 @@ func (a *App) launchGame(r *room) (err error) {
 		return err
 	}
 	a.mu.Lock()
-	ini := coopIni{PlayerName: s.PlayerName, Character: r.myChar, PeerCharacter: r.peerChar, PeerName: r.peerName, WasHost: r.isHost, Lang: s.Language, NoRevive: r.noRevive,
+	ini := coopIni{PlayerName: s.PlayerName, Character: r.myChar, PeerCharacter: r.peerChar, Voice: r.myVoice, PeerVoice: r.peerVoice, PeerName: r.peerName, WasHost: r.isHost, Lang: s.Language, NoRevive: r.noRevive,
 		FollowMaps: followMaps(s.GamePath)}
 	var startProblem *Msg
 	ini.gameStart, startProblem = roomStart(s.GamePath, r.start, r.peerPK)
@@ -1360,7 +1372,7 @@ func (a *App) StartSolo(start string) error {
 	if !valid {
 		return E("err.badStartPoint")
 	}
-	ini := coopIni{Host: "0.0.0.0", Port: hostGamePort, PlayerName: s.PlayerName, Character: s.Character, Solo: true, Lang: s.Language}
+	ini := coopIni{Host: "0.0.0.0", Port: hostGamePort, PlayerName: s.PlayerName, Character: s.Character, Voice: s.Voice, Solo: true, Lang: s.Language}
 	var ok bool
 	ini.gameStart, ok = resolveStart(s.GamePath, start)
 	if !ok {
@@ -1470,6 +1482,7 @@ type UIRoom struct {
 	InGame       bool          `json:"inGame"`
 	Players      []Player      `json:"players"`
 	MyChar       string        `json:"myChar"`
+	MyVoice      int           `json:"myVoice"`
 	MyReady      bool          `json:"myReady"`
 	AllReady     bool          `json:"allReady"`
 	Chat         []ChatLine    `json:"chat"`
@@ -1513,7 +1526,7 @@ func (a *App) State() UIState {
 	}
 	if r := a.room; r != nil {
 		ur := &UIRoom{Name: r.info.Name, IsHost: r.isHost, Locked: r.info.Locked, Connected: r.connected, InGame: r.inGame,
-			MyChar: r.myChar, MyReady: r.myReady, AllReady: r.connected && r.myReady && r.peerReady,
+			MyChar: r.myChar, MyVoice: r.myVoice, MyReady: r.myReady, AllReady: r.connected && r.myReady && r.peerReady,
 			Chat: append([]ChatLine{}, r.chat...), Start: r.start, Revive: !r.noRevive,
 			Started: r.started, Lost: r.lost, Alone: r.alone,
 			HostEnded: !r.isHost && r.inGame && !r.started,

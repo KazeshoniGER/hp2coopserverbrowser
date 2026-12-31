@@ -42,6 +42,7 @@ type CtlMsg struct {
 	Name      string `json:"name,omitempty"`
 	Text      string `json:"text,omitempty"`
 	Character string `json:"character,omitempty"`
+	Voice     int    `json:"voice,omitempty"` // with Character
 	Ready     bool   `json:"ready,omitempty"`
 }
 

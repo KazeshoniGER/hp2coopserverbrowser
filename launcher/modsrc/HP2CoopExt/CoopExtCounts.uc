@@ -20,6 +20,12 @@
 // the step has been done there; a step nobody has done yet is the host's.
 // One that starts over again and again (a lever) only keeps to the same step.
 //
+// A counter that starts over (three statues that raise a lift, each can be
+// hit again) only ever goes round: each game tells how often it was set off
+// there (CT ... "+"), and the other one counts on as often. If it is full only
+// together, the host sets off what follows. Slime that grows again counts in
+// both games by itself (CoopExtObstacles).
+//
 // If the host does not believe the guest, it says so: "?" the guest tells all
 // it has once more, "=" that is how far a sequence is.
 //
@@ -55,6 +61,7 @@ var float DoneAt[40];         // the host has completed it: ours ends then; 0: n
 var byte bTheySet[40];        // the partner says it is complete: what follows comes from its game
 var float FullAt[40];         // complete with the extras since then; 0: no
 var int NumCounters;
+var int ToGo[40];             // one that starts over: still to count
 var int TheirStep[40];        // sequences: how far the partner is,
 var int Steps[40];            // ... those that start over: how often set off here,
 var int TheirSteps[40];       // ... and there,
@@ -127,14 +134,14 @@ function Build()
     ForLevel = Mgr.Level;
     foreach Mgr.AllActors(class'Counter', c)
     {
-        // (one that starts over counts for each player)
-        if (NumCounters >= MAX_COUNTERS || c.bDeleteMe || c.bResetWhenDone || c.Tag == '')
+        if (NumCounters >= MAX_COUNTERS || c.bDeleteMe || c.Tag == '' || (c.bResetWhenDone && BySlime(c.Tag)))
             continue;
         Kept.Ears[NumCounters] = Mgr.Spawn(class'CoopCountEar', , c.Tag);
         if (Kept.Ears[NumCounters] == None)
             continue;
         Kept.Ears[NumCounters].Of = c;
         StartNum[NumCounters] = c.NumToCount;
+        ToGo[NumCounters] = c.NumToCount;
         Add(string(c.Name));
     }
     foreach Mgr.AllActors(class'RoundRobin', r)
@@ -148,6 +155,16 @@ function Build()
         StartNum[NumCounters] = 0;
         Add(string(r.Name));
     }
+}
+
+function bool BySlime(name ev)
+{
+    local Ectoplasma s;
+
+    foreach Mgr.AllActors(class'Ectoplasma', s)
+        if (s.Event == ev)
+            return true;
+    return false;
 }
 
 function Add(string s)
@@ -411,6 +428,8 @@ function Refuse(string word)
         return;
     if (Kept.Ears[c].Robin != None && Kept.Ears[c].Robin.bLoop)
         SetStep(c);
+    else if (Rounds(Kept.Ears[c]))
+        Forget(c, int(f[5]));
     else
         Mgr.SendPeer("CT|"$CName[c]$"|?|0|0");
 }
@@ -487,6 +506,8 @@ function MeetTick()
             Tell(i - NumCounters);
         else if (Kept.Ears[i] != None && Kept.Ears[i].Robin != None)
             TellStep(i);
+        else if (Rounds(Kept.Ears[i]))
+            Mgr.SendPeer("CT|"$CName[i]$"|=|"$ToGo[i]$"|"$Steps[i]$"|"$TheirSteps[i]);
         else
             Mgr.SendPeer("CT|"$CName[i]$"||"$StartNum[i]$"|0");
     }
@@ -530,12 +551,101 @@ function int Source(int c, string s)
     return i;
 }
 
+static function bool Rounds(CoopCountEar e)
+{
+    return e != None && e.Of != None && e.Of.bResetWhenDone && e.Of.OriginalNum > 0;
+}
+
+// Host: what the guest says it did does not count, now or later.
+function Forget(int c, int times)
+{
+    if (times <= TheirSteps[c] || times > MOST_STEPS)
+        return;
+    TheirSteps[c] = times;
+    Mgr.SendPeer("CT|"$CName[c]$"|=|"$ToGo[c]$"|"$Steps[c]$"|"$times);
+}
+
+// CT for a counter that starts over: so often the partner has set it off, or
+// (host) where it stands.
+function PeerRounds(int c, out string parts[24], int n)
+{
+    local Counter k;
+    local int times, d;
+    local bool bFull;
+
+    // (first what was set off here in this very moment)
+    for (d = 0; d < Kept.Ears[c].NumHeard; d++)
+        Fired(c, Kept.Ears[c], "", World.PartnerHere());
+    Kept.Ears[c].NumHeard = 0;
+    k = Kept.Ears[c].Of;
+    times = int(parts[5]);
+    if (parts[4] == "=" && !Mgr.bIsHost && n >= 8)
+    {
+        d = int(parts[6]);
+        if (times < 1 || times > k.OriginalNum || d < 0 || d > MOST_STEPS || int(parts[7]) < 0 || int(parts[7]) > MOST_STEPS)
+            return;
+        ToGo[c] = times;
+        k.NumToCount = times;
+        TheirSteps[c] = d;
+        d = Steps[c] - int(parts[7]);
+        Steps[c] = Max(Steps[c], int(parts[7]));
+        // (what the host does not have of ours yet)
+        if (d > 0)
+        {
+            ToGo[c] -= d % k.OriginalNum;
+            if (ToGo[c] < 1)
+                ToGo[c] += k.OriginalNum;
+            k.NumToCount = ToGo[c];
+            Mgr.SendPeer("CT|"$CName[c]$"|+|"$Steps[c]$"|0");
+        }
+        return;
+    }
+    if (parts[4] != "+" || times <= TheirSteps[c] || times > MOST_STEPS)
+        return;
+    if (Mgr.bIsHost && (times > TheirSteps[c] + MAX_TIMES || !World.PeerCanSetOff(Kept.Ears[c].Tag)))
+    {
+        // (else it counts later: CoopExtWorld.LateTick)
+        if (!World.bDoubted)
+            Forget(c, times);
+        return;
+    }
+    for (d = times - TheirSteps[c]; d > 0; d--)
+    {
+        ToGo[c]--;
+        if (ToGo[c] < 1)
+        {
+            ToGo[c] = k.OriginalNum;
+            bFull = true;
+        }
+    }
+    TheirSteps[c] = times;
+    k.NumToCount = ToGo[c];
+    // (full in the partner's game by itself: what follows comes from there)
+    if (bFull && Mgr.bIsHost && parts[6] != "1")
+    {
+        Mgr.DebugLog("counter "$CName[c]$": full by both together");
+        k.NumToCount = 1;
+        k.Trigger(Mgr.Player, Mgr.Player);
+    }
+}
+
 // Something has set off a counter in our game.
 function Fired(int c, CoopCountEar e, string who, bool here)
 {
     local int i;
     local Actor a;
 
+    if (Rounds(e))
+    {
+        // (it has counted already; ToGo: how far it was before)
+        Steps[c]++;
+        ToGo[c]--;
+        if (ToGo[c] <= 0)
+            ToGo[c] = e.Of.OriginalNum;
+        if (here)
+            Mgr.SendPeer("CT|"$CName[c]$"|+|"$Steps[c]$"|"$int(ToGo[c] == e.Of.OriginalNum));
+        return;
+    }
     if (e.Robin != None && e.Robin.bLoop)
     {
         e.Advance(Mgr.Player);
@@ -601,7 +711,7 @@ function Complete(int c, bool here)
     local CoopCountEar e;
 
     e = Kept.Ears[c];
-    if (e == None || e.Of == None || e.Of.NumToCount == 0)
+    if (e == None || e.Of == None || e.Of.NumToCount == 0 || Rounds(e))
         return;
     n = e.Of;
     if (DoneAt[c] != 0 && Mgr.Level.TimeSeconds > DoneAt[c])
@@ -698,7 +808,7 @@ function bool Unfinished(int c)
         return false;
     if (e.Robin != None)
         return !e.Robin.bLoop && e.Step < StepsOf(e.Robin);
-    return e.Of != None && e.Of.NumToCount > 0 && DoneAt[c] == 0;
+    return e.Of != None && e.Of.NumToCount > 0 && DoneAt[c] == 0 && !Rounds(e);
 }
 
 // What it sends when it goes on.
@@ -754,6 +864,11 @@ function bool PeerMessage(out string parts[24], int n)
     if (c == NumCounters || Kept.Ears[c] == None || (Kept.Ears[c].Of == None && Kept.Ears[c].Robin == None))
         return true;
     k = Kept.Ears[c].Of;
+    if (Rounds(Kept.Ears[c]))
+    {
+        PeerRounds(c, parts, n);
+        return true;
+    }
     ev = Kept.Ears[c].Tag;
     times = int(parts[5]);
     if (parts[4] == "?" || parts[4] == "=")

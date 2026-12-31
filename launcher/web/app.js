@@ -7,6 +7,7 @@ let view = "menu"; // local navigation when not in a lobby
 let setupDirty = false;
 let profileDirty = false;
 let profileChar = null;
+let profileVoice = 0;
 let optionsDirty = false;
 let localError = null; // error text produced by the page itself
 
@@ -163,7 +164,9 @@ for (const r of document.querySelectorAll('input[name="soloKind"]')) {
 // onPick gets the chosen id ("<id>" or "<id>_<look>").
 const previewCache = {};
 
-function renderChars(container, selected, disabled, onPick) {
+const VOICE_STEPS = 6; // half tones up and down (voices.go)
+
+function renderChars(container, selected, voice, disabled, onPick) {
   const sel = charBase(selected);
   const cur = state.characters.find((c) => c.id === sel.base) || state.characters[0];
   const selId = cur.looks ? cur.id + "_" + Math.max(0, sel.look) : cur.id;
@@ -171,14 +174,24 @@ function renderChars(container, selected, disabled, onPick) {
   // render() runs on every state poll: only rebuild when something changed,
   // so clicks and scrolling are never lost.
   const sig = [selId, disabled, appliedLang].join("|");
-  if (container.dataset.sig === sig) return;
+  if (container.dataset.sig === sig) {
+    if (container.dataset.voice !== String(voice)) {
+      container.dataset.voice = voice;
+      container.querySelector(".voice").setVoice(voice);
+    }
+    return;
+  }
+  container.dataset.voice = voice;
   container.dataset.sig = sig;
 
   // Keep the list's scroll position across re-renders.
   const oldList = container.querySelector(".charlist");
   const scroll = oldList ? oldList.scrollTop : 0;
+  const oldPics = container.querySelector(".pics");
+  if (oldPics && viewers.has(oldPics)) viewers.get(oldPics).destroy();
   container.textContent = "";
   container.className = "charpick";
+  const row = voiceRow(selId, voice, disabled, onPick);
 
   const list = el("div", null, "charlist");
   let group = null;
@@ -190,7 +203,7 @@ function renderChars(container, selected, disabled, onPick) {
     const b = el("button", charName(c.id));
     if (c.id === cur.id) b.classList.add("sel");
     b.disabled = disabled;
-    b.addEventListener("click", () => onPick(c.looks ? c.id + "_0" : c.id));
+    b.addEventListener("click", () => onPick(c.looks ? c.id + "_0" : c.id, row.voice()));
     list.append(b);
   }
 
@@ -203,7 +216,7 @@ function renderChars(container, selected, disabled, onPick) {
       if (selId === cur.id + "_" + i) b.classList.add("sel");
       b.disabled = disabled;
       b.title = t("char.look", { n: i + 1 });
-      b.addEventListener("click", () => onPick(cur.id + "_" + i));
+      b.addEventListener("click", () => onPick(cur.id + "_" + i, row.voice()));
       looks.append(b);
     }
     side.append(looks);
@@ -211,9 +224,46 @@ function renderChars(container, selected, disabled, onPick) {
   const pics = el("div", null, "pics");
   side.append(pics);
   side.append(el("p", t("char.previewHint"), "hint"));
+  side.append(row);
   container.append(list, side);
   list.scrollTop = scroll;
   fillPreview(pics, selId);
+}
+
+// voiceRow: the slider for the character's voice, with a button to hear it.
+let voiceSound = null;
+
+function voiceRow(id, voice, disabled, onPick) {
+  const row = el("div", null, "voice");
+  const label = el("label", t("char.voice"));
+  const range = el("input");
+  range.type = "range";
+  range.min = -VOICE_STEPS;
+  range.max = VOICE_STEPS;
+  range.step = 1;
+  range.value = voice;
+  range.disabled = disabled;
+  range.title = t("char.voiceHint");
+  const value = el("span", null, "voiceval");
+  const show = () => { value.textContent = (range.value > 0 ? "+" : "") + range.value; };
+  show();
+  range.addEventListener("input", show);
+  range.addEventListener("change", () => onPick(id, Number(range.value)));
+  label.append(range);
+  const hear = el("button", "\u25b6");
+  hear.title = t("char.voiceHear");
+  hear.setAttribute("aria-label", hear.title);
+  hear.addEventListener("click", () => {
+    if (voiceSound) voiceSound.pause();
+    voiceSound = new Audio("/api/voice?id=" + encodeURIComponent(id) + "&voice=" + range.value);
+    voiceSound.play().catch((e) => {
+      if (e.name !== "AbortError") hear.disabled = true; // (that one: clicked again)
+    });
+  });
+  row.append(label, value, hear, el("p", t("char.voiceHint"), "hint"));
+  row.voice = () => Number(range.value);
+  row.setVoice = (v) => { range.value = v; show(); };
+  return row;
 }
 
 const viewers = new WeakMap(); // box -> running 3D viewer
@@ -295,8 +345,9 @@ function renderProfile() {
   if (!profileDirty) {
     $("profileName").value = state.settings.playerName || "";
     profileChar = state.settings.character;
+    profileVoice = state.settings.voice || 0;
   }
-  renderChars($("profileChars"), profileChar, false, (id) => { profileChar = id; profileDirty = true; render(); });
+  renderChars($("profileChars"), profileChar, profileVoice, false, (id, voice) => { profileChar = id; profileVoice = voice; profileDirty = true; render(); });
 }
 
 function fillLangSelects() {
@@ -431,8 +482,8 @@ function renderRoom() {
   renderStart(r);
   renderChat(r.chat || []);
 
-  renderChars($("chars"), r.myChar, state.gameRunning || r.myReady,
-    (id) => api("lobbyCharacter", { character: id }).then(poll));
+  renderChars($("chars"), r.myChar, r.myVoice, state.gameRunning || r.myReady,
+    (id, voice) => api("lobbyCharacter", { character: id, voice: String(voice) }).then(poll));
 }
 
 // A map as players know it (places.go), else its own name.
@@ -750,7 +801,7 @@ const actions = {
   showProfile: () => { profileDirty = false; view = "profile"; },
   saveProfile: async () => {
     const ok = await api("settings", { playerName: $("profileName").value });
-    if (ok && profileChar) await api("character", { character: profileChar });
+    if (ok && profileChar) await api("character", { character: profileChar, voice: String(profileVoice) });
     if (ok) { profileDirty = false; view = "menu"; }
   },
   showOptions: () => { optionsDirty = false; view = "options"; },

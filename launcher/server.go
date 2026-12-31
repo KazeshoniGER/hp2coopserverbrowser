@@ -51,6 +51,20 @@ func (a *App) routes(quit func()) http.Handler {
 		writeJSON(w, res)
 	})
 	mux.HandleFunc("/preview/", servePreview)
+	mux.HandleFunc("/api/voice", func(w http.ResponseWriter, r *http.Request) {
+		q, s := r.URL.Query(), a.settings.Get()
+		if !validCharacter(q.Get("id")) {
+			http.NotFound(w, r)
+			return
+		}
+		b, err := voiceSample(s.GamePath, s.Language, q.Get("id"), voiceStep(q.Get("voice")))
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "audio/wav")
+		_, _ = w.Write(b)
+	})
 	post := func(path string, fn func(body map[string]string) error) {
 		mux.HandleFunc(path, func(w http.ResponseWriter, r *http.Request) {
 			if r.Method != http.MethodPost {
@@ -99,8 +113,8 @@ func (a *App) routes(quit func()) http.Handler {
 			}
 		})
 	})
-	post("/api/character", func(b map[string]string) error { return a.SetCharacter(b["character"]) })
-	post("/api/lobbyCharacter", func(b map[string]string) error { return a.SetLobbyCharacter(b["character"]) })
+	post("/api/character", func(b map[string]string) error { return a.SetCharacter(b["character"], voiceStep(b["voice"])) })
+	post("/api/lobbyCharacter", func(b map[string]string) error { return a.SetLobbyCharacter(b["character"], voiceStep(b["voice"])) })
 	post("/api/ready", func(b map[string]string) error { return a.SetReady(b["ready"] == "true") })
 	post("/api/refresh", func(b map[string]string) error { a.Refresh(); return nil })
 	postIdle("/api/host", func(b map[string]string) error { return a.Host(b["name"], b["password"]) })
@@ -188,6 +202,11 @@ func securityHeaders(next http.Handler) http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("Cross-Origin-Resource-Policy", "same-origin")
+		if r.Header.Get("Sec-Fetch-Site") == "cross-site" && r.Header.Get("Sec-Fetch-Mode") != "navigate" {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
 		next.ServeHTTP(w, r)
 	})
 }

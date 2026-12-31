@@ -126,6 +126,7 @@ var int SavedAt;              // host: our last save, 0: none on this map
 var bool bAutoSave;           // host: that one was made by the game itself, in both games
 var int GuestSave;            // host: the save the guest has said it holds
 var bool bTellSaved;          // host: "saved for both" is still to be said
+var bool bLoadSent;           // guest: we told the engine to load
 var int LoadAt;               // host: our load waits for the guest's save since
 var bool bToldHere;           // guest: the launcher knows that our game is through the load
 var int PendingNo;            // guest: number of the save to be made
@@ -292,6 +293,10 @@ function Keep()
 
 function bool CatchLoad()
 {
+    // (the load key again while the save still loads: the engine would begin
+    // a second load and drop it, and the partner would find nobody)
+    if (Mgr.bSessionActive && Mgr.JustReady())
+        return true;
     if (Mgr.bIsHost)
     {
         // (HostTick does it once the guest's save is there)
@@ -305,7 +310,12 @@ function bool CatchLoad()
     if (Mgr.bIsHost || !Mgr.bConnected)
     {
         if (bHasSave || !Mgr.bSessionActive)
+        {
+            // (the link is down: our world is not the host's any more)
+            if (!Mgr.bIsHost && Mgr.bSessionActive)
+                CoopExtMain(Mgr.Ext).Rejoin.WentOn();
             return false;
+        }
         Mgr.LogMsg("session: no save in this game yet, the map starts anew");
         MapAnew("");
         return true;
@@ -466,8 +476,18 @@ function bool AutoOpen()
 // Guest: the host made save number no.
 function TakeSaveNo(int no, bool bAuto)
 {
-    if (no == OwnSave || CoopExtMain(Mgr.Ext).Rejoin.OtherWorld())
+    if (CoopExtMain(Mgr.Ext).Rejoin.OtherWorld())
         return;
+    if (no == OwnSave)
+    {
+        // (the quick save we asked for: made a moment ago already)
+        if (Save.QuickAt != 0 && !Save.bSavePending)
+        {
+            Save.Done();
+            Mgr.ShowMsg(Save.MsgQuickSaved);
+        }
+        return;
+    }
     // the one our game has just made by itself
     if (bAuto && AutoOpen() && no != LastNo)
     {
@@ -544,7 +564,7 @@ function bool LoadDue()
     every = Spacing(LOAD_EVERY, LoadSpanAt, LoadsInSpan);
     if (!Mgr.bIsHost)
     {
-        if (every == MANY_WAIT)
+        if (every == MANY_WAIT && !CoopExtMain(Mgr.Ext).LoadVote.bAgreed)
             every = FOLLOW_MANY;
         else
             every = FOLLOW_EVERY;
@@ -572,8 +592,12 @@ function CountLoad(bool bWord)
         LoadsInSpan = 0;
         LoadWords = 0;
     }
-    LoadsInSpan++;
-    CountFollow();
+    // (one both voted for never counts as too many)
+    if (!CoopExtMain(Mgr.Ext).LoadVote.bAgreed)
+    {
+        LoadsInSpan++;
+        CountFollow();
+    }
     if (bWord)
         LoadWords++;
     Keep();
@@ -710,7 +734,7 @@ function Refused(int kind)
         bCaught = bCaught || g.IsInState('stateBustHarry');
     if (bCaught || Mgr.Player.IsInState('stateDead'))
     {
-        Mgr.OnDowned();
+        Mgr.OnDowned(false);
         Mgr.Player.GotoState('stateCoopDowned');
     }
 }
@@ -741,7 +765,7 @@ function Tick(float dt)
         if (bUnkept && Mgr.Level.TimeSeconds - KeptAt > KEEP_EVERY)
             Keep();
         // a load the host told us about, once it is not too soon
-        if (LoadDue() && ((!Mgr.JustPaused() && !Mgr.Player.bQueuedToSaveGame) || Mgr.WallPassed(DueAt[K_LOAD], UNPAUSE_WAIT)))
+        if (LoadDue() && !Mgr.JustReady() && ((!Mgr.JustPaused() && !Mgr.Player.bQueuedToSaveGame) || Mgr.WallPassed(DueAt[K_LOAD], UNPAUSE_WAIT)))
         {
             CountLoad(false);
             if (FollowsInSpan > FOLLOWS_MOST)
@@ -848,7 +872,7 @@ function bool DoLoad()
             Refuse(K_LOAD);
         return false;
     }
-    if (!LoadDue() || LoadAt != 0)
+    if (!LoadDue() || LoadAt != 0 || Mgr.JustReady())
         return false;
     CountLoad(why == 1);
     Match.MapLeft();
@@ -985,6 +1009,7 @@ function Refuse(int kind)
 // Guest: the host's load, at once and without asking again.
 function LoadNow()
 {
+    bLoadSent = true;
     if ((!bHasSave || bUnsure || DueSave != OwnSave) && MayStartAnew())
     {
         StartAnew();
@@ -1007,6 +1032,25 @@ function LoadNow()
     Mgr.bReleased = true;
     Mgr.Player.ConsoleCommand("LoadGame 0");
     Mgr.bReleased = false;
+}
+
+// The engine dropped it (it still loaded something else): once more.
+function LevelStayed()
+{
+    if (Mgr.bIsHost)
+    {
+        if (bWorldLoad && AdvancedAt != 0 && LoadAt == 0)
+        {
+            AdvancedAt = 0;
+            LoadAt = Max(1, Mgr.WallSeconds());
+        }
+    }
+    else if (bLoadSent)
+    {
+        bLoadSent = false;
+        AnewAt = 0;
+        DueAt[K_LOAD] = Max(1, Mgr.WallSeconds());
+    }
 }
 
 // (else our own last save, if there is one: a host cannot start us anew
@@ -1535,15 +1579,21 @@ function MenuTick()
         bMenuAsked = true;
         MenuPause(true);
     }
-    // (too soon after the last one, or a scene: again while it is open)
-    else if (bOpen && bMenuAsked && !Paused() && WishAt[K_PAUSE] == 0 && Mgr.WallPassed(PauseAskedAt, PAUSE_REST))
+    // (too soon after the last one, or a scene, or back from the options:
+    // again while it is open)
+    else if (bOpen && !Paused() && WishAt[K_PAUSE] == 0 && Mgr.WallPassed(PauseAskedAt, PAUSE_REST)
+        && (bMenuAsked || (CoopExtMain(Mgr.Ext).Pages.SharedPage() && Book().Root.ModalWindow == None)))
+    {
+        bMenuAsked = true;
         MenuPause(true);
+    }
     else if (!bOpen && bMenuWas && (Paused() || bMenuAsked))
     {
         bMenuAsked = false;
         MenuPause(false);
     }
     bMenuWas = bOpen;
+    CoopExtMain(Mgr.Ext).Pages.Watch(bMenuGiven);
     LooseCheck(bOpen);
 }
 
@@ -1603,17 +1653,18 @@ function bool MayPause()
     return PauseEndedAt == 0 || Mgr.WallPassed(PauseEndedAt, PAUSE_REST);
 }
 
-// Both go on. The menu that came with the pause closes; a page somebody is
-// still reading (options, map) stays.
+// Both go on. The menu closes with the pause, whatever page both were reading;
+// options and an open question stay.
 function EndPause()
 {
-    if (Paused() && MenuOpen() && Mgr.bConnected && (Book().curPage == Book().InGamePage
+    if (Paused() && MenuOpen() && Mgr.bConnected && ((CoopExtMain(Mgr.Ext).Pages.SharedPage() && Book().Root.ModalWindow == None)
         || (bMenuGiven && Book().curPage == Book().QuidPage && FEQuidPage(Book().QuidPage).ConfirmReplay == None)))
     {
         CoopExtMain(Mgr.Ext).Match.CloseMenu();
         LetGoOfKeys();
         bMenuWas = false;
     }
+    CoopExtMain(Mgr.Ext).Pages.Shut();
     PauseUntil = 0;
     bMenuGiven = false;
     bMenuAsked = false;

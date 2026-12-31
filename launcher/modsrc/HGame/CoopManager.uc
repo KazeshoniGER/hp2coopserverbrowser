@@ -5,7 +5,7 @@
 // that represents the remote player.
 //
 // Text protocol over UDP ("|" delimited):
-//   HPCOOP|1|HELLO|name|character       (character: HP2 Coop Launcher)
+//   HPCOOP|1|HELLO|name|character|voice (character, voice: HP2 Coop Launcher)
 //   HPCOOP|1|HELLOACK|name|character
 //   HPCOOP|1|PING|seq                      latency probe
 //   HPCOOP|1|PONG|seq                      latency reply
@@ -45,6 +45,10 @@ var config bool bShowDebug;
 // HP2 Coop Launcher: character ids, see HP2CoopExt.CoopCharacters.
 var config string Character;
 var config string RemoteCharacter;
+// Launcher: half tones above or below the character's own voice, and whether
+// Harry's sounds are there in it (packages CoopVoiceMe, CoopVoiceMate).
+var config int Voice, RemoteVoice;
+var config bool bVoiceMe, bVoiceMate;
 // HP2 Coop Launcher: chapter start. Applied once (then cleared): set the
 // game state and spells, then reload the map so the level is screened for
 // that state (CurrentGameState and the spell book are travel variables).
@@ -69,6 +73,7 @@ var string MsgVersion;   // partner has another version of the mod
 var bool bVersionWarned;
 // Host's lobby choice: may the partner revive you with a spell?
 var config bool bAllowRevive;
+var bool bCrushed;            // unconscious since a door or a wall came down on us
 
 // Unconscious / revive (co-op only)
 const REVIVE_HEALTH = 0.3;    // share of max health after a revive / restart
@@ -122,6 +127,9 @@ var string PendingFollowMap;   // the host's map change, followed once the guard
 var bool bFollowAsked;         // ... we asked for this map ourselves
 var int FollowState;           // ... the story there: number of the game state + 1, 0: not known
 var float ReadyAt;             // level time when this map (or save) was ready
+var int LeftAt;                // wall clock when we let go of the partner for another level, 0: we have not
+const LEAVE_WAIT = 5;          // ... it is there long before that
+const JUST_READY = 2.0;        // so soon after a load the game cannot take another one
 const FOLLOW_ASKED = 3.0;      // the guard then: just after a load the companions are not all there yet
 var float SayTokens, SayTokensAt;
 var float SpellTokens;         // partner spells we still accept (refilled over time)
@@ -156,6 +164,7 @@ var name RChanAnim;
 var float RChanRate;
 var bool bRChanLoop;
 var string RemoteChar;
+var int PeerVoice;     // what the partner's game says; RemoteVoice: what CoopVoiceMate was made for
 var Mesh HarryMesh;
 
 // ---------------------------------------------------------------------------
@@ -223,7 +232,10 @@ function InitCoop(harry p)
     if (HarryMesh == None)
         HarryMesh = Mesh(DynamicLoadObject("HPModels.skharryMesh", class'Mesh'));
     if (RemoteChar == "")
+    {
         RemoteChar = SanitizeChar(RemoteCharacter);
+        PeerVoice = RemoteVoice;
+    }
     ApplyChapterStart();
 }
 
@@ -342,6 +354,34 @@ function WandSizeTick()
         w.ThirdPersonScale = w.Default.ThirdPersonScale * WandScale(MyChar());
 }
 
+// The sound of Harry's called id ("ouch1") as our figure says it, or as the
+// partner's does. None: it is not there.
+function Sound VoiceSound(string id, bool bMate)
+{
+    if (id == "" || !HasVoice(bMate))
+        return None;
+    if (bMate)
+        return Sound(DynamicLoadObject("CoopVoiceMate."$id, class'Sound', True));
+    return Sound(DynamicLoadObject("CoopVoiceMe."$id, class'Sound', True));
+}
+
+function bool HasVoice(bool bMate)
+{
+    if (bMate)
+        return bVoiceMate && PeerVoice == RemoteVoice && RemoteChar == SanitizeChar(RemoteCharacter);
+    return bVoiceMe;
+}
+
+// Without those sounds the engine changes the speed instead.
+function float EnginePitch(bool bMate)
+{
+    if (GetExt() == None || HasVoice(bMate))
+        return 1.0;
+    if (bMate)
+        return Ext.VoicePitch(RemoteChar) * 2.0 ** (Clamp(PeerVoice, -6, 6) / 12.0);
+    return Ext.VoicePitch(MyChar()) * 2.0 ** (Clamp(Voice, -6, 6) / 12.0);
+}
+
 function ApplyLocalCharacter()
 {
     // the flying car (Extended Mod) stays the car, with its own sounds
@@ -350,7 +390,7 @@ function ApplyLocalCharacter()
     // Harry's shouts (spells, hits, jumps) are played without an explicit
     // pitch, so the actor's default sound pitch applies (64 = unchanged).
     if (GetExt() != None)
-        Player.TransientSoundPitch = 64.0 * Ext.VoicePitch(MyChar());
+        Player.TransientSoundPitch = 64.0 * EnginePitch(false);
     // Quidditch: the character's broom model (the walking model has no
     // broom moves)
     if (Player.IsA('BroomHarry'))
@@ -501,6 +541,7 @@ function OnPlayerReady()
 {
     LogMsg("ready on map "$MapName());
     ReadyAt = Level.TimeSeconds;
+    LeftAt = 0;
     ResetSituation();
     bRelinkLocal = true;
     ApplyLocalCharacter();
@@ -772,7 +813,7 @@ function DropPartner()
 function bool IsCostly(string kind)
 {
     return Left(kind, 3) == "CUT" || Left(kind, 4) == "SKIP" || Left(kind, 4) == "SAVE"
-        || Left(kind, 5) == "HELLO" || kind == "PICK" || kind == "LTRIG" || kind == "SPELLS" || kind == "GATE"
+        || Left(kind, 5) == "HELLO" || kind == "PICK" || kind == "LTRIG" || kind == "SPELLS" || kind == "GATE" || kind == "BK"
         || kind == "GX" || kind == "GI" || kind == "GN" || kind == "GS"
         || Left(kind, 2) == "HQ" || Left(kind, 2) == "PG"
         || (Left(kind, 2) == "RJ" && kind != "RJALIVE");
@@ -852,6 +893,8 @@ function OnMessage(string Text, bool bReliable, bool bOurs)
             RemoteName = CleanName(parts[3]);
         if (n >= 5)
             SetRemoteChar(parts[4]);
+        if (n >= 6)
+            PeerVoice = Clamp(int(parts[5]), -6, 6);
         PartnerBack();
         if (!bHelloDone)
         {
@@ -862,7 +905,7 @@ function OnMessage(string Text, bool bReliable, bool bOurs)
                 ShowMsg(MsgConnected, RemoteName);
             }
         }
-        SendStream("HELLO", "HELLOACK|"$PlayerName$"|"$MyChar());
+        SendStream("HELLO", "HELLOACK|"$PlayerName$"|"$MyChar()$"|"$Voice);
     }
     else if (parts[2] == "HELLOACK")
     {
@@ -870,6 +913,8 @@ function OnMessage(string Text, bool bReliable, bool bOurs)
             RemoteName = CleanName(parts[3]);
         if (n >= 5)
             SetRemoteChar(parts[4]);
+        if (n >= 6)
+            PeerVoice = Clamp(int(parts[5]), -6, 6);
         PartnerBack();
         if (!bHelloDone)
         {
@@ -1014,7 +1059,7 @@ function SendHello()
 {
     if (Link == None || bIsHost || bHelloDone)
         return;
-    SendStream("HELLO", "HELLO|"$PlayerName$"|"$MyChar());
+    SendStream("HELLO", "HELLO|"$PlayerName$"|"$MyChar()$"|"$Voice);
     DebugLog("sent HELLO");
 }
 
@@ -1178,6 +1223,11 @@ function StartMapAnew(string map)
     HPConsole(Player.Player.Console).ChangeLevel(map$".unr", true);
 }
 
+function bool JustReady()
+{
+    return Level.TimeSeconds - ReadyAt < JUST_READY;
+}
+
 // What our own game wants to do (CoopHarry). True: not now, the extension
 // asks the host for it. bReleased: the host's go, done here at once.
 function bool CatchCommand(string Command)
@@ -1312,6 +1362,8 @@ function ApplyRemoteSpell(int k, vector loc, rotator rrot, float charge, string 
     own = Player;
     if (Puppet != None && !Puppet.bHidden)
         own = Puppet;
+    if (k == 0)
+        c = class'CoopFlipendo';
     bApplyingRemote = true;
     s = Spawn(c, own, , loc, rrot);
     if (s != None)
@@ -1620,9 +1672,10 @@ function bool CanGoDown()
         && Puppet != None && !Puppet.bHidden;
 }
 
-function OnDowned()
+function OnDowned(bool bByDoor)
 {
     bDowned = true;
+    bCrushed = bByDoor;
     LogMsg("unconscious (health "$MyHudHealth(false)$"/"$MyHudHealth(true)$"), waiting for "$RemoteName);
 }
 
@@ -1668,7 +1721,7 @@ function int StreamFields(string kind)
       case "MOP":
       case "MQA":
       case "RJALIVE":
-      case "QBM":
+      case "BM":
         return 1;
       case "EN":
       case "CN":
@@ -1868,6 +1921,19 @@ event Tick(float dt)
     // the partner's messages, then ours of the last frame
     if (Link != None)
         Link.Pump(dt);
+    // we let go of the partner for another level, and it never came (the
+    // engine drops a change asked for while it still loads)
+    if (LeftAt != 0 && Link == None && bSessionActive && WallPassed(LeftAt, LEAVE_WAIT))
+    {
+        LeftAt = 0;
+        LogMsg("the level stayed: back to the partner");
+        if (GetExt() != None)
+            Ext.LevelStayed();
+        if (bWasHost)
+            Host(LastPort);
+        else
+            ConnectTo(LastHost, LastPort);
+    }
     // paused: we tick only so the extension sees the partner come back
     if (Level.Pauser != "")
     {
@@ -2041,6 +2107,7 @@ function SendState()
 
 function OnPreTravel()
 {
+    LeftAt = Max(1, WallSeconds());
     DisconnectLink();
     if (Puppet != None)
     {

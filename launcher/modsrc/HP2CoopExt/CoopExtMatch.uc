@@ -1092,7 +1092,7 @@ function bool Babble()
 {
     local int k;
 
-    if (!Playing() || Kind != KIND_DUEL || !Mgr.bConnected)
+    if (Mgr.bConnected && (!Playing() || Kind != KIND_DUEL))
         return false;
     switch (Mgr.Player.CurrentDuelSpell)
     {
@@ -1112,8 +1112,9 @@ function bool Babble()
       default:
         return false;
     }
-    Mgr.Player.PlaySound(Sound(DynamicLoadObject("AllDialog."$Twisted(k), class'Sound')), SLOT_Talk, 0.75, True);
-    Mgr.SendPeer("MBB|"$MatchMap$"|"$k);
+    Mgr.Player.PlaySound(Mgr.Player.HarrySays(Twisted(k)), SLOT_Talk, 0.75, True);
+    if (Mgr.bConnected)
+        Mgr.SendPeer("MBB|"$MatchMap$"|"$k);
     return true;
 }
 

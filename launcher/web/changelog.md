@@ -2,6 +2,29 @@
 
 What is new for players in each release. `release.bat` takes the sections of all versions since the last release as the release notes on GitHub, so each section lists only what changed since the version before, in plain words.
 
+## 0.1.22
+
+- **The ESC menu is now read together.** Whoever turns to the card book, the map, Quidditch, duels, house points or challenges takes the partner along, down to the same card. Each sees the other's mouse with the name beside it. Options and credits stay everybody's own.
+- **Pick your character's voice.** A slider in your profile and in the lobby makes it higher or lower, with a button to listen first. Your partner hears it, too.
+- **Deeper voices no longer sound slow.** Characters with a deep voice now speak, jump and cast at the normal speed.
+- **Quick load no longer cuts the connection.** A second press while the save was still loading threw your partner out. Extra presses are now ignored, and if a level change fails, the connection comes back by itself. Loading often together no longer makes the game wait or end the co-op game, either.
+- **Loading while the connection is down** no longer leaves you both in different games. As soon as your partner is back, you go on together from the host's save.
+- **Pushed blocks and pillars stay on their track.** Each push with Flipendo counted twice, once in each game, so blocks jumped a field too far or ended up beside their track. Now one push is one push, also when you both push the same block. A block that runs into a player goes back to its last field instead of getting stuck between two, and it always ends up at the same spot in both games.
+- **Blocks can still be pushed after loading a save** that was made while your partner was pushing them.
+- **Doors wait for both, on every map.** Some doors were not covered yet: those that shut each time someone walks past, such as the gate on the way to the Slytherin common room, and doors that turn. They now stay open until you are both through. Creatures near a door no longer keep it from waiting.
+- **More time at doors.** A door waits 3 minutes instead of 30 seconds before it shuts and brings the second player along.
+- **Nobody stays stuck inside a door.** A door or wall that comes down on you knocks you out; you are now brought to your partner, who can wake you there. Before, you lay inside it, out of reach.
+- **A door that nobody walks through shuts in the end, too.** Some stayed open for good.
+- **Enemies go down in both games.** Trees, pixies, imps, gnomes and spiders simply vanished for the player who had not hit them. Now both see and hear the end. Snails lose their slime trail for both, too.
+- **The castle's front door stays the same for both.** When you walked through right behind each other, it could shut in one game only and later open or shut the wrong way round.
+- **Flying pixies are where you see them.** In the other game they trailed behind, so spells went past them.
+- **Foot switches are no longer taken for doors.** One in the greenhouse could move a player to another place.
+- **Lifts no longer run past their stop** when both games move them at almost the same moment.
+- **Riddles that start over count for both of you.** Three statues that raise a lift, or slime that grows back, can now be shared out: one hits two, the other the third.
+- **Nobody is left behind by a lift that goes only once,** even if the partner has already stepped off at the top.
+- **A pig stunned by one of you is quiet for both** and no longer wakes the sleeper through the other game.
+- Host and guest need this same version.
+
 ## 0.1.21
 
 - **Duels with the students are one duel for both.** No matter who talks to the student: you both vote. If the host says yes, or you both do, the duel starts for both of you at once. Without the host's yes there is no duel and no beans are spent. The vote reaches the host anywhere on the map.

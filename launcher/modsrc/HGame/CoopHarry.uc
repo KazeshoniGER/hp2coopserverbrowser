@@ -64,6 +64,208 @@ function Cast()
     Super.Cast();
 }
 
+// ---- the character's voice (sounds from the launcher, CoopManager.VoiceSound)
+
+function bool OwnVoice()
+{
+    return !bIsGoyle && coop != None && coop.HasVoice(false);
+}
+
+// Harry's sound s in our character's voice.
+function Sound Voiced(Sound s)
+{
+    local Sound v;
+
+    if (s != None && OwnVoice())
+        v = coop.VoiceSound(string(s.Name), false);
+    if (v == None)
+        return s;
+    return v;
+}
+
+// The same for a line of the speech package.
+function Sound HarrySays(string id)
+{
+    return Voiced(Sound(DynamicLoadObject("AllDialog."$id, class'Sound')));
+}
+
+// Our lines in a scene. (Goyle's look has its own.)
+event SubstituteDialog(Sound InSound, String InTxt, out Sound Replacement, out String ReplacmentTxt)
+{
+    ReplacmentTxt = InTxt;
+    Replacement = Voiced(InSound);
+}
+
+function PlayHurtEmoteSound()
+{
+    if (OwnVoice())
+        PlaySound(Voiced(HurtSound[Rand(ArrayCount(HurtSound))]), SLOT_Talk);
+    else
+        Super.PlayHurtEmoteSound();
+}
+
+function PlayDeathEmoteSound()
+{
+    local int i;
+
+    if (!OwnVoice())
+    {
+        Super.PlayDeathEmoteSound();
+        return;
+    }
+    i = Rand(3);
+    if (i == 0)
+        PlaySound(Voiced(Sound'PC_Hry_faint1'), SLOT_Talk, 0.75);
+    else if (i == 1)
+        PlaySound(Voiced(Sound'PC_Hry_faint2'), SLOT_Talk, 0.75);
+    else
+        PlaySound(Voiced(Sound'PC_Hry_faint3'), SLOT_Talk, 0.75);
+}
+
+function PlayLandedEmoteSound()
+{
+    local Sound s;
+
+    if (!OwnVoice())
+    {
+        Super.PlayLandedEmoteSound();
+        return;
+    }
+    if (IsCurrentlySpeaking())
+        return;
+    switch (Rand(5))
+    {
+      case 0:
+        s = Sound'landing1';
+        break;
+      case 1:
+        s = Sound'landing2';
+        break;
+      case 2:
+        s = Sound'landing3';
+        break;
+      case 3:
+        s = Sound'landing4';
+        break;
+      default:
+        s = Sound'landing5';
+    }
+    PlaySound(Voiced(s), SLOT_Talk);
+}
+
+function PlayFallingPullupEmoteSound()
+{
+    if (!OwnVoice())
+        Super.PlayFallingPullupEmoteSound();
+    else if (!IsCurrentlySpeaking())
+        PlaySound(Voiced(Sound'pull_up3'), SLOT_Talk);
+}
+
+function PlayEasyPullupEmoteSound()
+{
+    if (!OwnVoice())
+        Super.PlayEasyPullupEmoteSound();
+    else if (!IsCurrentlySpeaking())
+        PlaySound(Voiced(Sound'EmotiveHarry5_b_pullup6'), SLOT_Talk);
+}
+
+function PlayHardPullupEmoteSound()
+{
+    if (!OwnVoice())
+        Super.PlayHardPullupEmoteSound();
+    else if (!IsCurrentlySpeaking())
+        PlaySound(Voiced(Sound'EmotiveHarry5_a_pullup5'), SLOT_Talk);
+}
+
+function PlayFallDeepEmoteSound()
+{
+    if (OwnVoice())
+        PlaySound(Voiced(Sound'falldeep2'), SLOT_Talk);
+    else
+        Super.PlayFallDeepEmoteSound();
+}
+
+function StopFallDeepEmoteSound()
+{
+    if (OwnVoice())
+        StopSound(Voiced(Sound'falldeep2'), SLOT_Talk);
+    else
+        Super.StopFallDeepEmoteSound();
+}
+
+function PlayJumpEmoteSound()
+{
+    if (!OwnVoice())
+        Super.PlayJumpEmoteSound();
+    else if (!IsCurrentlySpeaking())
+        PlayOwnedSound(Voiced(JumpSound), SLOT_Talk, 1.5, False, 1200.0, 1.0);
+}
+
+function PlayIncantationEmoteSound(ESpellType SpellType)
+{
+    local int k;
+
+    switch (SpellType)
+    {
+      case SPELL_Alohomora:
+        k = 1;
+        break;
+      case SPELL_Flipendo:
+        k = 2;
+        break;
+      case SPELL_Lumos:
+        k = 3;
+        break;
+      case SPELL_Skurge:
+        k = 4;
+        break;
+      case SPELL_Diffindo:
+        k = 5;
+        break;
+      case SPELL_Rictusempra:
+      case SPELL_DuelRictusempra:
+        k = 6;
+        break;
+      case SPELL_Spongify:
+        k = 7;
+        break;
+      case SPELL_DuelMimblewimble:
+        k = 8;
+        break;
+    }
+    if (k == 0 || !OwnVoice())
+        Super.PlayIncantationEmoteSound(SpellType);
+    else if (!SoundSlotOccupied(SLOT_Talk))
+        PlaySound(HarrySays("PC_Hry_SpellCast_0"$k$Mid("abc", Rand(3), 1)), SLOT_Talk, 0.75, True);
+}
+
+// Expelliarmus is called inside these: ours takes its place at once.
+function SayExpelliarmus(bool bCalled)
+{
+    if (bCalled && OwnVoice())
+        PlaySound(HarrySays("PC_Hry_SpellCast_09"$Mid("abc", Rand(3), 1)), SLOT_Talk);
+}
+
+function bool HandleSpellDuelRictusempra(optional baseSpell spell, optional Vector vHitLocation)
+{
+    local bool bCalled, bRet;
+
+    bCalled = bReboundingSpells && !bDuelIsOver;
+    bRet = Super.HandleSpellDuelRictusempra(spell, vHitLocation);
+    SayExpelliarmus(bCalled);
+    return bRet;
+}
+
+function bool HandleSpellDuelMimblewimble(optional baseSpell spell, optional Vector vHitLocation)
+{
+    local bool bCalled, bRet;
+
+    bCalled = bReboundingSpells && !bDuelIsOver;
+    bRet = Super.HandleSpellDuelMimblewimble(spell, vHitLocation);
+    SayExpelliarmus(bCalled);
+    return bRet;
+}
+
 function CoopManager GetCoop()
 {
     if (coop != None)
@@ -135,7 +337,7 @@ function KillHarry(bool bImmediateDeath)
         return;
     if (baseBoss(BossTarget) == None && Director == None && GetCoop().CanGoDown())
     {
-        coop.OnDowned();
+        coop.OnDowned(bClubDeath && !bSlowDeath);
         GotoState('stateCoopDowned');
         return;
     }

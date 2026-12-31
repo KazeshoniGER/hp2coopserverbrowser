@@ -85,9 +85,14 @@ var CoopSpawnEar SpawnEars[64];
 // CoopExtObstacles
 var Actor Obst[256];
 var BoulderChase Roller;
+var bool bTurns;              // looked for them
+var Trigger TurnTrig[8];      // triggers that switch each other in turn ...
+var Mover TurnDoor[8];        // ... by this door
+var byte TurnOpen[8];         // ... and which of them work while it is open
 
 // CoopExtGates
 var Trigger Held[32];         // triggers of doors that wait for both players
+var Actor Shutters[32];       // ... that shut one again and again (Trigger, ElevatorTrigger)
 var CoopDoorWait Waits[32];   // doors that wait themselves
 
 // CoopExtCheck
@@ -106,6 +111,8 @@ function SetObj(int i, Actor a)
 
 function Mover MoverAt(int i)
 {
+    if (i < 0)
+        return None;
     return Movers[i];
 }
 

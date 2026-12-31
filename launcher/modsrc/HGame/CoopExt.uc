@@ -85,6 +85,9 @@ function Tick(float dt);
 // who dropped out); nothing else of the mod runs then.
 function PausedTick(float dt);
 
+// The load or map change we let go of the partner for did not happen.
+function LevelStayed();
+
 // A new level or situation: forget per-level state.
 function LevelReset();
 

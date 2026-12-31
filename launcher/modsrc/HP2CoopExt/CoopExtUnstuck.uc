@@ -16,6 +16,7 @@ const UNSTUCK_COOLDOWN = 10.0;
 const FALLEN_DROP = 400.0;    // unconscious this far below the partner: fallen
 const GROUND_NEAR = 250.0;
 const FALLEN_WAIT = 4.0;      // ... this long, then we are put beside them
+const CRUSHED_WAIT = 1.5;     // the same for who lies in a door that shut on them
 var vector SafeLoc[30];
 var rotator SafeRot[30];
 var string SafeHide[30];        // what the map's hide triggers showed there (see HideState)
@@ -30,7 +31,7 @@ var byte PendingUnstuck;      // 1 = unstuck, 2 = to the partner
 var string UnstuckButtonText, UnstuckTipText, ToFriendTipText;
 var string MsgUnstuckScene, MsgUnstuckDown, MsgUnstuckBoss;
 var string MsgUnstuckNone, MsgUnstuckBlocked, MsgPartnerUnstuck, MsgPartnerToYou, MsgUnstuckWait, CooldownInfoText;
-var string MsgFallenToPartner;
+var string MsgFallenToPartner, MsgCrushedToPartner;
 var float FallenSince;
 
 function Init(CoopManager m)
@@ -49,6 +50,7 @@ function Init(CoopManager m)
     MsgUnstuckWait = Mgr.Text("MsgUnstuckWait");
     CooldownInfoText = Mgr.Text("CooldownInfoText");
     MsgFallenToPartner = Mgr.Text("MsgFallenToPartner");
+    MsgCrushedToPartner = Mgr.Text("MsgCrushedToPartner");
     LevelReset();
 }
 
@@ -302,12 +304,14 @@ function UnstuckTick()
 }
 
 // Unconscious and fallen where the partner cannot come to revive us (far
-// below them, in a pain or water zone): after FALLEN_WAIT we are put beside
-// them, still unconscious.
+// below them, in a pain or water zone, inside the door that crushed us): after
+// FALLEN_WAIT or CRUSHED_WAIT we are put beside them, still unconscious.
 function FallenTick()
 {
     local CoopExtMain e;
     local ZoneInfo z;
+    local float wait;
+    local string msg;
 
     e = CoopExtMain(Mgr.Ext);
     if (Mgr.Player == None || !Mgr.bDowned || !Mgr.bConnected || Mgr.RemoteMap != Mgr.MapName() || Mgr.bRemoteDowned
@@ -319,7 +323,10 @@ function FallenTick()
         return;
     }
     z = Mgr.Player.Region.Zone;
-    if (Mgr.RLoc.Z - Mgr.Player.Location.Z < FALLEN_DROP && (z == None || (!z.bPainZone && !z.bWaterZone)))
+    wait = FALLEN_WAIT;
+    if (Mgr.bCrushed)
+        wait = CRUSHED_WAIT;
+    else if (Mgr.RLoc.Z - Mgr.Player.Location.Z < FALLEN_DROP && (z == None || (!z.bPainZone && !z.bWaterZone)))
     {
         FallenSince = -1;
         return;
@@ -329,13 +336,17 @@ function FallenTick()
         FallenSince = Mgr.Level.TimeSeconds;
         return;
     }
-    if (Mgr.Level.TimeSeconds - FallenSince < FALLEN_WAIT)
+    if (Mgr.Level.TimeSeconds - FallenSince < wait)
         return;
     FallenSince = -1;
+    msg = MsgFallenToPartner;
+    if (Mgr.bCrushed)
+        msg = MsgCrushedToPartner;
+    Mgr.bCrushed = false;
     if (ToPartnerSpot(true))
     {
-        Mgr.LogMsg("fallen while unconscious: brought to "$Mgr.RemoteName);
-        Mgr.ShowMsg(MsgFallenToPartner, Mgr.RemoteName);
+        Mgr.LogMsg("fallen or crushed: brought to "$Mgr.RemoteName);
+        Mgr.ShowMsg(msg, Mgr.RemoteName);
     }
     else
         ToOwnSafeSpot();

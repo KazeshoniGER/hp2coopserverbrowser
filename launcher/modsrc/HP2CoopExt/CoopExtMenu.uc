@@ -48,7 +48,7 @@ var CoopExtSave Save;
 var CoopExtSolve Solve;
 var Texture IconOn[8], IconOff[8], IconOver[8];
 var string KeyTags[2];         // " (F5)": the keys the player has set for quick save and quick load
-var int KeyTagsAt;             // ... read at (wall clock)
+var int KeyTagsAt;             // ... last shown at (wall clock)
 
 function Init(CoopManager m, CoopExtUnstuck u)
 {
@@ -81,15 +81,17 @@ function Init(CoopManager m, CoopExtUnstuck u)
     IconOver[5] = IconOver[1];
 }
 
-// The keys can be changed in the options while the menu is open.
+// Each time the page comes up: the keys can be changed in the options.
 function ReadKeyTags()
 {
     local int i;
     local string key, cmd;
+    local bool bShown;
 
-    if (KeyTagsAt != 0 && !Mgr.WallPassed(KeyTagsAt, 2))
-        return;
+    bShown = KeyTagsAt != 0 && !Mgr.WallPassed(KeyTagsAt, 2);
     KeyTagsAt = Max(1, Mgr.WallSeconds());
+    if (bShown)
+        return;
     KeyTags[0] = "";
     KeyTags[1] = "";
     for (i = 0; i < 255; i++)
@@ -237,7 +239,7 @@ function BeforePaint(FEInGamePage P)
     if (b != None && !bWait && Mgr.bConnected)
     {
         ReadKeyTags();
-        SetButton(P, b, BTN_SAVE, Save.QuickLeft() > 0 || !Save.QuickPossible(), Save.QuickButtonText$KeyTags[0]$" - "$Save.QuickTipText);
+        SetButton(P, b, BTN_SAVE, Save.QuickLeft() > 0 || !Save.QuickLikely(), Save.QuickButtonText$KeyTags[0]$" - "$Save.QuickTipText);
         b.ShowWindow();
     }
     else if (b != None)

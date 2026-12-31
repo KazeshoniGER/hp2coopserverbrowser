@@ -39,7 +39,9 @@ const STEP_ASIDE = 32.0;     // a lift held up by our player tries again once th
 const PATH_MARGIN = 96.0;     // a mover's place from the partner: this near its own path
 const CRATE_REACH = 4096.0;   // ... a crate: this near where it started
 const CRATE_GLIDE = 24.0;     // a crate further off (or 8 higher or lower) is put there: what lies between would stop it
+const BESIDE = 24.0;          // the engine leaves a crate no room this near to a player
 const CRATE_STEPS = 6;        // host: so often a second the guest's word moves one crate
+const HELD_FOR = 1.0;         // no word where the partner's push ended: our player may push it again after this
 const RETRY_EVERY = 0.5;      // a place somebody stands in is tried again this often
 const MV_RATE = 120.0;        // movers a second we take from the partner
 const MV_BURST = 240.0;
@@ -63,6 +65,16 @@ var rotator SigRot[512];
 var byte bSettle[512];        // gliding to the partner's place at rest
 var vector RestAt[512];       // a crate: where it stands in the partner's game
 var byte bRestDue[512];       // ... and must still get here
+var byte bOurPush[512];       // a crate: our own push is under way ...
+var vector PushFrom[512];     // ... from here
+var vector PushTo[512];       // ... to here
+var byte bMeasured[512];      // its real shape is known ...
+var vector BoxLo[512];        // ... from here ...
+var vector BoxHi[512];        // ... to here, seen from its location
+var byte bGoesBack[512];      // ... and it goes back: the partner must hear of it
+var byte bHeld[512];          // a crate: a push does nothing to it now ...
+var byte bStopped[512];       // ... the partner has said where it stopped
+var float HeldAt[512];
 var float RetryAt[512];
 var vector HeldUpAt[512];     // where our player was as it last set off to its place at rest
 var float StepAt[512];        // host: the second in which the guest moved it ...
@@ -100,6 +112,7 @@ var int LateJumps[16];
 var byte bTrigIn[256];        // the partner's figure is in it
 var byte bVisit[256];         // ... or was, while our cutscene ran
 var byte bDoorTrig[256];      // it moves a door
+var byte bTrigOn[256];        // it worked when we last looked
 var int NumTrigs;
 
 function Init(CoopManager m, CoopExtMatch ma)
@@ -153,7 +166,11 @@ function Build()
         SentGen[NumMovers] = 0;
         bSettle[NumMovers] = 0;
         bRestDue[NumMovers] = 0;
+        bOurPush[NumMovers] = 0;
+        bGoesBack[NumMovers] = 0;
+        bMeasured[NumMovers] = 0;
         RetryAt[NumMovers] = 0;
+        bHeld[NumMovers] = 0;
         StepAt[NumMovers] = 0;
         Steps[NumMovers] = 0;
         bFollows[NumMovers] = 0;
@@ -164,6 +181,9 @@ function Build()
         bMovedYet[NumMovers] = byte(m.KeyNum != 0);
         bAtEnd[NumMovers] = byte(AtEnd(NumMovers, m));
         ArriveAt[NumMovers] = 0;
+        // (a save made while HoldPush held it)
+        if (m.IsA('GridMover') && !m.bInterpolating && !m.bTriggerOnceOnly)
+            m.Enable('Bump');
         if (OpensForGood(m))
             m.MoverEncroachType = ME_IgnoreWhenEncroach;
         NumMovers++;
@@ -178,6 +198,7 @@ function Build()
         bTrigIn[NumTrigs] = 0;
         bVisit[NumTrigs] = 0;
         bDoorTrig[NumTrigs] = 0;
+        bTrigOn[NumTrigs] = Works(t);
         foreach Mgr.AllActors(class'Mover', m, t.Event)
             if (!m.IsA('GridMover'))
                 bDoorTrig[NumTrigs] = 1;
@@ -303,6 +324,10 @@ function ScanMovers(bool here)
         if (m == None || m.bDeleteMe)
             continue;
         Arriving(i, m);
+        if (GridMover(m) != None)
+            PushEnd(i, GridMover(m));
+        if (bHeld[i] != 0)
+            LetPush(i, m);
         if (bSettle[i] != 0)
         {
             // our glide to the partner's place: not a change of ours
@@ -371,6 +396,31 @@ function Settle(int i, Mover m, int key, int prev)
     HeldUpAt[i] = Mgr.Player.Location;
 }
 
+// A crate on its way to where the partner's game has it: pushed again halfway
+// (the game itself allows no push then), it would set off from there and never
+// again stand in its track.
+function HoldPush(int i, Mover m, bool bMoving)
+{
+    bHeld[i] = 1;
+    bStopped[i] = byte(!bMoving);
+    HeldAt[i] = Mgr.Level.TimeSeconds;
+    m.Disable('Bump');
+}
+
+function LetPush(int i, Mover m)
+{
+    if (m.bInterpolating || bSettle[i] != 0 || bRestDue[i] != 0)
+    {
+        HeldAt[i] = Mgr.Level.TimeSeconds;
+        m.Disable('Bump');      // (its own state may just have allowed it)
+        return;
+    }
+    if (bStopped[i] == 0 && bPartnerHere && Mgr.Level.TimeSeconds - HeldAt[i] < HELD_FOR)
+        return;
+    bHeld[i] = 0;
+    m.Enable('Bump');
+}
+
 // A crate that could not be put where the partner has it, because our player
 // stands there. True: it is not looked at any further now.
 function bool StillDue(int i, Mover m)
@@ -390,12 +440,125 @@ function bool StillDue(int i, Mover m)
         {
             bRestDue[i] = 0;
             // (the partner may have been told the old place meanwhile)
-            if (Mgr.bIsHost)
+            if (Mgr.bIsHost || bGoesBack[i] != 0)
                 Gen[i]++;
+            bGoesBack[i] = 0;
+        }
+        else if (Mgr.bIsHost && !StandsAt(m, RestAt[i], Mgr.Player, BESIDE))
+        {
+            // nobody is in the way, it just does not fit. Stopped on its way
+            // there it goes back to where that push began
+            if (bGoesBack[i] == 0 && GridMover(m) != None && VSize(m.Location - PushFrom[i]) > 2.0
+                && StepFrom(GridMover(m), m.Location, PushFrom[i]) && Abs(PushFrom[i].Z - m.Location.Z) < 8.0)
+            {
+                bGoesBack[i] = 1;
+                RestAt[i] = PushFrom[i];
+                Changed(i, m);
+                return true;
+            }
+            // (not there either: ours counts)
+            Mgr.LogMsg("world sync: "$MName[i]$" does not fit at "$VecText(RestAt[i])$", stays at "$VecText(m.Location));
+            bRestDue[i] = 0;
+            bGoesBack[i] = 0;
+            Gen[i]++;
         }
     }
     Changed(i, m);
     return true;
+}
+
+// Our own push of a crate ended. In the game alone nobody can stand in front
+// of it; with two it stops at the other player, off its track, and no later
+// push brings it back on. So it goes back to where that push began.
+function PushEnd(int i, GridMover g)
+{
+    local Pawn p;
+    local vector way;
+
+    if (g.bInterpolating)
+    {
+        bOurPush[i] = byte(bFollows[i] == 0 && bSettle[i] == 0);
+        if (bSettle[i] == 0)
+            PushFrom[i] = g.OldPos;
+        PushTo[i] = g.BasePos + g.KeyPos[g.KeyNum];
+        return;
+    }
+    if (bOurPush[i] == 0)
+        return;
+    bOurPush[i] = 0;
+    way = (PushTo[i] - g.Location) * vect(1,1,0);
+    if (VSize(way) < 2.0 || Abs(g.Location.Z - PushFrom[i].Z) > 8.0)
+        return;
+    foreach Mgr.RadiusActors(class'Pawn', p, 400, g.Location)
+    {
+        if ((p != Mgr.Player && p != Mgr.Puppet) || !StandsAt(g, g.Location + Normal(way) * 8.0, p, 0))
+            continue;
+        Mgr.LogMsg("world sync: "$MName[i]$" ran into a player, goes back");
+        RestAt[i] = PushFrom[i];
+        RetryAt[i] = 0;
+        bRestDue[i] = 1;
+        bGoesBack[i] = 1;
+        HoldPush(i, g, false);
+        return;
+    }
+}
+
+// How far m's shape reaches from its location that way. (Its CollisionRadius
+// says little: one crate has 384 and is a fifth of that.) 0: not found.
+function float Reach(Mover m, vector way)
+{
+    local Actor a;
+    local vector hit, n;
+    local float r;
+
+    // (from outside: a trace that starts within the shape does not see it,
+    // and one from too far off ends at a wall)
+    for (r = 16; r <= 512; r += 16)
+        foreach Mgr.Player.TraceActors(class'Actor', a, hit, n, m.Location, m.Location + way * r)
+            if (a == m && (n Dot way) > 0.5 && VSize(hit - m.Location) > 1.0)
+                return VSize(hit - m.Location);
+    return 0;
+}
+
+function Measure(int i, Mover m)
+{
+    local vector X, Y, Z;
+
+    bMeasured[i] = 1;
+    GetAxes(m.Rotation, X, Y, Z);
+    BoxHi[i].X = Reach(m, X);
+    BoxHi[i].Y = Reach(m, Y);
+    BoxHi[i].Z = Reach(m, Z);
+    BoxLo[i].X = -Reach(m, -X);
+    BoxLo[i].Y = -Reach(m, -Y);
+    BoxLo[i].Z = -Reach(m, -Z);
+    if (BoxHi[i].X > 0 && BoxHi[i].Y > 0 && BoxHi[i].Z > 0 && BoxLo[i].X < 0 && BoxLo[i].Y < 0 && BoxLo[i].Z < 0)
+        return;
+    BoxHi[i].X = m.CollisionRadius;
+    BoxHi[i].Y = m.CollisionWidth;      // (a plank is longer than it is wide)
+    if (BoxHi[i].Y <= 0)
+        BoxHi[i].Y = m.CollisionRadius;
+    BoxHi[i].Z = m.CollisionHeight;
+    BoxLo[i] = -BoxHi[i];
+}
+
+// p stands where m would be, or as near to it as that.
+function bool StandsAt(Mover m, vector at, Actor p, float near)
+{
+    local vector D;
+    local float r, h;
+    local int i;
+
+    i = FindMover(string(m.Name));
+    if (i < 0)
+        return false;
+    if (bMeasured[i] == 0)
+        Measure(i, m);
+    D = (p.Location - at) << m.Rotation;
+    r = p.CollisionRadius + near;
+    h = p.CollisionHeight + near;
+    return D.X > BoxLo[i].X - r && D.X < BoxHi[i].X + r && D.Y > BoxLo[i].Y - r && D.Y < BoxHi[i].Y + r
+        && D.Z > BoxLo[i].Z - h && D.Z < BoxHi[i].Z + h;
 }
 
 // False: somebody is in the way.
@@ -403,29 +566,26 @@ function bool PutCrate(Mover m, vector at)
 {
     local Mover lead, next;
     local bool bCollided, bPut;
-    local vector D;
-    local float width;
 
-    // (a plank is longer than it is wide)
-    width = m.CollisionWidth;
-    if (width <= 0)
-        width = m.CollisionRadius;
-    D = (Mgr.Player.Location - at) << m.Rotation;
-    if (Abs(D.Z) < m.CollisionHeight + Mgr.Player.CollisionHeight
-        && Abs(D.X) < m.CollisionRadius + Mgr.Player.CollisionRadius && Abs(D.Y) < width + Mgr.Player.CollisionRadius)
+    if (StandsAt(m, at, Mgr.Player, 0))
         return false;
     // refused by the engine all the same, it stops alone and not its whole
-    // group; and where the host has it, it fits (places come in whole units)
+    // group
     lead = m.Leader;
     next = m.Follower;
     bCollided = m.bCollideWorld;
     m.Leader = m;
     m.Follower = None;
-    if (!Mgr.bIsHost)
+    // the host sees whether there is room at all; but where it only touches
+    // a wall or the floor the engine puts it up to 50 units aside, off its
+    // track: so then exactly there, without that
+    bPut = !Mgr.bIsHost || m.SetLocation(at);
+    if (bPut && (!Mgr.bIsHost || VSize(m.Location - at) > 0.5))
+    {
         m.bCollideWorld = false;
-    bPut = m.SetLocation(at);
-    if (!Mgr.bIsHost)
+        bPut = m.SetLocation(at);
         m.bCollideWorld = bCollided;
+    }
     m.Leader = lead;
     m.Follower = next;
     return bPut;
@@ -794,7 +954,16 @@ function SendMover(int i)
 
 static function string VecText(vector v)
 {
-    return int(v.X)$","$int(v.Y)$","$int(v.Z);
+    return Whole(v.X)$","$Whole(v.Y)$","$Whole(v.Z);
+}
+
+// The nearest whole number. (Cut off, a crate crept a unit further with every
+// push, into the wall or floor at last, and the push then threw it aside.)
+static function int Whole(float f)
+{
+    if (f < 0)
+        return int(f - 0.5);
+    return int(f + 0.5);
 }
 
 static function string RotText(rotator r)
@@ -1059,6 +1228,14 @@ function bool MayMove(Mover m)
 // Takes over the partner's mover state. Moving: the same movement from the
 // same start, a bit further on (the way over the network). At rest: glides
 // there in SETTLE_TIME.
+// A lift on its way goes from keyframe to keyframe until it stands at the last
+// one: put beyond that, it would go on without end.
+static function KeepOnWay(ElevatorMover e, int key)
+{
+    if (!e.bMoveKey && ((e.MoveDirection > 0 && key > e.NextKeyNum) || (e.MoveDirection < 0 && key < e.NextKeyNum)))
+        e.NextKeyNum = key;
+}
+
 function Adopt(int i, Mover m, int key, int prev, bool bMoving, float alpha, float rate,
     vector op, rotator orot, vector loc, rotator lrot, vector tgt)
 {
@@ -1070,13 +1247,17 @@ function Adopt(int i, Mover m, int key, int prev, bool bMoving, float alpha, flo
     {
         bFar = VSize(loc - m.Location) > CRATE_GLIDE || Abs(loc.Z - m.Location.Z) > 8.0;
         bRestDue[i] = byte(!bMoving);
+        bGoesBack[i] = 0;
         RestAt[i] = loc;
         if (!bMoving)
             tgt = loc;
         else if (bFar)
             PutCrate(m, loc);
         m.KeyPos[key] = tgt - m.BasePos;
+        HoldPush(i, m, bMoving);
     }
+    if (ElevatorMover(m) != None)
+        KeepOnWay(ElevatorMover(m), key);
     bSettle[i] = 0;
     bFollows[i] = byte(bMoving);
     FollowKey[i] = key;
@@ -1529,13 +1710,29 @@ static function bool Inside(Actor t, vector L, float r, float h)
     return dx * dx + dy * dy <= Square(t.CollisionRadius + r);
 }
 
+// 1: a trigger that others switch works now.
+static function byte Works(Triggers t)
+{
+    return byte(Trigger(t) == None || (Trigger(t).bInitiallyActive && t.bCollideActors) || t.Group == 'CoopHeld');
+}
+
+// Switched by the partner's word, not by an event: nobody sets it off now.
+function Learn(Trigger t)
+{
+    local int i;
+
+    for (i = 0; i < NumTrigs; i++)
+        if (Kept.Trigs[i] == t)
+            bTrigOn[i] = Works(t);
+}
+
 // The partner's figure entered or left one of our triggers: as if our own
 // figure had (unless we stand in it ourselves).
 function TriggerTick()
 {
     local int i;
     local Triggers t;
-    local bool bIn;
+    local bool bIn, bNew;
     local float r, h;
 
     r = Mgr.Player.CollisionRadius;
@@ -1545,6 +1742,9 @@ function TriggerTick()
         t = Kept.Trigs[i];
         if (t == None || t.bDeleteMe)
             continue;
+        bNew = bTrigOn[i] == 0;
+        bTrigOn[i] = Works(t);
+        bNew = bNew && bTrigOn[i] != 0;
         bIn = Inside(t, Mgr.RLoc, r, h);
         if (bIn == (bTrigIn[i] != 0))
         {
@@ -1557,6 +1757,14 @@ function TriggerTick()
                     t.Touch(Mgr.Player);
                     t.UnTouch(Mgr.Player);
                 }
+            }
+            // switched on with the partner in it: it goes off there at once
+            else if (bNew && bIn && (Mgr.InCutscene() || Mgr.CutsceneHeld()))
+                bTrigOn[i] = 0;   // (after our cutscene)
+            else if (bNew && bIn && !Inside(t, Mgr.Player.Location, r, h))
+            {
+                Mgr.DebugLog("world sync: "$t.Name$" works again with "$Mgr.RemoteName$" in it");
+                t.Touch(Mgr.Player);
             }
             continue;
         }

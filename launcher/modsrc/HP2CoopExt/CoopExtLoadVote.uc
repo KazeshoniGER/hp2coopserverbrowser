@@ -30,7 +30,9 @@ var bool bRequest;            // clicked in the menu: done when the game runs ag
 var bool bForced;             // the host forces it: we load as soon as the limits allow
 var int GoAt;                 // we agreed
 var bool bGoAgain;            // after a break: LOADGO may be lost
+var bool bAgreed;             // we voted for the load that comes now
 var bool bGo;                 // both agreed: load when the game runs again
+var int GoSince;              // ... since (wall clock)
 var int ShownLeft;
 var string LoadButtonText, LoadTipText, MsgLoadMine, MsgLoadPartner, MsgLoadEnded, MsgLoadGo, MsgLoadBlocked;
 var string LoadForceTipText, MsgLoadForced;
@@ -59,6 +61,7 @@ function LevelReset()
     bGoAgain = false;
     bRequest = false;
     bGo = false;
+    bAgreed = false;
     bForced = false;
     ShownLeft = 0;
 }
@@ -76,6 +79,7 @@ function LinkReset()
 function Go()
 {
     GoAt = Mgr.WallSeconds();
+    bAgreed = true;
     Mgr.SendPeer("LOADGO|"$Mgr.MapName());
 }
 
@@ -171,7 +175,14 @@ function Tick(float dt)
         Mgr.ShowMsg(MsgLoadForced, Mgr.RemoteName);
         bGo = true;
     }
-    if (bGo)
+    if (!bGo)
+        GoSince = 0;
+    else if (GoSince == 0)
+        GoSince = Max(1, Mgr.WallSeconds());
+    // (a break in between: not much later)
+    if (bGo && Mgr.WallPassed(GoSince, VOTE_TIME))
+        bGo = false;
+    if (bGo && !(Mgr.bIsHost && Mgr.JustReady()))
     {
         bGo = false;
         Load();
@@ -291,7 +302,10 @@ function bool PeerMessage(out string parts[24], int n)
         // ended while the go was on its way)
         if (n >= 4 && parts[3] == Mgr.MapName()
             && (VoteOpen(MyVoteAt) || (EndedAt != 0 && !Mgr.WallPassed(EndedAt, GO_GRACE))))
+        {
+            bAgreed = true;
             bGo = true;
+        }
     }
     else
         return false;
@@ -311,6 +325,12 @@ function Load()
     PeerVoteAt = 0;
     if (Mgr.Player == None)
         return;
+    // (so soon after a load the engine takes no other)
+    if (Mgr.bIsHost && Mgr.JustReady())
+    {
+        bGo = true;
+        return;
+    }
     Mgr.LogMsg("load vote: both agree, loading the last save");
     Mgr.ShowMsg(MsgLoadGo);
     // the guest's game loads with the host's go (CoopExtSession)

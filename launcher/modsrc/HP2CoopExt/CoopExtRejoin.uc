@@ -291,11 +291,8 @@ function Tick(float dt)
     CountPause(dt);
     PauseTick();
     // (our world without the host's: see HostIsBack)
-    if (!Mgr.bIsHost && !default.bWentOn && default.bAlone && !default.bLeft && (Gone() || !default.bWasConnected))
-    {
-        default.bWentOn = true;
-        Keep();
-    }
+    if (!Mgr.bIsHost && default.bAlone && (Gone() || !default.bWasConnected))
+        WentOn();
 
     // real time: our game is paused meanwhile
     HereIn -= dt;
@@ -324,6 +321,15 @@ function HostIsBack()
     default.bWentOn = false;
     Keep();
     CoopExtMain(Mgr.Ext).Session.JoinWorld("we played on without the host");
+}
+
+// Guest: our world is not the host's any more.
+function WentOn()
+{
+    if (default.bWentOn || default.bLeft)
+        return;
+    default.bWentOn = true;
+    Keep();
 }
 
 // Guest: the host is back, we are still in the world we went on in.
