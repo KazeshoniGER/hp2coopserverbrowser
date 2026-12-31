@@ -394,7 +394,7 @@ function SyncTick()
             || (c.bLevelLoadStarts && Mgr.Level.TimeSeconds - CutBusyAt[i] > LEFT_START)))
             CutLeft[i] = 1;
         // (just started by PlayPeerCutscene: it says so a moment later)
-        if (c.bPlaying || !c.IsInState('Running'))
+        if (c.bPlaying || !Runs(c))
             CutWasPlaying[i] = byte(c.bPlaying);
     }
 }
@@ -446,7 +446,7 @@ function CaughtTick()
         && !InLesson() && !CoopExtMain(Mgr.Ext).Match.Playing() && !CoopExtMain(Mgr.Ext).Match.Watching();
     if (b)
         foreach Mgr.AllActors(class'CutScene', c)
-            if ((c.bPlaying || c.IsInState('Running')) && !LeftAlone(c))
+            if (Runs(c) && !LeftAlone(c))
             {
                 b = false;
                 break;
@@ -477,7 +477,7 @@ function bool AnyCutscenePlaying()
     if (Mgr.InCutscene())
         return true;
     foreach Mgr.AllActors(class'CutScene', c)
-        if ((c.bPlaying || c.IsInState('Running')) && !LeftAlone(c))   // (it says so a frame late)
+        if (Runs(c) && !LeftAlone(c))
             return true;
     return false;
 }
@@ -634,7 +634,8 @@ function bool HoldCutscene(CutScene c)
     if (Kept.BarrierCut != None)
     {
         // busy with another one: this one follows
-        Defer(c);
+        if (!Guards(c))
+            Defer(c);
         return true;
     }
     if (!bLoading && Mgr.Player != None && CausedByPeer(c, L) && VSize(L - Mgr.Player.Location) > CUT_NEAR)
@@ -791,10 +792,19 @@ function bool CausedByPeer(CutScene c, out vector L)
     return false;
 }
 
-// c plays. (The game sets bPlaying a frame after it has started one.)
+// c plays. (The game sets bPlaying a frame after it has started one, and never
+// if it is skipped before that.)
 static function bool Runs(CutScene c)
 {
     return c != None && (c.bPlaying || c.IsInState('Running') || c.IsInState('FastForwarding'));
+}
+
+// A small talk that comes each time somebody walks there ("Get back over there
+// and complete your lesson!"): said at once or not at all, never after the
+// scene that was in its way.
+function bool Guards(CutScene c)
+{
+    return c != None && c.bBumpStarts && !c.bPlayOnce && SmallTalk(c);
 }
 
 function bool CannotPlay(CutScene c)
@@ -1931,7 +1941,7 @@ function PlayPeerCutscene(string cutName)
     {
         // (we both walked into the same one: it plays here already)
         c = FindCut(cutName);
-        if (c == None || (!c.bPlaying && !c.IsInState('Running')))
+        if (!Runs(c) && !Guards(c))
             QueueCut(cutName);
         return;
     }

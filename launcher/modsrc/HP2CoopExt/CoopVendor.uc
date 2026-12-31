@@ -111,6 +111,44 @@ function VoteSpot(Canvas canvas, bool bYes, out float x, out float y)
     y = GetVendorBarY(canvas) * HScale + (y + fVENDORBAR_BUTTON_TEXT_Y) * f;
 }
 
+// The mouse in units of the bar, from its corner: the same spot on any screen.
+function MouseSpot(out float x, out float y)
+{
+    local HPConsole c;
+    local float f;
+
+    if (VendorCanvas == None)
+        return;
+    c = HPConsole(Level.PlayerHarryActor.Player.Console);
+    f = VendorCanvas.GetHudScaleFactor() * HScale;
+    x = (c.MouseX * c.Root.GUIScale - GetVendorBarX(VendorCanvas)) / f;
+    y = (c.MouseY * c.Root.HGUIScale - GetVendorBarY(VendorCanvas) * HScale) / f;
+}
+
+function DrawPeerMouse(Canvas canvas, float x, float y)
+{
+    local HPConsole c;
+    local float f;
+    local Texture t;
+
+    c = HPConsole(Level.PlayerHarryActor.Player.Console);
+    t = c.Root.NormalCursor.Tex;
+    if (t == None)
+        return;
+    f = canvas.GetHudScaleFactor() * HScale;
+    x = GetVendorBarX(canvas) + x * f;
+    y = GetVendorBarY(canvas) * HScale + y * f;
+    if (x < 0 || y < 0 || x >= canvas.SizeX || y >= canvas.SizeY)
+        return;
+    canvas.DrawColor.R = 255;
+    canvas.DrawColor.G = 200;
+    canvas.DrawColor.B = 60;
+    canvas.Style = 2;
+    canvas.SetPos(x - c.Root.NormalCursor.HotX, y - c.Root.NormalCursor.HotY);
+    canvas.DrawIcon(t, 1.0);
+    canvas.Style = 1;
+}
+
 // The button under the pressed mouse: 1 yes, 2 no, 0 none.
 function int Clicked()
 {

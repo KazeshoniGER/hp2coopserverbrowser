@@ -12,7 +12,8 @@
 //                          up; the host names the last one it has seen, so an
 //                          answer to an older page never turns ours back.
 // BM|page|control|x|y|u|v  our mouse: x, y in thousandths of the control it is
-//                          over, u, v in thousandths of the page
+//                          over, u, v in thousandths of the page (PG_SHOP: no
+//                          page but the bar of a sale, see CoopExtShop)
 //================================================================================
 
 class CoopExtPages extends Object;
@@ -27,7 +28,11 @@ const PG_POINTS = 6;
 const PG_CHALLENGES = 7;
 const PG_BOARD = 8;           // the Quidditch board itself (CoopExtBoard opens it)
 
+const PG_SHOP = 9;
+
 const OUR_BUTTON = 200;       // the mod's buttons in the ESC menu
+const BUTTON_ME = 204;        // ... who plays: we (CoopExtMenu.BTN_ME)
+const BUTTON_PARTNER = 205;   // ... or the partner
 const CONTROLS_MAX = 150;
 const SEND_EVERY = 0.08;
 const TURN_REST = 0.25;
@@ -273,8 +278,18 @@ function bool PeerMessage(out string parts[24], int n)
     {
         if (n < 9)
             return true;
+        if (int(parts[3]) == PG_SHOP)
+        {
+            CoopExtMain(Mgr.Ext).Shop.PeerMouse(int(parts[7]), int(parts[8]));
+            return true;
+        }
         MousePage = Clamp(int(parts[3]), PG_NONE, PG_BOARD);
         AtControl = Clamp(int(parts[4]), -1, OUR_BUTTON + 7);
+        // "I play" over there is "the partner plays" here
+        if (AtControl == BUTTON_ME)
+            AtControl = BUTTON_PARTNER;
+        else if (AtControl == BUTTON_PARTNER)
+            AtControl = BUTTON_ME;
         AtX = Clamp(int(parts[5]), 0, 1000);
         AtY = Clamp(int(parts[6]), 0, 1000);
         AtU = Clamp(int(parts[7]), 0, 1000);
@@ -460,12 +475,20 @@ function MousePaint(CoopExtMouse W, Canvas C)
     local Texture t;
     local string m;
 
-    if (!bDrawn || !MouseShows())
-        return;
     old = C.DrawColor;
     st = C.Style;
     f = C.Font;
     C.Font = W.Root.Fonts[4];
+    C.Style = 1;
+    if (PageNumber() == PG_MENU)
+        CoopExtMain(Mgr.Ext).Menu.PaintPicks(FEInGamePage(Book().curPage), W, C);
+    if (!bDrawn || !MouseShows())
+    {
+        C.DrawColor = old;
+        C.Style = st;
+        C.Font = f;
+        return;
+    }
     x = DrawX + Book().curPage.WinLeft;
     y = DrawY + Book().curPage.WinTop;
     m = Mgr.RemoteName;
@@ -484,15 +507,20 @@ function MousePaint(CoopExtMouse W, Canvas C)
     W.TextSize(C, m, tw, th);
     x = FMin(x + 18, W.WinWidth - tw - 4);
     y = FMin(y + 18, W.WinHeight - th - 4);
-    C.DrawColor.R = 0;
-    C.DrawColor.G = 0;
-    C.DrawColor.B = 0;
-    W.ClipText(C, x + 1, y + 1, m);
-    Gold(C);
-    W.ClipText(C, x, y, m);
+    Label(W, C, m, x, y);
     C.DrawColor = old;
     C.Style = st;
     C.Font = f;
+}
+
+function Label(CoopExtMouse W, Canvas C, string s, float x, float y)
+{
+    C.DrawColor.R = 0;
+    C.DrawColor.G = 0;
+    C.DrawColor.B = 0;
+    W.ClipText(C, x + 1, y + 1, s);
+    Gold(C);
+    W.ClipText(C, x, y, s);
 }
 
 function Gold(Canvas C)

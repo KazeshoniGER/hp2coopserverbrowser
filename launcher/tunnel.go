@@ -196,7 +196,7 @@ func gamePacketOK(p []byte) bool {
 	if bytes.IndexByte(p, 0) >= 0 {
 		return false
 	}
-	if bytes.HasPrefix(p, []byte(modProto)) {
+	if bytes.HasPrefix(p, []byte(modProto+"|")) {
 		return bytes.HasPrefix(p, headPrefix)
 	}
 	return bytes.HasPrefix(p, []byte("HPCOOP|"))

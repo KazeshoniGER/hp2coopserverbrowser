@@ -126,6 +126,51 @@ func TestEnsureJunctionKeepsARealFolder(t *testing.T) {
 	}
 }
 
+// A game folder copied to another PC: the instances have files where the links
+// were, the mod of that day among them.
+func TestCopiedInstanceIsLinkedAgain(t *testing.T) {
+	g := fakeM212(t)
+	writeT(t, filepath.Join(modDir(g), "System", "HGame.u"), "ours, newer")
+	root := instanceDir(g, "P2")
+	mod := filepath.Join(root, "ModFolders", "HP2Coop")
+	writeT(t, filepath.Join(mod, "System", "HGame.u"), "ours, old")
+	writeT(t, filepath.Join(mod, "System", "CoopOld.u"), "ours, no longer built")
+	writeT(t, filepath.Join(root, "Maps", "Adv1Willow.unr"), "map, old")
+	writeT(t, filepath.Join(root, "Maps", "Mine.unr"), "mine")
+	// (a link in the copy goes, what it shows stays)
+	other := t.TempDir()
+	writeT(t, filepath.Join(other, "readme.txt"), "elsewhere")
+	writeT(t, filepath.Join(root, "System", "a.txt"), "a")
+	writeT(t, filepath.Join(g, "System", "Help", "sub", "x.txt"), "x")
+	writeT(t, filepath.Join(root, "System", "Help", "readme.txt"), "old help")
+	if err := makeJunction(filepath.Join(root, "System", "Help", "sub"), other); err != nil {
+		t.Fatal(err)
+	}
+	if err := tidyInstances(g); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(instanceDir(g, "P1")); err == nil {
+		t.Error("P1 was not there, and is now")
+	}
+	for p, want := range map[string]string{
+		filepath.Join(mod, "System", "HGame.u"):               "ours, newer",
+		filepath.Join(root, "Maps", "Adv1Willow.unr"):         "map",
+		filepath.Join(root, "Maps", "Mine.unr"):               "mine",
+		filepath.Join(root, "System", "Help", "readme.txt"):   "help",
+		filepath.Join(root, "System", "Help", "sub", "x.txt"): "x",
+		filepath.Join(other, "readme.txt"):                    "elsewhere",
+		filepath.Join(g, "Maps", "Adv1Willow.unr"):            "map",
+		filepath.Join(modDir(g), "System", "HGame.u"):         "ours, newer",
+	} {
+		if got := readT(t, p); got != want {
+			t.Errorf("%s: %q, want %q", p, got, want)
+		}
+	}
+	if _, err := os.Readlink(mod); err != nil {
+		t.Error("the mod folder is no link again")
+	}
+}
+
 func TestCleanOldInstall(t *testing.T) {
 	g := fakeM212(t)
 	sys := filepath.Join(g, "System")

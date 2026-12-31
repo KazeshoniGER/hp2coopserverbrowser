@@ -130,10 +130,7 @@ function bool SendsBack(CutScene c)
 // A small talk still plays beside us.
 function bool Aside()
 {
-    local CutScene c;
-
-    c = Cut.Kept.SideTalk;
-    return c != None && (c.bPlaying || c.IsInState('Running'));
+    return Cut.Runs(Cut.Kept.SideTalk);
 }
 
 // A scene of ours comes: the one beside us ends first (it is done quickly,
@@ -187,7 +184,7 @@ function Tick()
                 Begin(c);
         }
     }
-    if (Cut.Kept.OwnTalk != None && !Cut.Kept.OwnTalk.bPlaying && !Cut.Kept.OwnTalk.IsInState('Running'))
+    if (!Cut.Runs(Cut.Kept.OwnTalk))
         Cut.Kept.OwnTalk = None;
 }
 

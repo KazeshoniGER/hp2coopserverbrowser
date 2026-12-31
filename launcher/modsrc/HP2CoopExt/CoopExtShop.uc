@@ -17,6 +17,7 @@
 //   E                           the sale is over
 //                   from the other one:
 //   V|round|pick                VOTE_... : theirs, or that they (do not) choose
+// Both show each other's mouse at the bar: BM (CoopExtPages), in units of it.
 //================================================================================
 
 class CoopExtShop extends Object;
@@ -43,6 +44,10 @@ const AGAIN = 0.7;
 const GRAB_EVERY = 1.0;
 const SLEEPY = 60.0;          // no vote for so long after one was not used
 const SPELL_WAIT = 0.4;       // the click on a button is no spell
+const MOUSE_EVERY = 0.08;
+const MOUSE_AGAIN = 0.5;      // ... at rest, too
+const MOUSE_GONE = 1.5;       // nothing heard for so long: no longer there
+const MOUSE_FAR = 3000;
 const MOST_PRICE = 9999;
 const RATE = 3.0;
 const BURST = 12.0;
@@ -65,6 +70,9 @@ var int PeerRound, OurVote, BuyerPick;
 var float GrabAt, SleepyUntil, NoSpellUntil;
 var bool bLoose;              // the mouse button was up since the bar came
 var int GrabHealth;
+var float MouseIn, MouseSaidAt, MouseHeardAt;
+var int SaidX, SaidY, MouseX, MouseY;
+var float DrawnX, DrawnY, DrawnAt;
 var float Tokens, TokensAt;
 var string MsgBought, MsgWait, MsgHostSays, MsgVote, MsgDuelHost;
 
@@ -99,6 +107,8 @@ function Build()
     OfferAt = 0;
     SleepyUntil = 0;
     NoSpellUntil = 0;
+    MouseHeardAt = 0;
+    MouseSaidAt = 0;
     GrabAt = 0;
     Tokens = BURST;
     TokensAt = 0;
@@ -194,6 +204,7 @@ function Tick(float dt)
         VoteTick();
     else if (bAwait)
         AwaitTick();
+    MouseTick(dt);
     if (Kept.ShopTheirs != None && (!Mgr.bConnected || Mgr.RemoteMap != Mgr.MapName()))
         ClosePeer();
 }
@@ -581,6 +592,60 @@ function VoteTick()
     Tell("V|"$PeerRound$"|"$k);
 }
 
+// ---- the mouse at the bar
+
+function MouseTick(float dt)
+{
+    local CoopVendor v;
+    local float x, y;
+    local int mx, my;
+
+    MouseIn -= dt;
+    if (MouseIn > 0)
+        return;
+    MouseIn = MOUSE_EVERY;
+    if (bGrab && Kept.ShopTheirs != None)
+        v = CoopVendor(Kept.ShopTheirs.managerVendor);
+    else if (Kept.ShopMine != None && OfferAt != 0)
+        v = Kept.ShopMine;
+    if (v == None || !Mgr.bConnected || Mgr.RemoteMap != Mgr.MapName())
+        return;
+    v.MouseSpot(x, y);
+    mx = Clamp(int(x), -MOUSE_FAR, MOUSE_FAR);
+    my = Clamp(int(y), -MOUSE_FAR, MOUSE_FAR);
+    if (mx == SaidX && my == SaidY && Mgr.Level.TimeSeconds - MouseSaidAt < MOUSE_AGAIN)
+        return;
+    SaidX = mx;
+    SaidY = my;
+    MouseSaidAt = Mgr.Level.TimeSeconds;
+    Mgr.SendPeer("BM|"$CoopExtMain(Mgr.Ext).Pages.PG_SHOP$"|-1|0|0|"$mx$"|"$my);
+}
+
+function PeerMouse(int x, int y)
+{
+    MouseX = Clamp(x, -MOUSE_FAR, MOUSE_FAR);
+    MouseY = Clamp(y, -MOUSE_FAR, MOUSE_FAR);
+    if (Mgr.Level.TimeSeconds - MouseHeardAt > MOUSE_GONE)
+    {
+        DrawnX = MouseX;
+        DrawnY = MouseY;
+    }
+    MouseHeardAt = Mgr.Level.TimeSeconds;
+}
+
+function DrawMouse(Canvas Canvas, CoopVendor v)
+{
+    local float f;
+
+    if (MouseHeardAt == 0 || Mgr.Level.TimeSeconds - MouseHeardAt > MOUSE_GONE)
+        return;
+    f = FClamp((Mgr.Level.TimeSeconds - DrawnAt) * 18, 0, 1);
+    DrawnAt = Mgr.Level.TimeSeconds;
+    DrawnX += (MouseX - DrawnX) * f;
+    DrawnY += (MouseY - DrawnY) * f;
+    v.DrawPeerMouse(Canvas, DrawnX, DrawnY);
+}
+
 // The mouse belongs to the bar.
 function bool TakesClicks()
 {
@@ -622,6 +687,7 @@ function DrawVotes(Canvas Canvas, CoopVendor v)
         DrawVote(Canvas, v, BuyerPick, Mgr.RemoteName, 0);
         DrawVote(Canvas, v, OurVote, Mgr.PlayerName, BuyerPick);
     }
+    DrawMouse(Canvas, v);
 }
 
 // other: the vote written there already.

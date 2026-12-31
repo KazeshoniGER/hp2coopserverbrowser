@@ -20,11 +20,12 @@
 class CoopManager extends Actor
   config(HP2Coop);
 
-// Our protocol version. The plain co-op mod speaks "HPCOOP|1"; ours has many
-// more messages, so it has its own version. Bump the number whenever a
-// message is added or changed: different versions do not talk to each other
-// and the player sees MsgVersion instead of silent errors.
-const PROTO = "HPCOOP|ext6";
+// Every packet starts with the version of the mod (the plain co-op mod says
+// "HPCOOP|1"). It is raised with every release, a test checks it: different
+// versions do not talk to each other, and the players see MsgVersion instead
+// of half of the things working.
+const PROTO = "HPCOOP|0.1.23";
+const VERSION_EVERY = 20.0;
 const SEND_RATE = 0.05;
 const HELLO_RATE = 1.0;
 // Partner placement during cutscenes (units beside / behind your character).
@@ -70,7 +71,7 @@ var string MsgFollowing, MsgLumos, MsgPartnerHere, MsgPortFailed, MsgLeft;
 var transient CoopExt Ext;
 var transient bool bExtMissing;
 var string MsgVersion;   // partner has another version of the mod
-var bool bVersionWarned;
+var float VersionWarnAt;
 // Host's lobby choice: may the partner revive you with a spell?
 var config bool bAllowRevive;
 var bool bCrushed;            // unconscious since a door or a wall came down on us
@@ -732,9 +733,9 @@ function SetRemoteChar(string id)
 // The partner's game speaks another version of our protocol.
 function OnOtherVersion(string line)
 {
-    if (bVersionWarned)
+    if (Level.TimeSeconds < VersionWarnAt)
         return;
-    bVersionWarned = true;
+    VersionWarnAt = Level.TimeSeconds + VERSION_EVERY;
     LogMsg("partner speaks "$Left(line, 24)$", we speak "$PROTO);
     ShowMsg(MsgVersion);
 }

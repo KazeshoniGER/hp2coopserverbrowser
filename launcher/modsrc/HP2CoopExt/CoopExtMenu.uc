@@ -129,15 +129,16 @@ function HGameButton Button(FEInGamePage P, int i)
 // In the page's 640x480 units, in a column on the right: Unstuck, To
 // partner, Last save (above the icons at the bottom). "Play on alone"
 // and the two "who plays" buttons show only while Unstuck and To partner
-// are hidden: their places.
+// are hidden: their places. The upper one stands for the host in both games,
+// so the same choice is at the same spot for both.
 function float Top(int i)
 {
     // (below both of them)
     if (i == BTN_ALONE && Match != None && Match.Choosing() && !Rejoin.Waiting())
         return 120.0 + 78.0 * 2;
-    if (i == BTN_ALONE || i == BTN_ME)
+    if (i == BTN_ALONE || (i == BTN_ME && Mgr.bIsHost) || (i == BTN_PARTNER && !Mgr.bIsHost))
         return 120.0;
-    if (i == BTN_PARTNER)
+    if (i == BTN_ME || i == BTN_PARTNER)
         return 120.0 + 78.0;
     if (i == BTN_LOAD || i == BTN_SAVE || i == BTN_SOLVE)
         return 120.0 + 78.0 * 2;
@@ -281,6 +282,40 @@ function SetButton(FEInGamePage P, HGameButton b, int i, bool bCool, string tip)
         P.ToolTip(tip);
 }
 
+// Who chose whom: the names beside the two buttons, ours and the partner's
+// (drawn by CoopExtPages, over the page).
+function PaintPicks(FEInGamePage P, CoopExtMouse W, Canvas C)
+{
+    local int theirs;
+
+    if (Match == None || !Match.Choosing())
+        return;
+    if (Match.PeerPick == 1)
+        theirs = BTN_PARTNER;
+    else if (Match.PeerPick == 2)
+        theirs = BTN_ME;
+    if (Match.MyPick == 1)
+        PaintPick(P, W, C, BTN_ME, Mgr.PlayerName, 0);
+    else if (Match.MyPick == 2)
+        PaintPick(P, W, C, BTN_PARTNER, Mgr.PlayerName, 0);
+    if (theirs != 0 && Match.bPeerOpen)
+        PaintPick(P, W, C, theirs, Mgr.RemoteName, 1);
+}
+
+function PaintPick(FEInGamePage P, CoopExtMouse W, Canvas C, int i, string nm, int line)
+{
+    local HGameButton b;
+    local float x, y, tw, th;
+
+    b = P.CoopButton[i];
+    if (b == None || !b.bWindowVisible)
+        return;
+    W.TextSize(C, nm, tw, th);
+    x = P.WinLeft + b.WinLeft - tw - 6;
+    y = P.WinTop + b.WinTop + b.WinHeight / 2 + (line - 1) * th;
+    CoopExtMain(Mgr.Ext).Pages.Label(W, C, nm, x, y);
+}
+
 // Cooldown seconds on the icons, like the counts on the top icons.
 function PaintCount(FEInGamePage P, Canvas Canvas, float fScaleFactor)
 {
@@ -322,8 +357,7 @@ function bool Notify(FEInGamePage P, UWindowDialogControl C, int Kind)
             Match.Pick(1);
         else if (Match != None)
             Match.Pick(2);
-        FEBook(P.book).CloseBook();
-        return true;
+        return true;   // (the menu stays: both see who chose what until it is decided)
     }
     if (Kind == 1 && C == P.CoopButton[BTN_LOAD])
     {

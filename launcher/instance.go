@@ -97,11 +97,32 @@ func ensureInstance(gameRoot, name string, withMod bool) (string, error) {
 		if err := os.MkdirAll(filepath.Join(root, "ModFolders"), 0o755); err != nil {
 			return "", err
 		}
-		if err := ensureDirLink(filepath.Join(root, "ModFolders", "HP2Coop"), modDir(gameRoot), links); err != nil {
+		mod := filepath.Join(root, "ModFolders", "HP2Coop")
+		if _, err := os.Readlink(mod); err != nil && links {
+			// a copied game folder: an old build in place of the link, all ours
+			if err := os.RemoveAll(mod); err != nil {
+				return "", fmt.Errorf("%s is in use (close the game): %w", mod, err)
+			}
+		}
+		if err := ensureDirLink(mod, modDir(gameRoot), links); err != nil {
 			return "", err
 		}
 	}
 	return sys, nil
+}
+
+// tidyInstances brings the game instances that exist up to date, before a
+// new build: nothing old is left for a game to start with.
+func tidyInstances(gameRoot string) error {
+	for _, p := range []string{"P1", "P2"} {
+		if _, err := os.Stat(instanceDir(gameRoot, p)); err != nil {
+			continue
+		}
+		if _, err := ensureInstance(gameRoot, p, true); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // syncSystem links every file of the game's System folder into sys (a
@@ -351,7 +372,11 @@ func ensureDirLink(link, target string, links bool) error {
 // ---- junctions -------------------------------------------------------------
 
 // ensureJunction makes link a junction to target. A real folder in its
-// place is left alone (never delete what we did not make).
+// place comes from a game folder that was copied to another drive or PC: the
+// copy has the files instead of the link, and they stay as old as the copy
+// (a guest played an old version of the mod that way). Its files that the
+// target has, too, make way for the link. With files of the player's own in it
+// the folder stays, and the others are brought up to date.
 func ensureJunction(link, target string) error {
 	if got, err := os.Readlink(link); err == nil {
 		if strings.EqualFold(filepath.Clean(strings.TrimPrefix(got, `\??\`)), filepath.Clean(target)) {
@@ -361,10 +386,55 @@ func ensureJunction(link, target string) error {
 			return err
 		}
 	} else if _, err := os.Lstat(link); err == nil {
-		log.Printf("instance: %s is a folder of its own, not linking it", link)
-		return nil
+		empty, err := clearCopy(link, target)
+		if err != nil {
+			return err
+		}
+		if !empty {
+			log.Printf("instance: %s has files of its own, it stays a copy", link)
+			return ensureDirLink(link, target, false)
+		}
+		log.Printf("instance: %s was a copy, now a link", link)
 	}
 	return makeJunction(link, target)
+}
+
+// clearCopy removes from the folder dir, a copy of target, every file target
+// has as well, and the folders that are empty then. Links in it are removed,
+// never followed. True: dir is gone.
+func clearCopy(dir, target string) (bool, error) {
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return false, err
+	}
+	left := false
+	for _, e := range ents {
+		p, q := filepath.Join(dir, e.Name()), filepath.Join(target, e.Name())
+		fi, err := os.Stat(q)
+		if err != nil {
+			left = true
+			continue
+		}
+		if e.IsDir() && fi.IsDir() {
+			empty, err := clearCopy(p, q)
+			if err != nil {
+				return false, err
+			}
+			left = left || !empty
+			continue
+		}
+		if e.IsDir() || (e.Type().IsRegular() && fi.IsDir()) {
+			left = true
+			continue
+		}
+		if err := os.Remove(p); err != nil {
+			return false, fmt.Errorf("%s is in use (close the game): %w", p, err)
+		}
+	}
+	if left {
+		return false, nil
+	}
+	return true, os.Remove(dir)
 }
 
 // makeJunction creates a directory junction (no admin rights needed,

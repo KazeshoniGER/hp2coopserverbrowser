@@ -1494,7 +1494,7 @@ index 838be1d..3f837ec 100644
 +    bAlwaysTick=True
 +}
 diff --git a/a/CoopManager.uc b/b/CoopManager.uc
-index fde2c92..190fb1c 100644
+index fde2c92..7aba119 100644
 --- a/a/CoopManager.uc
 +++ b/b/CoopManager.uc
 @@ -5,14 +5,14 @@
@@ -1517,16 +1517,17 @@ index fde2c92..190fb1c 100644
  //   HPCOOP|1|LTRIG|triggerName             lumos trigger fired
  //   HPCOOP|1|BYE
  //================================================================================
-@@ -20,12 +20,20 @@
+@@ -20,12 +20,21 @@
  class CoopManager extends Actor
    config(HP2Coop);
  
 -const PROTO = "HPCOOP|1";
-+// Our protocol version. The plain co-op mod speaks "HPCOOP|1"; ours has many
-+// more messages, so it has its own version. Bump the number whenever a
-+// message is added or changed: different versions do not talk to each other
-+// and the player sees MsgVersion instead of silent errors.
-+const PROTO = "HPCOOP|ext6";
++// Every packet starts with the version of the mod (the plain co-op mod says
++// "HPCOOP|1"). It is raised with every release, a test checks it: different
++// versions do not talk to each other, and the players see MsgVersion instead
++// of half of the things working.
++const PROTO = "HPCOOP|0.1.23";
++const VERSION_EVERY = 20.0;
  const SEND_RATE = 0.05;
  const HELLO_RATE = 1.0;
 +// Partner placement during cutscenes (units beside / behind your character).
@@ -1539,7 +1540,7 @@ index fde2c92..190fb1c 100644
  const TRAVEL_GUARD = 5.0;
  
  var config string LastHost;
-@@ -34,9 +42,62 @@ var config string PlayerName;
+@@ -34,9 +43,62 @@ var config string PlayerName;
  var config bool bSessionActive;
  var config bool bWasHost;
  var config bool bShowDebug;
@@ -1571,7 +1572,7 @@ index fde2c92..190fb1c 100644
 +var transient CoopExt Ext;
 +var transient bool bExtMissing;
 +var string MsgVersion;   // partner has another version of the mod
-+var bool bVersionWarned;
++var float VersionWarnAt;
 +// Host's lobby choice: may the partner revive you with a spell?
 +var config bool bAllowRevive;
 +var bool bCrushed;            // unconscious since a door or a wall came down on us
@@ -1602,7 +1603,7 @@ index fde2c92..190fb1c 100644
  var CoopPuppet Puppet;
  
  var bool bConnected;
-@@ -44,9 +105,14 @@ var bool bIsHost;
+@@ -44,9 +106,14 @@ var bool bIsHost;
  var float LastRecvTime;
  var float SendAccum;
  var float HelloAccum;
@@ -1618,7 +1619,7 @@ index fde2c92..190fb1c 100644
  var int SentCount;
  var int PingSeq;
  var float PingSentAt;
-@@ -57,6 +123,25 @@ var int DroppedEst;
+@@ -57,6 +124,25 @@ var int DroppedEst;
  
  var string LastAnnouncedMap;
  var float JustTraveledUntil;
@@ -1644,7 +1645,7 @@ index fde2c92..190fb1c 100644
  var bool bApplyingRemote;
  
  var string RemoteName;
-@@ -65,40 +150,352 @@ var vector RLoc;
+@@ -65,40 +151,352 @@ var vector RLoc;
  var rotator RRot;
  var vector RVel;
  var name RAnim;
@@ -2000,7 +2001,7 @@ index fde2c92..190fb1c 100644
  }
  
  static function int StrSplit(coerce string Text, string delim, out string parts[24])
-@@ -125,24 +522,15 @@ static function int StrSplit(coerce string Text, string delim, out string parts[
+@@ -125,24 +523,15 @@ static function int StrSplit(coerce string Text, string delim, out string parts[
      return n;
  }
  
@@ -2030,7 +2031,7 @@ index fde2c92..190fb1c 100644
  }
  
  // ---------------------------------------------------------------------------
-@@ -152,6 +540,12 @@ function string CurrentMapFile()
+@@ -152,6 +541,12 @@ function string CurrentMapFile()
  function OnPlayerReady()
  {
      LogMsg("ready on map "$MapName());
@@ -2043,7 +2044,7 @@ index fde2c92..190fb1c 100644
      JustTraveledUntil = Level.TimeSeconds + TRAVEL_GUARD;
      if (bSessionActive)
      {
-@@ -163,10 +557,38 @@ function OnPlayerReady()
+@@ -163,10 +558,38 @@ function OnPlayerReady()
      }
      else
      {
@@ -2083,7 +2084,7 @@ index fde2c92..190fb1c 100644
  function Host(optional int port)
  {
      if (port == 0)
-@@ -177,6 +599,7 @@ function Host(optional int port)
+@@ -177,6 +600,7 @@ function Host(optional int port)
      Link.Init(Self);
      bIsHost = true;
      bConnected = false;
@@ -2091,7 +2092,7 @@ index fde2c92..190fb1c 100644
      ResetStats();
  
      if (Link.StartHost(port))
-@@ -204,6 +627,7 @@ function ConnectTo(string ip, optional int port)
+@@ -204,6 +628,7 @@ function ConnectTo(string ip, optional int port)
      Link.Init(Self);
      bIsHost = false;
      bConnected = false;
@@ -2099,7 +2100,7 @@ index fde2c92..190fb1c 100644
      HelloAccum = 0.0;
      ResetStats();
  
-@@ -225,28 +649,41 @@ function ConnectTo(string ip, optional int port)
+@@ -225,28 +650,41 @@ function ConnectTo(string ip, optional int port)
  
  function DisconnectNow()
  {
@@ -2144,7 +2145,7 @@ index fde2c92..190fb1c 100644
      SentCount = 0;
      EstPingMs = 0;
      EstLossPct = 0;
-@@ -259,20 +696,20 @@ function PrintStatus()
+@@ -259,20 +697,20 @@ function PrintStatus()
  {
      if (Link == None)
      {
@@ -2169,7 +2170,7 @@ index fde2c92..190fb1c 100644
  }
  
  // ---------------------------------------------------------------------------
-@@ -284,49 +721,215 @@ function OnPeerFound(string addr)
+@@ -284,49 +722,215 @@ function OnPeerFound(string addr)
      LogMsg("incoming player from "$addr);
  }
  
@@ -2185,9 +2186,9 @@ index fde2c92..190fb1c 100644
 +// The partner's game speaks another version of our protocol.
 +function OnOtherVersion(string line)
 +{
-+    if (bVersionWarned)
++    if (Level.TimeSeconds < VersionWarnAt)
 +        return;
-+    bVersionWarned = true;
++    VersionWarnAt = Level.TimeSeconds + VERSION_EVERY;
 +    LogMsg("partner speaks "$Left(line, 24)$", we speak "$PROTO);
 +    ShowMsg(MsgVersion);
 +}
@@ -2400,7 +2401,7 @@ index fde2c92..190fb1c 100644
      }
      else if (parts[2] == "PONG")
      {
-@@ -347,31 +950,43 @@ function OnPacket(string Text)
+@@ -347,31 +951,43 @@ function OnPacket(string Text)
      {
          if (n < 15)
              return;
@@ -2461,7 +2462,7 @@ index fde2c92..190fb1c 100644
              bRChanLoop = (int(parts[17]) != 0);
          }
          UpdatePuppet();
-@@ -385,60 +1000,260 @@ function OnPacket(string Text)
+@@ -385,60 +1001,260 @@ function OnPacket(string Text)
      {
          if (n < 14)
              return;
@@ -2749,7 +2750,7 @@ index fde2c92..190fb1c 100644
  }
  
  // ---------------------------------------------------------------------------
-@@ -460,87 +1275,185 @@ function Actor FindActorByName(string aname)
+@@ -460,87 +1276,185 @@ function Actor FindActorByName(string aname)
  function BroadcastSpell(baseSpell s)
  {
      local string tname;
@@ -2960,7 +2961,7 @@ index fde2c92..190fb1c 100644
                  continue;
              d = VSize(p.Location - loc);
              if (d < bestd)
-@@ -551,20 +1464,106 @@ function ApplyRemotePickup(string aname, string clsPath, vector loc)
+@@ -551,20 +1465,106 @@ function ApplyRemotePickup(string aname, string clsPath, vector loc)
          }
          p = best;
          if (p == None)
@@ -3069,7 +3070,7 @@ index fde2c92..190fb1c 100644
  }
  
  function ApplyRemoteLumosTrig(string trigName)
-@@ -574,7 +1573,11 @@ function ApplyRemoteLumosTrig(string trigName)
+@@ -574,7 +1574,11 @@ function ApplyRemoteLumosTrig(string trigName)
      t = LumosTrigger(FindActorByName(trigName));
      if (t == None || t.bFirstEventSent)
          return;
@@ -3081,7 +3082,7 @@ index fde2c92..190fb1c 100644
      bApplyingRemote = true;
      t.bFirstEventSent = true;
      t.TriggerEvent(t.Event, t, None);
-@@ -587,7 +1590,7 @@ function ApplyRemoteLumosTrig(string trigName)
+@@ -587,7 +1591,7 @@ function ApplyRemoteLumosTrig(string trigName)
  
  function UpdatePuppet()
  {
@@ -3090,7 +3091,7 @@ index fde2c92..190fb1c 100644
      {
          HidePuppet();
          return;
-@@ -600,6 +1603,7 @@ function UpdatePuppet()
+@@ -600,6 +1604,7 @@ function UpdatePuppet()
              LogMsg("failed to spawn puppet!");
              return;
          }
@@ -3098,7 +3099,7 @@ index fde2c92..190fb1c 100644
          if (Player != None)
          {
              Puppet.SetOwner(Player);
-@@ -607,11 +1611,299 @@ function UpdatePuppet()
+@@ -607,11 +1612,299 @@ function UpdatePuppet()
          }
          else
              Puppet.PlaceFirstTime(RLoc, RRot, RLoc, RRot);
@@ -3398,7 +3399,7 @@ index fde2c92..190fb1c 100644
  }
  
  function HidePuppet()
-@@ -626,17 +1918,83 @@ function HidePuppet()
+@@ -626,17 +1919,83 @@ function HidePuppet()
  
  event Tick(float dt)
  {
@@ -3485,7 +3486,7 @@ index fde2c92..190fb1c 100644
          }
      }
  
-@@ -645,7 +2003,8 @@ event Tick(float dt)
+@@ -645,7 +2004,8 @@ event Tick(float dt)
          SendAccum += dt;
          if (SendAccum >= SEND_RATE)
          {
@@ -3495,7 +3496,7 @@ index fde2c92..190fb1c 100644
              SendState();
          }
  
-@@ -655,16 +2014,16 @@ event Tick(float dt)
+@@ -655,16 +2015,16 @@ event Tick(float dt)
              PingAccum = 0.0;
              PingSeq++;
              PingSentAt = Level.TimeSeconds;
@@ -3516,7 +3517,7 @@ index fde2c92..190fb1c 100644
          DebugLog("announced map "$LastAnnouncedMap);
      }
  
-@@ -683,7 +2042,7 @@ event Tick(float dt)
+@@ -683,7 +2043,7 @@ event Tick(float dt)
                  EstLossPct = 100;
          }
          StatsAccum = 0.0;
@@ -3525,7 +3526,7 @@ index fde2c92..190fb1c 100644
      }
  
      if (bConnected)
-@@ -691,10 +2050,7 @@ event Tick(float dt)
+@@ -691,10 +2051,7 @@ event Tick(float dt)
          if (Level.TimeSeconds - LastRecvTime > DROP_TIMEOUT)
          {
              LogMsg("connection to "$RemoteName$" timed out");
@@ -3537,7 +3538,7 @@ index fde2c92..190fb1c 100644
          }
          else if (Level.TimeSeconds - LastRecvTime > HIDE_TIMEOUT)
          {
-@@ -725,7 +2081,7 @@ function SendState()
+@@ -725,7 +2082,7 @@ function SendState()
              chanLoop = 1;
      }
  
@@ -3546,7 +3547,7 @@ index fde2c92..190fb1c 100644
          $"|"$Player.Location.X
          $"|"$Player.Location.Y
          $"|"$Player.Location.Z
-@@ -739,14 +2095,19 @@ function SendState()
+@@ -739,14 +2096,19 @@ function SendState()
          $"|"$Player.Health
          $"|"$chanAnim
          $"|"$chanRate
@@ -3568,7 +3569,7 @@ index fde2c92..190fb1c 100644
      DisconnectLink();
      if (Puppet != None)
      {
-@@ -757,15 +2118,20 @@ function OnPreTravel()
+@@ -757,15 +2119,20 @@ function OnPreTravel()
  
  event Destroyed()
  {

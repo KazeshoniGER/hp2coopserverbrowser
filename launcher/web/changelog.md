@@ -2,6 +2,15 @@
 
 What is new for players in each release. `release.bat` takes the sections of all versions since the last release as the release notes on GitHub, so each section lists only what changed since the version before, in plain words.
 
+## 0.1.23
+
+- **An update now really reaches your game.** If the game folder had been copied to another PC or drive together with the launcher's folder, the game kept starting with the old mod inside that copy, even after an update. The menu, votes and matches then no longer fitted together. The launcher now clears old copies away by itself before it builds the mod and before each start.
+- **Different versions no longer play together half-way.** If one of you has another version of the mod, both are told so, again and again, until both have the same one.
+- **You see what your partner chooses.** When you vote on who plays Quidditch, a duel or the flight, the names stand beside the choice, and the menu stays open until it is decided. The host's button is the upper one in both games, and your partner's mouse points at the choice they really mean.
+- **Your partner's mouse shows when shopping, too,** also at the question before a duel or a trade.
+- **Brewing with Snape no longer gets stuck** when one of you starts the potion at the very moment Snape calls the other one back.
+- Host and guest need this same version.
+
 ## 0.1.22
 
 - **The ESC menu is now read together.** Whoever turns to the card book, the map, Quidditch, duels, house points or challenges takes the partner along, down to the same card. Each sees the other's mouse with the name beside it. Options and credits stay everybody's own.

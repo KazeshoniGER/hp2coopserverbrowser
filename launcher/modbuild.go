@@ -891,6 +891,9 @@ func BuildMod(gameRoot string, progress func(step string)) error {
 		return errors.New("the HP2 PC Extended Mod is not installed in " + gameRoot)
 	}
 	cleanOldInstall(gameRoot)
+	if err := tidyInstances(gameRoot); err != nil {
+		return buildErr("err.buildInUse", err)
+	}
 	sys, err := ensureInstance(gameRoot, "Build", false)
 	if err != nil {
 		return err

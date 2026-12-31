@@ -27,4 +27,8 @@ func TestChangelogBuiltIn(t *testing.T) {
 	if v := bytes.TrimSpace(plain(os.ReadFile("../VERSION"))); !bytes.Equal(heads[0][1], v) {
 		t.Errorf("newest section is %s, VERSION is %s", heads[0][1], v)
 	}
+	// (every packet says it: games of different versions do not play together)
+	if modProto != "HPCOOP|"+string(heads[0][1]) {
+		t.Errorf("modProto is %s, the version %s", modProto, heads[0][1])
+	}
 }
