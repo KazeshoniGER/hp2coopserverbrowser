@@ -26,7 +26,7 @@ const poseSeq = "idle"
 
 // poseVersion is part of the cached file names: raise it whenever the
 // pose code changes, so no launcher shows an old cached pose.
-const poseVersion = 10
+const poseVersion = 11
 const wandMat = "CoopWand" // the viewer draws this material wand-coloured
 
 // posedMesh returns the name under /preview/posed/ of the posed model of

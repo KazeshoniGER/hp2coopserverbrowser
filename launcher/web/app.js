@@ -14,11 +14,16 @@ let localError = null; // error text produced by the page itself
 const $ = (id) => document.getElementById(id);
 
 async function api(path, body) {
-  const res = await fetch("/api/" + path, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body || {}),
-  });
+  let res;
+  try {
+    res = await fetch("/api/" + path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body || {}),
+    });
+  } catch (_) { // (nobody there: poll says so)
+    return false;
+  }
   let data = {};
   try { data = await res.json(); } catch (_) {}
   if (!res.ok) {
@@ -883,10 +888,24 @@ for (const id of ["optionsLang", "setupLang"]) {
 }
 
 let updating = false;
+
+// The launcher behind this window is gone or stuck. The window cannot end
+// with it, and its buttons do nothing any more: say so, over everything else.
+const missedMax = 3;
+let missed = 0;
+function showDown() {
+  const dlg = $("downDialog");
+  $("downTitle").textContent = t("down.title");
+  $("downText").textContent = t("down.text", { rejoin: t("menu.rejoin"), load: t("start.kind.load") });
+  if (!dlg.open) dlg.showModal();
+}
+
 async function poll() {
   try {
-    const res = await fetch("/api/state", { cache: "no-store" });
+    const res = await fetch("/api/state", { cache: "no-store", signal: AbortSignal.timeout(20000) });
     state = await res.json();
+    missed = 0;
+    if ($("downDialog").open) $("downDialog").close();
     if (previewLang && (setupDirty || optionsDirty)) {
       state.settings.language = previewLang; // keep the preview until saved
     } else {
@@ -899,7 +918,7 @@ async function poll() {
       setTimeout(() => window.close(), 1500);
       return;
     }
-    $("status").textContent = t("unreachable");
+    if (++missed >= missedMax) showDown();
   }
 }
 

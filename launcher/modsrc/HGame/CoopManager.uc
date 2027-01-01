@@ -24,7 +24,7 @@ class CoopManager extends Actor
 // "HPCOOP|1"). It is raised with every release, a test checks it: different
 // versions do not talk to each other, and the players see MsgVersion instead
 // of half of the things working.
-const PROTO = "HPCOOP|0.1.23";
+const PROTO = "HPCOOP|0.1.24";
 const VERSION_EVERY = 20.0;
 const SEND_RATE = 0.05;
 const HELLO_RATE = 1.0;
@@ -131,11 +131,11 @@ var float ReadyAt;             // level time when this map (or save) was ready
 var int LeftAt;                // wall clock when we let go of the partner for another level, 0: we have not
 const LEAVE_WAIT = 5;          // ... it is there long before that
 const JUST_READY = 2.0;        // so soon after a load the game cannot take another one
-const FOLLOW_ASKED = 3.0;      // the guard then: just after a load the companions are not all there yet
+const FOLLOW_SOON = 3.0;       // seconds on a map before we follow: just after a load the companions are not all there yet
 var float SayTokens, SayTokensAt;
 var float SpellTokens;         // partner spells we still accept (refilled over time)
 var float SpellTokensAt;
-const FOLLOW_GUARD = 20.0;     // seconds on a map before a partner can take us on
+const FOLLOW_GUARD = 20.0;     // ... if the partner takes us on again and again
 const SPELL_RATE = 8.0;
 const SPELL_BURST = 16.0;
 const SAY_RATE = 1.0;
@@ -1176,16 +1176,16 @@ function bool JustPaused()
     return Level.Pauser != "" || (PausedAt > 0 && Level.TimeSeconds >= PausedAt && Level.TimeSeconds - PausedAt < AFTER_PAUSE);
 }
 
-// At most one map change per FOLLOW_GUARD: a partner cannot throw us from map
-// to map. Not from the message itself: the game is in the middle of a frame.
+// After many map changes at most one per FOLLOW_GUARD: a partner cannot throw
+// us from map to map. Not from the message itself: the game is in the middle of a frame.
 function FollowTick()
 {
     local string peerMap;
     local float guard;
 
-    guard = FOLLOW_GUARD;
-    if (bFollowAsked)
-        guard = FOLLOW_ASKED;
+    guard = FOLLOW_SOON;
+    if (!bFollowAsked && Ext != None && Ext.FollowSlowly())
+        guard = FOLLOW_GUARD;
     if (PendingFollowMap == "" || !bConnected || JustPaused() || Level.TimeSeconds - ReadyAt < guard)
         return;
     peerMap = PendingFollowMap;

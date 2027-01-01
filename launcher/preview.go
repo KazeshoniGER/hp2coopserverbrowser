@@ -46,7 +46,7 @@ func modelsStamp(gameRoot string) (string, string) {
 	if err != nil {
 		return "", ""
 	}
-	stamp := fmt.Sprintf("v3|%s|%d|%d", p, fi.Size(), fi.ModTime().Unix())
+	stamp := fmt.Sprintf("v4|%s|%d|%d", p, fi.Size(), fi.ModTime().Unix())
 	for _, pkg := range extraPackages() {
 		if fi, err := os.Stat(filepath.Join(modDir(gameRoot), "System", pkg+".u")); err == nil {
 			stamp += fmt.Sprintf("|%s|%d|%d", pkg, fi.Size(), fi.ModTime().Unix())
@@ -170,6 +170,9 @@ func exportTextures(gameRoot string) error {
 		if err := uccExport(sys, pkg+".u", "skeletalmesh", "psk", meshDir); err != nil {
 			log.Printf("preview: %s models: %v", pkg, err)
 		}
+	}
+	if err := completeModels(dir); err != nil {
+		log.Printf("preview: %v", err)
 	}
 	return nil
 }

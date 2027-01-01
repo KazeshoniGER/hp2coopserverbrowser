@@ -84,6 +84,8 @@ type nostrClient struct {
 	relays []string
 	pool   *nostr.SimplePool
 	ctx    context.Context
+
+	renew, wait time.Duration // see listenRelay
 }
 
 func newNostrClient(ctx context.Context, sk string) (*nostrClient, error) {
@@ -91,7 +93,8 @@ func newNostrClient(ctx context.Context, sk string) (*nostrClient, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &nostrClient{sk: sk, pk: pk, relays: defaultRelays, pool: nostr.NewSimplePool(ctx), ctx: ctx}, nil
+	return &nostrClient{sk: sk, pk: pk, relays: defaultRelays, pool: nostr.NewSimplePool(ctx), ctx: ctx,
+		renew: 5 * time.Minute, wait: 2 * time.Second}, nil
 }
 
 func (c *nostrClient) publish(ev nostr.Event) error {
@@ -212,55 +215,109 @@ func (c *nostrClient) SendSignal(to string, s Signal) error {
 }
 
 // ListenSignals delivers decrypted handshake messages addressed to us until
-// ctx is cancelled. from is the sender's public key. The subscription is
-// renewed every few minutes and whenever it ends: a relay that closed it
-// (rate limit, restart) is otherwise never asked again.
+// ctx is cancelled. from is the sender's public key.
+//
+// Every relay is listened to on its own. (The library's SubscribeMany closes
+// its common channel twice when several relays end at the same moment, which
+// ended the whole launcher in the middle of a game.)
 func (c *nostrClient) ListenSignals(ctx context.Context, handle func(from string, s Signal)) {
+	events := make(chan *nostr.Event) // (never closed: the relays come and go)
+	for _, url := range c.relays {
+		go c.listenRelay(ctx, url, events)
+	}
 	seen := map[string]bool{}
-	for ctx.Err() == nil {
-		sub, cancel := context.WithTimeout(ctx, 5*time.Minute)
-		c.listenOnce(sub, seen, handle)
-		cancel()
+	for {
 		select {
 		case <-ctx.Done():
-		case <-time.After(2 * time.Second):
+			return
+		case ev := <-events:
+			c.takeSignal(ev, seen, handle)
 		}
 	}
 }
 
-func (c *nostrClient) listenOnce(ctx context.Context, seen map[string]bool, handle func(from string, s Signal)) {
+const relayWaitMax = time.Minute
+
+// listenRelay renews the subscription to a relay every few minutes and
+// whenever it ends: one that closed it (rate limit, restart) is otherwise
+// never asked again. One that does not answer is asked less and less often.
+func (c *nostrClient) listenRelay(ctx context.Context, url string, events chan<- *nostr.Event) {
+	wait := c.wait
+	for ctx.Err() == nil {
+		sub, cancel := context.WithTimeout(ctx, c.renew)
+		c.listenOnce(sub, url, events)
+		if sub.Err() != nil { // it held until its time was up
+			wait = c.wait
+		}
+		cancel()
+		select {
+		case <-ctx.Done():
+		case <-time.After(wait):
+		}
+		wait = min(wait*2, relayWaitMax)
+	}
+}
+
+// listenOnce passes on what one relay has for us until ctx or the
+// subscription ends.
+func (c *nostrClient) listenOnce(ctx context.Context, url string, events chan<- *nostr.Event) {
+	relay, err := c.pool.EnsureRelay(url)
+	if err != nil {
+		return
+	}
 	// a little overlap with the previous subscription; repeats are
 	// filtered by seen
 	since := nostr.Now() - 30
-	filter := nostr.Filter{
+	sub, err := relay.Subscribe(ctx, nostr.Filters{{
 		Kinds: []int{kindSignal},
 		Tags:  nostr.TagMap{"p": []string{c.pk}},
 		Since: &since,
+	}})
+	if err != nil {
+		return
 	}
-	for re := range c.pool.SubscribeMany(ctx, c.relays, filter) {
-		ev := re.Event
-		if ev == nil || seen[ev.ID] || len(ev.Content) > maxSignalSize || !timely(ev.CreatedAt) {
-			continue
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-sub.ClosedReason:
+			return
+		case ev, more := <-sub.Events:
+			if !more {
+				return
+			}
+			select {
+			case events <- ev:
+			case <-ctx.Done():
+				return
+			}
 		}
-		if ok, err := ev.CheckSignature(); err != nil || !ok || !ev.CheckID() {
-			continue
-		}
-		if len(seen) >= maxSeen {
-			clear(seen)
-		}
-		seen[ev.ID] = true
-		ck, err := nip44.GenerateConversationKey(ev.PubKey, c.sk)
-		if err != nil {
-			continue
-		}
-		plain, err := nip44.Decrypt(ev.Content, ck)
-		if err != nil {
-			continue
-		}
-		var s Signal
-		if json.Unmarshal([]byte(plain), &s) != nil {
-			continue
-		}
-		handle(ev.PubKey, s)
 	}
+}
+
+// takeSignal hands on a message that is new, recent, genuine and for us.
+func (c *nostrClient) takeSignal(ev *nostr.Event, seen map[string]bool, handle func(from string, s Signal)) {
+	if ev == nil || seen[ev.ID] || len(ev.Content) > maxSignalSize || !timely(ev.CreatedAt) {
+		return
+	}
+	if ok, err := ev.CheckSignature(); err != nil || !ok || !ev.CheckID() {
+		return
+	}
+	if len(seen) >= maxSeen {
+		clear(seen)
+	}
+	seen[ev.ID] = true
+	ck, err := nip44.GenerateConversationKey(ev.PubKey, c.sk)
+	if err != nil {
+		return
+	}
+	plain, err := nip44.Decrypt(ev.Content, ck)
+	if err != nil {
+		return
+	}
+	var s Signal
+	if json.Unmarshal([]byte(plain), &s) != nil {
+		return
+	}
+	handle(ev.PubKey, s)
 }

@@ -232,6 +232,17 @@ func clearMapStates(dir string) error {
 	return failed
 }
 
+// copyMapStatesOf copies them while the game runs: on a level change it may
+// just be writing them, so one that fails starts again.
+func copyMapStatesOf(src, dst string, wait time.Duration) error {
+	err := copyMapStates(src, dst)
+	for try := 0; err != nil && try < 5; try++ {
+		time.Sleep(wait)
+		err = copyMapStates(src, dst)
+	}
+	return err
+}
+
 // copyMapStates makes those in dst the same as those in src.
 func copyMapStates(src, dst string) error {
 	if err := clearMapStates(dst); err != nil {
@@ -410,7 +421,7 @@ func (a *App) keepSharedSave(r *room, mapName string) {
 		log.Println("shared save: copy failed:", err)
 		return
 	}
-	if err := copyMapStates(filepath.Dir(src), keptStateDir(fresh)); err != nil {
+	if err := copyMapStatesOf(filepath.Dir(src), keptStateDir(fresh), time.Second); err != nil {
 		// without them the two worlds would differ: rather an older one
 		log.Println("shared save: map states:", err)
 		return

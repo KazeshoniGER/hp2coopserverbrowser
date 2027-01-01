@@ -543,6 +543,10 @@ func writeDraconiaSources(gameRoot, root string) error {
 			break
 		}
 	}
+	// Models exported by an older launcher miss the Pink Lady's back.
+	if err := completeModels(previewDir()); err != nil {
+		log.Printf("models: %v", err)
+	}
 	pkg := filepath.Join(root, draconiaPkg)
 	if err := os.RemoveAll(pkg); err != nil {
 		return err

@@ -629,9 +629,7 @@ function bool WaitsForHostLoad()
 // pause again after it, and only take back our own pause.
 function PauseTick()
 {
-    // (the common pause not in a cutscene: many actors destroyed while one
-    // stands still hang the game, and the partner could cause that)
-    if (Waiting() || (Session.Paused() && !Mgr.InCutscene()) || (Match != None && Match.Pauses()))
+    if (Waiting() || Session.Paused() || (Match != None && Match.Pauses()))
     {
         // (a save already asked for is written first, see JustPaused; one that
         // is never written does not keep our game running)

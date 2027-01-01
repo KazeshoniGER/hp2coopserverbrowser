@@ -3,6 +3,9 @@
 // shop: what is said, offered and sold here is told to CoopExtShop, and the
 // answer to an offer comes from there. In the partner's game the same vendor's
 // one draws the bar and knows where its buttons are.
+// With a partner here nobody is held while they talk (bFree): the buyer walks
+// about as the one who listens does, and going away ends the sale. The bar
+// holds both, as long as it asks.
 //================================================================================
 
 class CoopVendor extends VendorManager;
@@ -12,6 +15,11 @@ const SOLD_TIME = 15.0;
 var CoopManager Mgr;
 var float SoldAt;             // 0: nothing yet
 var int SoldRank;             // a duel: which one
+const LEAVES = 450.0;         // the buyer has gone away from the seller
+var bool bFree;               // the buyer is not held while they talk
+var bool bAsks;               // the bar is up and not answered
+var int AskHealth;
+var TimedCue LineCue;         // the end of the buyer's own line
 
 function CoopExtShop Shop()
 {
@@ -24,12 +32,101 @@ function DoEngageVendor(name nameSaveState)
 {
     if (Shop() != None)
         Shop().Begin(self);
-    Super.DoEngageVendor(nameSaveState);
+    bFree = Shop() != None && Mgr.bConnected && Mgr.RemoteMap == Mgr.MapName();
+    if (bFree)
+        EngageFree(nameSaveState);
+    else
+        Super.DoEngageVendor(nameSaveState);
+}
+
+// What the game does, without taking the player and the camera.
+function EngageFree(name nameSaveState)
+{
+    local harry h;
+
+    h = harry(Level.PlayerHarryActor);
+    nameVendorSavedState = nameSaveState;
+    LoadBar(Vendor.GetSellingPrice());
+    HPHud(h.myHUD).RegisterVendorManager(self);
+    h.StartVendorEngagement(self);
+    h.bKeepStationary = false;
+    h.managerStatus.GetStatusGroup(class'StatusGroupJellybeans').SetEffectTypeToPermanent();
+    Vendor.CutNotifyActor = self;
+    Vendor.CutCommand(strCAPTURE_COMMAND);
+    nItemsBoughtInCurrTransaction = 0;
+    GotoState('FreeTalk');
+}
+
+// ... and its end. A scene may have taken the player meanwhile: that stays.
+function DisengageFree()
+{
+    local harry h;
+
+    h = harry(Level.PlayerHarryActor);
+    GotoState('Idle');
+    bFree = false;
+    bAsks = false;
+    if (LineCue != None && !LineCue.bDeleteMe)
+        LineCue.Destroy();
+    LineCue = None;
+    if (h.CurrVendorManager == self)
+        h.EndVendorEngagement();
+    h.managerStatus.GetStatusGroup(class'StatusGroupJellybeans').SetEffectTypeToNormal();
+    if (!h.bIsCaptured)
+        h.myHUD.SetSubtitleText("", 0.01);
+    Vendor.CutCommand(strRELEASE_COMMAND);
+    Vendor.CutNotifyActor = None;
+    BackToWork(Vendor);
+    if (WeasTwin != None)
+        BackToWork(WeasTwin);
+}
+
+function BackToWork(Characters c)
+{
+    c.DesiredRotation = c.rSave;
+    c.GotoState('VendorIdle');
+}
+
+// Every frame of a free one: the buyer went away, was hurt, or a scene has them.
+// (What is paid is handed over first.)
+function FreeCheck()
+{
+    local harry h;
+
+    h = harry(Level.PlayerHarryActor);
+    if (!bFree || IsInState('MakePurchase'))
+        return;
+    if (h.bIsCaptured || Mgr.bDowned || VSize(h.Location - Vendor.Location) > LEAVES || (bAsks && h.GetHealthCount() < AskHealth))
+    {
+        Mgr.LogMsg("shop: the buyer is gone, the sale ends");
+        DoDisengageVendor();
+    }
+}
+
+// The bar holds the buyer until it is answered.
+function Hold(bool bOn)
+{
+    local harry h;
+
+    h = harry(Level.PlayerHarryActor);
+    bAsks = bOn;
+    if (!bFree || h.CurrVendorManager != self)
+        return;
+    h.bKeepStationary = bOn;
+    AskHealth = h.GetHealthCount();
+    if (bOn)
+    {
+        h.Acceleration = vect(0,0,0);
+        h.Velocity *= vect(0,0,1);
+    }
 }
 
 function DoDisengageVendor()
 {
-    Super.DoDisengageVendor();
+    if (bFree)
+        DisengageFree();
+    else
+        Super.DoDisengageVendor();
     if (Shop() != None)
         Shop().Finish(self);
 }
@@ -38,6 +135,14 @@ function DoCutTalk(Actor actorTalk, string strDialogID, string strTalkAnimName, 
 {
     if (Shop() != None)
         Shop().Said(self, strDialogID);
+    // (our own figure is not taken for its line)
+    if (bFree && actorTalk == Level.PlayerHarryActor && strDialogID != "" && !Vendor.IsDuelVendor() && Shop() != None)
+    {
+        LineCue = Spawn(class'TimedCue');
+        LineCue.CutNotifyActor = self;
+        LineCue.SetupTimer(Shop().Speak(Vendor, Shop().LINE_HARRY, actorTalk) + 0.3, strCue);
+        return;
+    }
     Super.DoCutTalk(actorTalk, strDialogID, strTalkAnimName, strLoopAnimName, strIndefiniteParam, strCue);
 }
 
@@ -169,11 +274,43 @@ function ClickSound(bool bYes)
         Level.PlayerHarryActor.PlaySound(Sound'ss_gui_rotatebut_0002');
 }
 
+// The talk before the bar, with nobody held.
+state FreeTalk extends EngageVendor
+{
+    function CutCue(string cue)
+    {
+        if (cue ~= strCUE_VENDOR_TURN_DONE)
+            cue = strCUE_CAMERA_IN_POSITION;
+        Super.CutCue(cue);
+    }
+
+begin:
+    if (WeasTwin != None)
+    {
+        WeasTwin.GotoState('stateIdle');
+        WeasTwin.CutCommand(strFACE_HARRY_COMMAND);
+    }
+    Vendor.CutCommand(strFACE_HARRY_COMMAND, strCUE_VENDOR_TURN_DONE);
+}
+
 state VendorTransaction
 {
+    function RenderHud(Canvas canvas, bool bMenuMode, bool bFullCutMode, bool bHalfCutMode)
+    {
+        if (bAsks || !bFree)
+            Super.RenderHud(canvas, bMenuMode, bFullCutMode, bHalfCutMode);
+    }
+
+    event EndState()
+    {
+        Super.EndState();
+        Hold(false);
+    }
+
     event BeginState()
     {
         Super.BeginState();
+        Hold(true);
         if (Shop() != None)
             Shop().Offer(self);
     }
@@ -222,6 +359,7 @@ function Decide(bool bYes)
     if (!IsInState('VendorTransaction'))
         return;
     SetConsoleVendorBarFlags(false);
+    Hold(false);
     if (bYes)
     {
         if (!Vendor.HaveSomethingToSell())

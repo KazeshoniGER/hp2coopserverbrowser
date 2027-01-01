@@ -2,6 +2,19 @@
 
 What is new for players in each release. `release.bat` takes the sections of all versions since the last release as the release notes on GitHub, so each section lists only what changed since the version before, in plain words.
 
+## 0.1.24
+
+- **The Pink Lady has a back.** The game only ever shows her from the front, in her picture, so from behind you looked straight through her. The launcher now closes her dress on your PC, with the cloth of her own dress. You see it in the 3D preview, on foot and on the broom.
+- **Traders hold nobody up.** You both hear or read what a seller says, also when there is nothing to sell, and you can both keep walking meanwhile. Only while the buy question is open do you both stand still.
+- **A duel the host starts takes the guest along.** The question now opens for both of you, whoever talks to the student, and the host's *yes* waits for the guest's answer or until time is up. You then enter the duel together. After a level change of the host, the guest now follows sooner everywhere.
+- **The gates that two snails open wait for both.** In the Diffindo challenge the bars shut again as soon as somebody came near them, right in front of your nose. They now stay open until you are both through.
+- **ESC in a cutscene pauses it for both.** The menu used to open in one game only while the scene went on in the other.
+- **Shared saves are kept more reliably.** If a file was in use at that very moment, no copy of the save was made. The launcher now tries again.
+- **No more sudden loss of connection from a launcher crash.** Every five minutes the launcher renews its contact to the servers it meets other players through. On rare occasions that ended the whole launcher in the middle of a game. Its window stayed open, but no button did anything any more, and *Rejoin* did not appear.
+- **The window says so if its launcher has stopped,** and how you get back into the game. If the launcher ever crashes, its log now says why.
+- **Half the time in the bean room.** Two of you collect there, so the clock now gives half the time it gives a single player. How much that is still depends on how far Gryffindor is ahead.
+- Host and guest need this same version.
+
 ## 0.1.23
 
 - **An update now really reaches your game.** If the game folder had been copied to another PC or drive together with the launcher's folder, the game kept starting with the old mod inside that copy, even after an update. The menu, votes and matches then no longer fitted together. The launcher now clears old copies away by itself before it builds the mod and before each start.

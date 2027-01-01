@@ -692,8 +692,9 @@ function HeldTick(int i, float now)
 // ---------------------------------------------------------------------------
 // Doors that every step into a trigger shuts, but that can be opened again
 // (the bars before the Slytherin common room, the padlocked doors of the two
-// extra dungeons): the first one through would shut the second one out. The
-// trigger sleeps while the door is open, until both are through.
+// extra dungeons, the snail gates of the Diffindo challenge): the first one
+// through would shut the second one out. The trigger sleeps while the door is
+// open, until both are through.
 // ---------------------------------------------------------------------------
 
 function FindShutters()
@@ -745,14 +746,15 @@ function AddShutter(Actor t, ElevatorTrigger e)
         if (Kept.Shutters[k] == t)
             return;
     foreach Mgr.AllActors(class'Actor', a, e.Event)
-        if (ElevatorMover(a) == None || IsLift(Mover(a)) || e.GotoKeyframe > World.LastKey(Mover(a)))
+        if (ElevatorMover(a) == None || e.GotoKeyframe > World.LastKey(Mover(a))
+            || (IsLift(Mover(a)) && !BarsPart(Mover(a), e.GotoKeyframe, c, d)))
             return;
     g = Doorkeeper(e.Event);
     m = Kept.MoverAt(g);
     if (m == None)
         return;
     for (k = 0; k <= World.LastKey(m); k++)
-        if (k != e.GotoKeyframe && ShutsBetween(m, k, e.GotoKeyframe, c, d))
+        if (k != e.GotoKeyframe && (IsLift(m) || ShutsBetween(m, k, e.GotoKeyframe, c, d)))
         {
             if ((t.Location - c) dot d < 0)
                 d = -d;
@@ -767,6 +769,40 @@ function AddShutter(Actor t, ElevatorTrigger e)
             Mgr.LogMsg("gates: "$e.Event$" ("$t.Name$") shuts only once both are through");
             return;
         }
+}
+
+// Bars built like a lift: another piece comes from the opposite side, and at
+// this key they meet at c, across the way d. No lift does that. (Not measured:
+// lines pass between the bars, and a second gate stands right behind them.)
+function bool BarsPart(Mover m, int iShut, out vector c, out vector d)
+{
+    local Mover o;
+    local vector a, b;
+    local int k;
+
+    for (k = 0; k <= World.LastKey(m); k++)
+    {
+        a = m.KeyPos[k] - m.KeyPos[iShut];
+        if (Abs(a.Z) > 1 || VSize(a) < THROUGH)
+            continue;
+        foreach Mgr.AllActors(class'Mover', o, m.Tag)
+        {
+            b = o.KeyPos[k] - o.KeyPos[iShut];
+            if (Abs(b.Z) > 1 || VSize(b) < THROUGH || Normal(a) dot Normal(b) > -0.9)
+                continue;
+            c = m.BasePos + m.KeyPos[iShut];
+            b = o.BasePos + o.KeyPos[iShut] - c;
+            b.Z = 0;
+            if (VSize(b) > THROUGH)
+                continue;
+            d.X = -a.Y;
+            d.Y = a.X;
+            d.Z = 0;
+            d = Normal(d);
+            return true;
+        }
+    }
+    return false;
 }
 
 // The number of the mover that stands for this door, -1: none.

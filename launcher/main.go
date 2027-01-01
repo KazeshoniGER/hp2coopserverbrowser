@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime/debug"
 	"syscall"
 	"time"
 )
@@ -85,6 +86,8 @@ func main() {
 	if f, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644); err == nil {
 		log.SetOutput(f)
 		defer f.Close()
+		// (a window program has nowhere else to say why it crashed)
+		_ = debug.SetCrashOutput(f, debug.CrashOptions{})
 	}
 	// Started again while one runs: show that one. Not after an update: the
 	// launcher it replaced is still closing.

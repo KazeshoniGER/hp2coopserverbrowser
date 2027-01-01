@@ -184,6 +184,12 @@ function bool CatchSave()
 
 // ---- duels watched by the partner (HP2CoopExt) -------------------------------
 
+// Guest: true = the host leads us from map to map a lot: not again so soon.
+function bool FollowSlowly()
+{
+    return false;
+}
+
 // Guest: false = the host has led us from map to map too often.
 function bool MayFollow()
 {

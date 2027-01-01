@@ -8,6 +8,7 @@
 //   TM|clock|1 or 0 (runs or not)|tenths of a second left
 // The score of a challenge falls by the second: a clock, too. The host's counts.
 //   TS|score
+// The bean room gives half its time: two collect there.
 //
 // From the partner only: a clock of this map, on or off. The guest sets one
 // off only near what does so on the map (never one that a cutscene or the start
@@ -25,6 +26,7 @@ const SCORE_BY = 2;         // the guest's score may differ by so much
 const MAX_SCORE = 20000;
 const RATE = 5.0;           // messages about clocks a second we take from the partner
 const BURST = 15.0;
+const HALVED = 'CoopHalved';// this clock has been halved (a save keeps it)
 const TWICE = 1.5;          // the same switch, set off in both games: counts once
 
 var CoopManager Mgr;
@@ -134,6 +136,8 @@ function Tick(float dt)
         t = Kept.Clocks[i];
         if (t == None || t.bDeleteMe)
             continue;
+        if (Mgr.bConnected && t.Group != HALVED && Runs(t) && t.IsA('BeanRoomTimerManager'))
+            Halve(t);
         if (here && !Mgr.bIsHost && Runs(t) && now - HeardAt[i] < HOST_TIME)
             t.fCountdownTime = FMax(t.fCountdownTime, LAST_BIT);
         if (Runs(t) == (bRuns[i] != 0))
@@ -170,6 +174,19 @@ function Tick(float dt)
             Tell(NextOne);
     }
     bPartnerHere = true;
+}
+
+// Once for each clock, whenever the second player is there: what is left goes
+// down with it. (The guest's goes by the host's from then on.)
+function Halve(CountdownTimerManager t)
+{
+    t.Group = HALVED;
+    t.fDuration = t.GetTimerDuration() / 2;
+    if (Mgr.bIsHost)
+        t.fCountdownTime /= 2;
+    else
+        t.fCountdownTime = FMin(t.fCountdownTime, t.fDuration);
+    Mgr.LogMsg("clock "$t.Name$": half the time for two, "$t.fDuration$" s");
 }
 
 // The score as it counts down, or after the last star, before it is added up.

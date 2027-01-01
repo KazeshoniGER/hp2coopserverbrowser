@@ -613,6 +613,11 @@ function CountFollow()
     FollowsInSpan++;
 }
 
+function bool FollowSlowly()
+{
+    return FollowsInSpan > FOLLOW_MANY && !Mgr.WallPassed(FollowSpanAt, FOLLOWS_IN);
+}
+
 // Guest: the host leads us to another map (we did not ask for it). Not from
 // map to map without end.
 function bool MayFollow()
@@ -1526,6 +1531,7 @@ function Rules(int diff, int gameDiff)
 // ---------------------------------------------------------------------------
 // Common pause. Who opens the menu (Esc, map, folio ...) stops both games, and
 // the menu opens for both; who closes theirs lets both go on. The host decides.
+// The same in a scene: it stops and goes on in both.
 // ---------------------------------------------------------------------------
 
 function bool Paused()
@@ -1565,7 +1571,7 @@ function MenuTick()
     // (choosing who plays has its own menu and stands still by itself)
     if (!Mgr.bConnected || Mgr.RemoteMap != Mgr.MapName() || m.Choosing())
         bMenuAsked = false;
-    else if (Paused() && !bOpen && !bMenuWas && !bMenuGiven && !Mgr.InCutscene())
+    else if (Paused() && !bOpen && !bMenuWas && !bMenuGiven)
     {
         if (CoopExtMain(Mgr.Ext).Board.bTheirs)
             m.OpenMenu("QUID");
@@ -1579,7 +1585,7 @@ function MenuTick()
         bMenuAsked = true;
         MenuPause(true);
     }
-    // (too soon after the last one, or a scene, or back from the options:
+    // (too soon after the last one, or back from the options:
     // again while it is open)
     else if (bOpen && !Paused() && WishAt[K_PAUSE] == 0 && Mgr.WallPassed(PauseAskedAt, PAUSE_REST)
         && (bMenuAsked || (CoopExtMain(Mgr.Ext).Pages.SharedPage() && Book().Root.ModalWindow == None)))
@@ -1601,7 +1607,7 @@ function MenuTick()
 // once each time.
 function LooseCheck(bool bOpen)
 {
-    if (!Paused() || Mgr.InCutscene() || (bOpen && Mgr.Level.Pauser != ""))
+    if (!Paused() || (bOpen && Mgr.Level.Pauser != ""))
         LooseAt = 0;
     else if (LooseAt == 0)
         LooseAt = Max(1, Mgr.WallSeconds());
@@ -1683,10 +1689,10 @@ function bool HostPause(bool bOn, bool bPeer)
         Mgr.SendPeer("HQGO|"$K_PAUSE$"|0|1");
         return true;
     }
-    if (Mgr.InCutscene() || (bPeer && !MayPause()) || !CountPause(bPeer, PAUSE_COUNT))
+    if ((bPeer && !MayPause()) || !CountPause(bPeer, PAUSE_COUNT))
     {
         if (!bPeer || Mgr.MayPeerSay())
-            Mgr.LogMsg("session: no common pause (partner "$bPeer$", scene "$Mgr.InCutscene()$", rested "$MayPause()$")");
+            Mgr.LogMsg("session: no common pause (partner "$bPeer$", rested "$MayPause()$")");
         return false;
     }
     StartPause();

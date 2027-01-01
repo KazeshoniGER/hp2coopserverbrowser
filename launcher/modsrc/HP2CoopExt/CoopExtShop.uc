@@ -7,7 +7,10 @@
 // the guest's waits for the host's for a moment.
 // A duel with a student is one for both and takes both to another map: it needs
 // the host's yes, wherever the host is on the map, and then nobody has to agree
-// a second time on the way (CoopExtSession.Agree).
+// a second time on the way (CoopExtSession.Agree). The host's own yes to one
+// waits until the guest has seen the offer and answered, or their time is up.
+// What a seller calls out without a sale (nothing left to sell; "come here!")
+// is for both as well.
 //
 // SH|map|sub|...    from the buyer (the sale runs in the buyer's game):
 //   T|seller|line               a line is said (LINE_...)
@@ -15,6 +18,7 @@
 //   P|round|pick                the buyer's own vote
 //   S|seller|price              sold
 //   E                           the sale is over
+//   L|seller|line               called out, no sale (LINE_OUT, LINE_LURE)
 //                   from the other one:
 //   V|round|pick                VOTE_... : theirs, or that they (do not) choose
 // Both show each other's mouse at the bar: BM (CoopExtPages), in units of it.
@@ -30,7 +34,9 @@ const VOTE_THINKS = 3;        // sees the buttons, no answer yet
 const LINE_HARRY = 1;
 const LINE_SELL = 2;
 const LINE_HOWTO = 3;
+const LINE_OUT = 8;
 const LINE_LAST = 8;
+const LINE_LURE = 9;
 
 const AT_SELLER = 600.0;      // where the partner stands who buys
 const NEAR = 1500.0;          // who is no farther from the seller has a vote
@@ -57,6 +63,7 @@ var CoopKeep Kept;            // ShopSeller: all of the map; ShopMine: we buy; S
 var LevelInfo ForLevel;
 var int NumSellers;
 var float ScanAt;
+var byte Calls[32];           // what this seller calls out now (LINE_..., 0: nothing)
 // our own sale
 var int Round, MyPick, PeerPick;
 var bool bPeerHeard;
@@ -114,7 +121,10 @@ function Build()
     TokensAt = 0;
     foreach Mgr.AllActors(class'Characters', c)
         if (c.CharacterSells != Sells_Nothing && NumSellers < ArrayCount(Kept.ShopSeller))
+        {
+            Calls[NumSellers] = 0;
             Kept.ShopSeller[NumSellers++] = c;
+        }
 }
 
 // The sellers sell through our CoopVendor (each save takes it away again).
@@ -159,6 +169,47 @@ function Unsold()
     }
 }
 
+// The game's own sellers call out where only our player counts: told to the
+// partner as it begins.
+function CallTick()
+{
+    local int i;
+    local byte k;
+    local Characters c;
+
+    for (i = 0; i < NumSellers; i++)
+    {
+        c = Kept.ShopSeller[i];
+        k = 0;
+        if (c == None || c.bDeleteMe)
+            continue;
+        if (c.IsInState('SayOutOfStockLine'))
+            k = LINE_OUT;
+        else if (c.IsInState('SayVendorLureLine'))
+            k = LINE_LURE;
+        if (k != 0 && k != Calls[i])
+            Tell("L|"$c.Name$"|"$k);
+        Calls[i] = k;
+    }
+}
+
+// (not over a scene, nor what is said here already)
+function HearCall(Characters c, int k)
+{
+    if (Mgr.InCutscene() || c.IsInVendorPopupState() || Kept.ShopTheirs != None || (k != LINE_OUT && k != LINE_LURE))
+        return;
+    // we stand there, too: it does not call us once more
+    if (VSize2D(Mgr.Player.Location - c.Location) <= c.nLureDistance)
+        c.bInLureRange = true;
+    Speak(c, k, Mgr.Puppet);
+}
+
+// No save now: it would take the seller's sale away, or keep us held.
+function bool Busy()
+{
+    return bGrab || (Mgr.Player != None && Mgr.Player.CurrVendorManager != None);
+}
+
 function float VoteTime(Characters c)
 {
     if (c != None && c.IsDuelVendor())
@@ -199,7 +250,10 @@ function Tick(float dt)
         if (OfferAt != 0 && !bPeerHeard && Kept.ShopMine.Vendor.IsDuelVendor() && Mgr.Level.TimeSeconds - ToldAt > AGAIN)
             TellOffer(Kept.ShopMine);
         Settle();
+        if (Kept.ShopMine != None)
+            Kept.ShopMine.FreeCheck();
     }
+    CallTick();
     if (bGrab)
         VoteTick();
     else if (bAwait)
@@ -252,7 +306,8 @@ function string Line(Characters c, int k)
         case 5:          return c.GetVendorNotEnoughBeansId();
         case 6:          return c.GetVendorDeclineId();
         case 7:          return c.GetVendorTransactionDoneId();
-        case 8:          return c.GetVendorOutOfStockId();
+        case LINE_OUT:   return c.GetVendorOutOfStockId();
+        case LINE_LURE:  return c.GetVendorLureId();
     }
     return "";
 }
@@ -300,7 +355,7 @@ function Settle()
         return;
     if (!Mgr.bIsHost && Mgr.bConnected && (PeerPick == VOTE_YES || PeerPick == VOTE_NO))
         k = PeerPick;
-    else if (MyPick != VOTE_NONE && (Mgr.bIsHost || !Mgr.bConnected || !PeerStillVotes()))
+    else if (MyPick != VOTE_NONE && ((Mgr.bIsHost && !(MyPick == VOTE_YES && v.Vendor.IsDuelVendor())) || !Mgr.bConnected || !PeerStillVotes()))
         k = MyPick;
     if (k == 0)
         return;
@@ -313,6 +368,7 @@ function Settle()
     else if (MyPick != VOTE_NONE && k != MyPick)
         Mgr.ShowMsg(MsgHostSays, Mgr.RemoteName);
     OfferAt = 0;                // (once)
+    NoSpellUntil = Mgr.Level.TimeSeconds + SPELL_WAIT;
     v.Decide(k == VOTE_YES);
 }
 
@@ -380,19 +436,24 @@ function bool PeerMessage(out string parts[24], int n)
         return true;
     }
     c = Seller(parts[5]);
+    // (a save has just taken the sale away)
+    if (c != None && CoopVendor(c.managerVendor) == None)
+        Equip();
     if (c == None || CoopVendor(c.managerVendor) == None || Mgr.Puppet == None || VSize(Mgr.Puppet.Location - c.Location) > AT_SELLER)
     {
         if (parts[4] == "O" && Mgr.MayPeerSay())
             Mgr.LogMsg("shop: no offer from "$parts[5]$" for us, seller here "$(c != None)$", partner here "$(Mgr.Puppet != None));
         return true;
     }
-    if (parts[4] == "T")
+    if (parts[4] == "L")
+        HearCall(c, int(parts[6]));
+    else if (parts[4] == "T")
     {
         k = Clamp(int(parts[6]), 1, LINE_LAST);
         OpenPeer(c);
         if (k > LINE_HOWTO)
             CloseBar();
-        Speak(c, k);
+        Speak(c, k, Mgr.Puppet);
     }
     else if (parts[4] == "S")
     {
@@ -458,8 +519,8 @@ function CloseBar()
     bAwait = false;
 }
 
-// What they hear: the seller speaks, and the partner's own question.
-function Speak(Characters c, int k)
+// The seller speaks, or the buyer asks (whose figure that is). Returns how long.
+function float Speak(Characters c, int k, Actor buyer)
 {
     local string id, s;
     local Sound snd;
@@ -468,7 +529,7 @@ function Speak(Characters c, int k)
 
     id = Line(c, k);
     if (id == "")
-        return;
+        return 0;
     if (c.IsDuelVendor())
         s = Localize("All", id, "HPMenu");
     else
@@ -478,8 +539,8 @@ function Speak(Characters c, int k)
     }
     secs = Len(s) * 0.01 + 3.0;
     who = c;
-    if (k == LINE_HARRY && Mgr.Puppet != None)
-        who = Mgr.Puppet;
+    if (k == LINE_HARRY && buyer != None)
+        who = buyer;
     if (snd != None)
     {
         secs = Mgr.Player.GetSoundDuration(snd);
@@ -489,6 +550,7 @@ function Speak(Characters c, int k)
     Mgr.Player.myHUD.SetSubtitleText(s, secs);
     if (k != LINE_HARRY && k != LINE_HOWTO && c.IsInState('VendorIdle'))
         c.PlayAnim(c.GetTalkAnimName(), , 0.4);
+    return secs;
 }
 
 // ---- our vote on it
@@ -649,7 +711,7 @@ function DrawMouse(Canvas Canvas, CoopVendor v)
 // The mouse belongs to the bar.
 function bool TakesClicks()
 {
-    return bGrab || Mgr.Level.TimeSeconds < NoSpellUntil;
+    return bGrab || (Kept.ShopMine != None && Kept.ShopMine.bAsks) || Mgr.Level.TimeSeconds < NoSpellUntil;
 }
 
 // ---- on the screen

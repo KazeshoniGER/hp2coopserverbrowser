@@ -348,6 +348,11 @@ function TookItem(string body)
     Goodies.Took(body);
 }
 
+function bool FollowSlowly()
+{
+    return Session.FollowSlowly();
+}
+
 function bool MayFollow()
 {
     return Session.MayFollow();

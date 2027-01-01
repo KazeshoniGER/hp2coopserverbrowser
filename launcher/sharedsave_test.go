@@ -155,6 +155,29 @@ func TestOlderSharedSaves(t *testing.T) {
 
 // What a game left on its maps goes with its save: another game's is gone
 // after a restore, and all of it when a game starts anew.
+// The game may be writing its map states at that very moment.
+func TestMapStatesAreCopiedLater(t *testing.T) {
+	src, dst := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(src, "Library_pa.usa"), []byte("state"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// something in the way of the copy, gone a little later
+	block := filepath.Join(dst, "Library_pa.usa.tmp")
+	if err := os.Mkdir(block, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := copyMapStates(src, dst); err == nil {
+		t.Fatal("the test blocks nothing")
+	}
+	time.AfterFunc(80*time.Millisecond, func() { os.Remove(block) })
+	if err := copyMapStatesOf(src, dst, 50*time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dst, "Library_pa.usa")); string(b) != "state" {
+		t.Error("not copied")
+	}
+}
+
 func TestMapStatesBelongToTheSave(t *testing.T) {
 	dir := t.TempDir()
 	slot, base := filepath.Join(dir, "Save", "Save0"), filepath.Join(dir, "shared")

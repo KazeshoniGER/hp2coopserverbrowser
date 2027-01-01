@@ -130,7 +130,7 @@ function int QuickLeft()
 function bool QuickPossible()
 {
     LookedAt = Mgr.WallSeconds();
-    bLikely = !Mgr.InCutscene() && !Session.Match.NoSaveNow() && Session.Calm(true)
+    bLikely = !Mgr.InCutscene() && !Session.Match.NoSaveNow() && !CoopExtMain(Mgr.Ext).Shop.Busy() && Session.Calm(true)
         && (!Mgr.bConnected || Mgr.RemoteMap == Mgr.MapName());
     return bLikely;
 }
@@ -197,7 +197,7 @@ function Tick(float dt)
     if (Mgr.Player.Physics != PHYS_Walking)
         UnsafeAt = Mgr.Level.TimeSeconds;
     if (Mgr.Level.TimeSeconds - UnsafeAt < FIRM_FOR || Mgr.JustPaused() || Mgr.InCutscene() || Mgr.bDowned || Cut.Kept.BarrierCut != None
-        || Session.Match.NoSaveNow() || Mgr.Level.TimeSeconds < Mgr.JustTraveledUntil || Mgr.MyHudHealth(false) <= 0
+        || Session.Match.NoSaveNow() || CoopExtMain(Mgr.Ext).Shop.Busy() || Mgr.Level.TimeSeconds < Mgr.JustTraveledUntil || Mgr.MyHudHealth(false) <= 0
         || !Mgr.Player.IsInState('PlayerWalking'))
         return;
     // (a quick save of ours: still a good moment?)
