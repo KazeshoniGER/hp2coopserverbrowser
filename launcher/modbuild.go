@@ -888,6 +888,8 @@ func BuildMod(gameRoot string, progress func(step string)) error {
 	if progress == nil {
 		progress = func(string) {}
 	}
+	buildFolder.Lock()
+	defer buildFolder.Unlock()
 	if !isGameRoot(gameRoot) {
 		return errors.New("no game with M212 in " + gameRoot)
 	}

@@ -1494,7 +1494,7 @@ index 838be1d..3f837ec 100644
 +    bAlwaysTick=True
 +}
 diff --git a/a/CoopManager.uc b/b/CoopManager.uc
-index fde2c92..9a751a4 100644
+index fde2c92..7f5abe5 100644
 --- a/a/CoopManager.uc
 +++ b/b/CoopManager.uc
 @@ -5,14 +5,14 @@
@@ -1526,7 +1526,7 @@ index fde2c92..9a751a4 100644
 +// "HPCOOP|1"). It is raised with every release, a test checks it: different
 +// versions do not talk to each other, and the players see MsgVersion instead
 +// of half of the things working.
-+const PROTO = "HPCOOP|0.1.24";
++const PROTO = "HPCOOP|0.1.25";
 +const VERSION_EVERY = 20.0;
  const SEND_RATE = 0.05;
  const HELLO_RATE = 1.0;

@@ -2,6 +2,11 @@
 
 What is new for players in each release. `release.bat` takes the sections of all versions since the last release as the release notes on GitHub, so each section lists only what changed since the version before, in plain words.
 
+## 0.1.25
+
+- **Setting up the mod no longer gets stuck.** If you opened the page with the characters while the launcher was still building the mod, the two got in each other's way: the game's compiler ran in circles, and after five minutes came the message that it did not finish. 0.1.24 made this likely, because it renews the pictures of the characters once. Now one waits for the other.
+- Host and guest need this same version.
+
 ## 0.1.24
 
 - **The Pink Lady has a back.** The game only ever shows her from the front, in her picture, so from behind you looked straight through her. The launcher now closes her dress on your PC, with the cloth of her own dress. You see it in the 3D preview, on foot and on the broom.

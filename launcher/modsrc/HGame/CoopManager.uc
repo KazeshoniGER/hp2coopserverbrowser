@@ -24,7 +24,7 @@ class CoopManager extends Actor
 // "HPCOOP|1"). It is raised with every release, a test checks it: different
 // versions do not talk to each other, and the players see MsgVersion instead
 // of half of the things working.
-const PROTO = "HPCOOP|0.1.24";
+const PROTO = "HPCOOP|0.1.25";
 const VERSION_EVERY = 20.0;
 const SEND_RATE = 0.05;
 const HELLO_RATE = 1.0;

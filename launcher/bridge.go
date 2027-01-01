@@ -11,7 +11,7 @@ import (
 // modProto is the mod's protocol prefix (CoopManager.PROTO) with the version of
 // this launcher and its mod, to be raised together with VERSION; tests check
 // that both agree.
-const modProto = "HPCOOP|0.1.24"
+const modProto = "HPCOOP|0.1.25"
 
 var (
 	// "HPCOOP|<version>|L|...": messages between the game and its own launcher.

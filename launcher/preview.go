@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -36,6 +37,11 @@ type previewCache struct {
 }
 
 var previews previewCache
+
+// buildFolder is held by whoever works in the build instance: the mod build or
+// the export of the models. The export puts the game's own HGame.u there; if
+// that happens under a running build, the compiler never ends.
+var buildFolder sync.Mutex
 
 func previewDir() string { return filepath.Join(settingsDir(), "preview") }
 
@@ -94,15 +100,18 @@ func (pc *previewCache) Ensure(gameRoot string) string {
 		return "failed"
 	}
 	pc.running, pc.state, pc.source = true, "working", stamp
-	go pc.export(gameRoot, stamp)
+	go pc.export(gameRoot)
 	return "working"
 }
 
-func (pc *previewCache) export(gameRoot, stamp string) {
+func (pc *previewCache) export(gameRoot string) {
+	buildFolder.Lock()
+	_, stamp := modelsStamp(gameRoot) // (a build waited for brings new models)
 	err := exportTextures(gameRoot)
+	buildFolder.Unlock()
 	pc.mu.Lock()
 	defer pc.mu.Unlock()
-	pc.running = false
+	pc.running, pc.source = false, stamp
 	if err != nil {
 		log.Printf("preview export failed: %v", err)
 		pc.state = "failed"
@@ -112,6 +121,7 @@ func (pc *previewCache) export(gameRoot, stamp string) {
 	pc.state = "ready"
 }
 
+// exportTextures: the caller holds buildFolder.
 func exportTextures(gameRoot string) error {
 	dir := previewDir()
 	_ = os.RemoveAll(dir)
@@ -191,6 +201,9 @@ func runUCC(sys, ucc string, args ...string) error {
 	cmd.Env = append(os.Environ(), "__COMPAT_LAYER=RunAsInvoker")
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
 	out, err := cmd.CombinedOutput()
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		err = errors.New("stopped after 5 minutes without an end")
+	}
 	if err != nil {
 		log.Printf("ucc %s: %v\n%s", strings.Join(args, " "), err, lastLines(string(out), 12))
 		if why := uccLogErrors(start); why != "" {
